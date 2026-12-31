@@ -88,6 +88,11 @@ jobs:
           for name in CERTIFICATE CERTIFICATE_PASSWORD API_KEY API_KEY_ID API_ISSUER; do
             [ -n "${!name}" ] || { echo "::error::Some Apple secrets are set, but not the one for $name. See docs/releasing.md"; exit 1; }
           done
+          # Apple would refuse these only after the app is built and signed, some minutes later.
+          bad() { echo "::error::$1 See docs/releasing.md"; exit 1; }
+          [[ "$API_KEY" == *"BEGIN PRIVATE KEY"* ]] || bad "APPLE_API_KEY is not the text of a .p8 file."
+          [[ "$API_KEY_ID" =~ ^[A-Z0-9]{10}$ ]] || bad "APPLE_API_KEY_ID is not a Key ID: 10 capital letters and digits, nothing around them."
+          [[ "$API_ISSUER" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] || bad "APPLE_API_ISSUER is not an Issuer ID: five groups of digits and letters a to f with hyphens, nothing around them."
           key="$RUNNER_TEMP/notary.p8"
           trap 'rm -f "$key"' EXIT
           (umask 077; printf '%s\n' "$API_KEY" > "$key")

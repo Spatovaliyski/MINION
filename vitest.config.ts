@@ -16,7 +16,10 @@ const unit = all.filter(file => ![crash, app, system].some(group => group.includ
 
 const group = (name: string, include: string[], testTimeout: number) => ({ test: { name, include, environment: 'node' as const, testTimeout, globalSetup: [`${import.meta.dirname}/scripts/test-folder.ts`] } });
 
+/** The disk of GitHub's Windows computers can take many seconds for what a database writes for good. */
+const UNIT_TIMEOUT = process.env.CI ? 60_000 : 15_000;
+
 /** From quick to slow. `pnpm check` runs what a change can break, `pnpm test` everything. */
 export default defineConfig({
-  test: { projects: ['apps/web', group('unit', unit, 15_000), group('system', system, 60_000), group('app', app, 120_000), group('crash', crash, 120_000)] },
+  test: { projects: ['apps/web', group('unit', unit, UNIT_TIMEOUT), group('system', system, 60_000), group('app', app, 120_000), group('crash', crash, 120_000)] },
 });
