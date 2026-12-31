@@ -58,6 +58,8 @@ export function AskPicker({ data, to, disabled }: AskPicker.Props) {
       className={cssClasses.picker}
       options={recipients.map(({ to: value, label }) => ({ value, label }))}
       value={to}
+      // Beside the other controls a long title of a task is cut off.
+      title={recipients.find(recipient => recipient.to === to)?.label}
       disabled={disabled}
       onKeyDown={openInsteadOfStepping}
       onChange={event => {

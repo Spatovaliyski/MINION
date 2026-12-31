@@ -125,6 +125,21 @@ describe('items', () => {
     expect(toolEvent(item({ type: 'mcpToolCall', server: 'orc', tool: 'get_task', status: 'inProgress' }), cwd, 'start')).toMatchObject({ name: 'mcp__orc__get_task' });
   });
 
+  it('says where a picture lies that Codex looked at, once it has', () => {
+    const view = item({ type: 'imageView', path: '/tmp/a.png' });
+    expect(toolEvent(view, cwd, 'start')).not.toHaveProperty('picture');
+    expect(toolEvent(view, cwd, 'end')).toMatchObject({ name: 'view_image', ok: true, picture: { path: '/tmp/a.png' } });
+  });
+
+  it('names the skills whose instructions a command read, as Codex reports it', () => {
+    const run = (status: string, ...commandActions: object[]) => item({ type: 'commandExecution', command: 'x', commandActions, status });
+    const skill = (name: string) => ({ type: 'read', command: 'cat', name: 'SKILL.md', path: `/work/.agents/skills/${name}/SKILL.md` });
+    expect(toolEvent(run('completed', skill('one'), skill('two'), { type: 'read', path: '/work/a.md' }), cwd, 'end')).toMatchObject({ skills: ['one', 'two'] });
+    expect(toolEvent(run('failed', skill('one')), cwd, 'end')).not.toHaveProperty('skills');
+    // Only named in a search, so not used.
+    expect(toolEvent(run('completed', { ...skill('one'), type: 'search' }), cwd, 'end')).not.toHaveProperty('skills');
+  });
+
   it('ignores items that are not tools or are unknown', () => {
     expect(toolEvent(item({ type: 'reasoning' }), cwd, 'start')).toBeNull();
     expect(toolEvent(item({ type: 'hologram' }), cwd, 'start')).toBeNull();

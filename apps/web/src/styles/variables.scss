@@ -383,6 +383,10 @@ $viewer-width: 960px;
 // The composer grows with its text up to this, so the conversation stays visible.
 $composer-max-height: 240px;
 $composer-min-height: 64px;
+// The least that the switch for when to deliver, and whom the message is for beside it, need.
+$composer-modes-width: 280px;
+// The least that the facts beside the policy below the composer need. With less they get a row of their own.
+$facts-width: 340px;
 
 // Motion. Hover, press and what leaves are fast; what arrives takes medium; a large surface slow.
 $duration-fast: 120ms;

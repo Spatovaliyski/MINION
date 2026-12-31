@@ -7,8 +7,9 @@ const KEEP_TEXT_PIECES_MS = 24 * 3_600_000;
 
 /**
  * Deletes the live pieces of finished texts, which are most of the log. Often, because one call
- * blocks the daemon for as long as there is something to delete. Also removes the files of
- * pictures that nothing has any more, such as of the messages to a deleted role.
+ * blocks the daemon for as long as there is something to delete. Also forgets the
+ * old copies of pictures that agents looked at, and removes the files of pictures that nothing has any more,
+ * such as of the messages to a deleted role.
  * Returns the function that stops it.
  */
 export const startUpkeep = ({ store, clock, log }: Core, sweepPictures: () => void): (() => void) => {

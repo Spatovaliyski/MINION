@@ -9,6 +9,7 @@ import { useDecisions } from 'hooks/useDecisions';
 import { useConnection, useOverview, useProject, useTimeline } from 'hooks/useLive';
 import { useProjectUsage } from 'hooks/useProjectUsage';
 import { AppFrame } from 'layouts/AppFrame';
+import classnames from 'classnames';
 import { CircleX, FlaskConical, MessageSquarePlus } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +17,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import type { ProjectData } from 'utils/liveViews';
 import { FOCUS_COMPOSER, NEW_TASK, paths } from 'utils/paths';
 import { chatStateOf, leadNaming, roleNameOf } from 'utils/roleChats';
+import { sessionPlace } from 'utils/sessionPlace';
 import { workingSince } from 'utils/taskLine';
 import { managerState } from 'utils/managerState';
 import { AskPicker } from './components/AskPicker';
@@ -24,6 +26,7 @@ import { Composer } from './components/Composer';
 import { ContextMeter } from './components/ContextMeter';
 import { LiveRow } from './components/LiveRow';
 import { PolicyLine } from './components/PolicyLine';
+import { SessionFacts } from './components/SessionFacts';
 import { Transcript } from './components/Transcript';
 import cssClasses from './Project.scss';
 import { Loading } from './Project.skeleton';
@@ -204,7 +207,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived, on
           />
         )}
         <div className={cssClasses.under}>
-          <div className={cssClasses.line}>
+          <div className={classnames(cssClasses.line, task && cssClasses.whole)}>
             <PolicyLine project={data.project} task={task} naming={naming} isDirect={isDirect} />
             {!task && role === LEAD_ROLE && !hasEnded && (
               <Link className={cssClasses.direct} to={paths.board(data.project.id)} state={NEW_TASK}>
@@ -216,6 +219,14 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived, on
             )}
           </div>
           {!task && !hasEnded && session?.context && <ContextMeter context={session.context} provider={account?.provider} onNewChat={onNewChat} />}
+          {/* Whose an archived session was is unknown until it was looked up. */}
+          {(session || !isArchived) && (
+            <SessionFacts
+              className={classnames(cssClasses.facts, !task && cssClasses.apart)}
+              skills={session?.skills ?? []}
+              {...sessionPlace(data.project, session, task)}
+            />
+          )}
         </div>
       </div>
     </div>

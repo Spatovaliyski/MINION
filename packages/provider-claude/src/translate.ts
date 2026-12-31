@@ -1,6 +1,6 @@
 import { isAbsolute, relative } from 'node:path';
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentEvent, CommandShell, DoneEvent, Ms, QuotaWindow, TurnApprovalDetail, TurnRequest } from '@orc/contracts';
+import { skillOfPath, type AgentEvent, type CommandShell, type DoneEvent, type Ms, type QuotaWindow, type SeenPicture, type TurnApprovalDetail, type TurnRequest } from '@orc/contracts';
 import type { Redactor } from './redact.ts';
 import { errorKindOf, reasonOf, type Failure } from './failure.ts';
 import { describeWindow, fromRateLimit, fromUnix } from './quota.ts';
@@ -33,7 +33,7 @@ export class Translator {
   /** Text blocks that were streamed and are not complete yet, in order. */
   #open: { key: string; messageId: string; text: string; held: string }[] = [];
   #blockCount = 0;
-  readonly #toolNames = new Map<string, string>();
+  readonly #calls = new Map<string, { name: string; input: unknown }>();
   /** The model said that a limit stopped it. Which one and until when comes in other messages. */
   #limited = false;
   /** The windows that are used up, by the name Claude gives them. `stops`: nothing paid takes over. */
@@ -114,7 +114,7 @@ export class Translator {
             yield { type: 'text', block: this.#complete(messageId, block.text), text: this.#options.redact(block.text) };
           } else if (block.type === 'tool_use') {
             const summary = this.#options.redact(summarize(block.name, block.input, this.#options.request.cwd));
-            this.#toolNames.set(block.id, block.name);
+            this.#calls.set(block.id, { name: block.name, input: block.input });
             yield { type: 'tool', callId: block.id, name: block.name, summary, phase: 'start' };
           }
         }
@@ -126,7 +126,10 @@ export class Translator {
         if (message.parent_tool_use_id !== null || !Array.isArray(content)) return;
         for (const block of content) {
           if (block?.type === 'tool_result') {
-            yield { type: 'tool', callId: block.tool_use_id, name: this.#toolNames.get(block.tool_use_id) ?? 'unknown', summary: '', phase: 'end', ok: block.is_error !== true };
+            const call = this.#calls.get(block.tool_use_id);
+            this.#calls.delete(block.tool_use_id);
+            const ok = block.is_error !== true;
+            yield { type: 'tool', callId: block.tool_use_id, name: call?.name ?? 'unknown', summary: '', phase: 'end', ok, ...(ok && call?.name === 'Read' && whatWasRead(call.input, message.tool_use_result)) };
           }
         }
         return;
@@ -268,6 +271,17 @@ const textOf = (content: readonly { type: string }[]): string =>
 
 const record = (input: unknown): Record<string, unknown> => (typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {});
 const string = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/**
+ * What the owner wants to know of a file that was read: a picture, as Claude Code passed it to the model, or the
+ * instructions of a skill. Its own skill tool is switched off (`skills` in session.ts), so reading them is the way to use one.
+ */
+const whatWasRead = (input: unknown, output: unknown): { picture?: SeenPicture; skills?: string[] } => {
+  const { type, file } = record(output);
+  const data = type === 'image' ? string(record(file).base64) : '';
+  const skill = skillOfPath(string(record(input).file_path));
+  return { ...(data !== '' && { picture: { data } }), ...(skill !== null && { skills: [skill] }) };
+};
 
 const shorten = (path: string, cwd: string): string => {
   const inside = isAbsolute(path) ? relative(cwd, path) : path;

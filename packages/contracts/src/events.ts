@@ -4,6 +4,7 @@ import { approvalViewSchema } from './approval.ts';
 import { deviceViewSchema } from './access.ts';
 import { quotaReadingSchema } from './quota.ts';
 import { brainStatusSchema } from './brain.ts';
+import { pictureViewSchema } from './pictures.ts';
 import { noteSchema } from './memory.ts';
 import { roleSchema } from './roles.ts';
 import { waitReasonSchema } from './scheduler.ts';
@@ -142,6 +143,8 @@ export const eventSchemas = {
     summary: z.string(),
     phase: z.enum(['start', 'end']),
     ok: z.boolean().optional(),
+    /** The copy of the picture that the agent looked at. It can be gone by now. */
+    picture: pictureViewSchema.optional(),
   }),
   'turn.ended': z.object({
     turnId: idSchema,

@@ -55,6 +55,7 @@ import {
   projectViewOf,
   questionsTable,
   questionViewOf,
+  seenPicturesTable,
   SESSION_SELECT,
   sessionRecordOf,
   sessionViewOf,
@@ -421,7 +422,8 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
             `${PICTURES} WHERE p.message_id IN (SELECT value FROM json_each(@ids)) OR p.task_id IN (SELECT value FROM json_each(@ids)) ORDER BY p.rowid`,
             { ids: jsonList(ownerIds) },
           ),
-    pictureIds: () => sql.all<{ id: Id }>('SELECT id FROM pictures').map(({ id }) => id),
+    seenPicture: id => one(seenPicturesTable.decode, `SELECT ${seenPicturesTable.select('p')} FROM seen_pictures p WHERE p.id = @id AND ${inUse('p.project_id')}`, { id }),
+    pictureIds: () => sql.all<{ id: Id }>('SELECT id FROM pictures UNION ALL SELECT id FROM seen_pictures').map(({ id }) => id),
 
     question,
     questionView: id =>

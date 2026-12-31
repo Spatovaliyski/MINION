@@ -355,7 +355,7 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
         const line = toolLine(turn, step.name, step.summary);
         yield line.start;
         if (step.ms) await wait(step.ms, signal);
-        yield line.end(step.ok ?? true);
+        yield { ...line.end(step.ok ?? true), ...(step.picture && { picture: step.picture }), ...(step.skills && { skills: step.skills }) };
         return;
       }
       case 'mcp': {

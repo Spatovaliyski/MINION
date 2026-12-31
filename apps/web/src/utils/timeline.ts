@@ -125,12 +125,12 @@ export const reduceTimeline = (data: TimelineData, event: StoredEvent, known: re
     }
     case 'turn.tool': {
       if (!isOurs) return data;
-      const { turnId, callId, name, summary, phase, ok } = event.payload;
+      const { turnId, callId, name, summary, phase, ok, picture } = event.payload;
       const status = phase === 'start' ? 'running' : ok === undefined ? 'unknown' : ok ? 'ok' : 'failed';
       const index = indexOfKey(data.items, `tool:${turnId}:${callId}`);
       const old = data.items[index];
-      if (old?.kind !== 'tool') return append({ ...row, kind: 'tool', turnId, callId, name, summary, status });
-      return { ...data, items: replaceAt(data.items, index, { ...old, status, summary: summary || old.summary }) };
+      if (old?.kind !== 'tool') return append({ ...row, kind: 'tool', turnId, callId, name, summary, status, ...(picture && { picture }) });
+      return { ...data, items: replaceAt(data.items, index, { ...old, status, summary: summary || old.summary, ...(picture && { picture }) }) };
     }
     case 'turn.ended': {
       if (!isOurs) return data;

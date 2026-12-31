@@ -412,7 +412,7 @@ describe('snapshots', () => {
       for (const [id, sha] of [['g1', SHA], ['g2', SHA2]] as const) {
         w.startGateRun({ id, taskId: 't1', phase: 'verify', gate: 'test', sha, configHash: 'c', logPath: 'secret.log', startedAt: NOW });
       }
-      w.updateTask('t1', { headSha: SHA2, worktree: 'C:/secret-tree' }, NOW);
+      w.updateTask('t1', { headSha: SHA2, worktree: 'C:/trees/t1' }, NOW);
       move(w, 't1', 'merged');
       move(w, 't2', 'closed');
       say(w, 'm1', { recipient: 'task:t3' });
@@ -433,6 +433,8 @@ describe('snapshots', () => {
     expect(snapshot.queuedMessages.map(m => m.id)).toEqual(['m1']);
     expect(snapshot.roles.map(role => [role.name, role.title])).toEqual([['lead', 'Manager'], ['coder', 'Coder']]);
     expect(snapshot).toMatchObject({ rules: '', brain: { state: 'never' }, project: { copyFiles: [] } });
+    // Its owner sees where a worker works, in its chat.
+    expect(snapshot.tasks.map(task => task.worktree)).toEqual(['C:/trees/t1', null, null]);
     expect(JSON.stringify(snapshot)).not.toMatch(/secret|homes/);
     expect(store.read.snapshot('nope', NOW)).toBeNull();
   });

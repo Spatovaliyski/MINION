@@ -104,7 +104,7 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
       </p>
       <form
       {...target}
-      className={classnames(cssClasses.composer, pictures.length > 0 && cssClasses['with-pictures'])}
+      className={cssClasses.composer}
       onSubmit={event => {
         event.preventDefault();
         void submit();
@@ -132,7 +132,6 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
       />
       <div className={cssClasses.footer}>
         <div className={cssClasses.modes}>
-          {picker?.(sending)}
           <SegmentedControl
             label={t('composer.mode')}
             options={[
@@ -142,6 +141,7 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
             value={mode}
             onChange={setMode}
           />
+          {picker?.(sending)}
         </div>
         <div className={cssClasses.buttons}>
           {approvals}

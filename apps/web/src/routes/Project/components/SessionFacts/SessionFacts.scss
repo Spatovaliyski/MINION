@@ -1,0 +1,64 @@
+@use 'styles/variables' as *;
+
+// As quiet as the policy beside it.
+.facts {
+  display: flex;
+  align-items: center;
+  gap: $space-md;
+  min-width: 0;
+  max-width: 100%;
+  min-height: $control-height-sm;
+  padding: 0;
+  border: 0;
+  border-radius: $radius-sm;
+  background: transparent;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    color: $color-ink;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.fact {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  min-width: 0;
+
+  > svg,
+  > :last-child:not(.value) {
+    flex: none;
+  }
+}
+
+// The longest one, and still telling when it is cut off, so it gives way before the others.
+.branch {
+  flex-shrink: 3;
+}
+
+.value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Everything in full, one below the other.
+.open {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-2xs;
+  padding-block: $space-2xs;
+
+  .value {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

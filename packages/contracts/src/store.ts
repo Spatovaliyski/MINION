@@ -171,6 +171,8 @@ export interface SessionRecord {
   costTotalUsd: number;
   /** See `SessionView.context`. */
   context: ContextUse | null;
+  /** See `SessionView.skills`. */
+  skills: string[];
   createdAt: Ms;
   endedAt: Ms | null;
   archivedAt: Ms | null;
@@ -314,7 +316,7 @@ export type TaskPatch = Partial<
 
 export type NewSession = Pick<SessionRecord, 'id' | 'projectId' | 'taskId' | 'role' | 'accountId' | 'title' | 'createdAt'>;
 export type SessionPatch = Partial<
-  Pick<SessionRecord, 'title' | 'providerRef' | 'tokenHash' | 'handoff' | 'costTotalUsd' | 'context' | 'endedAt' | 'archivedAt'>
+  Pick<SessionRecord, 'title' | 'providerRef' | 'tokenHash' | 'handoff' | 'costTotalUsd' | 'context' | 'skills' | 'endedAt' | 'archivedAt'>
 >;
 
 export type NewMessage = Omit<MessageRecord, 'deliveredTurn' | 'attempts'>;
@@ -352,6 +354,13 @@ export interface PictureRecord extends PictureView {
   givenSession: Id | null;
   /** Turns it was part of that the provider refused because of a picture. */
   failures: number;
+}
+
+/** The copy of a picture that an agent looked at. Its file is named after its id, among those of the others. */
+export interface SeenPictureRecord extends PictureView {
+  projectId: Id;
+  sessionId: Id;
+  createdAt: Ms;
 }
 
 /**
@@ -436,7 +445,9 @@ export interface Reader {
   picture(id: Id): PictureRecord | null;
   /** Those of these messages and tasks, in the order in which they were attached. */
   pictures(ownerIds: readonly Id[]): PictureRecord[];
-  /** Every one that is stored, to know which files can go. */
+  /** Null also for one of a removed project. */
+  seenPicture(id: Id): SeenPictureRecord | null;
+  /** Every one that is stored, seen ones too, to know which files can go. */
   pictureIds(): Id[];
 
   question(id: Id): QuestionRecord | null;
@@ -583,6 +594,10 @@ export interface Writer extends Reader {
   picturesGiven(ids: readonly Id[], sessionId: Id): void;
   /** A turn with them was refused because of a picture. */
   picturesFailed(ids: readonly Id[]): void;
+
+  saveSeenPicture(picture: SeenPictureRecord): void;
+  /** Forgets those from before `before`, and then the oldest ones until the rest has `maxBytes` at most. */
+  dropSeenPictures(limits: { before: Ms; maxBytes: number }): void;
 
   createQuestion(question: NewQuestion): void;
   /** `conflict` when it already has an answer. */

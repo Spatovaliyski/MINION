@@ -12,21 +12,12 @@
   }
 
   // The modes stay beside the buttons, because an open keyboard leaves little height.
+  // On the narrowest ones, with the stop button, the buttons get a row of their own.
   @include compact {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    // In the order of the keyboard's way through them.
-    grid-template-areas: 'input input' 'ask ask' 'modes buttons';
+    flex-flow: row wrap;
     align-items: center;
-    row-gap: $space-sm;
+    gap: $space-sm;
     padding: $space-md;
-  }
-}
-
-// A row of their own only while there are any, so that an empty one adds no gap.
-.with-pictures {
-  @include compact {
-    grid-template-areas: 'pictures pictures' 'input input' 'ask ask' 'modes buttons';
   }
 }
 
@@ -38,7 +29,7 @@
   }
 
   @include compact {
-    grid-area: pictures;
+    flex: 0 0 100%;
     padding: 0;
   }
 }
@@ -107,7 +98,7 @@
 
   // A phone needs the height for the conversation.
   @include compact {
-    grid-area: input;
+    flex: 0 0 100%;
     min-height: $touch-target;
     padding: $space-2xs;
   }
@@ -126,25 +117,29 @@
   }
 }
 
+// Takes what the buttons leave and counts as narrow, so that a long title is cut off and never starts a new row.
 .modes {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 0;
   align-items: center;
   gap: $space-sm;
-  min-width: 0;
+  min-width: $composer-modes-width;
+
+  > :first-child {
+    flex: none;
+  }
 
   @include compact {
     display: contents;
 
-    // Nobody else can be asked in a chat without a team, so there the modes are alone.
-    > :first-child:not(:only-child) {
-      grid-area: ask;
-      justify-self: start;
+    > :first-child {
+      order: 2;
     }
 
-    > :last-child {
-      grid-area: modes;
-      justify-self: start;
+    // Nobody else can be asked in a chat without a team, so there the modes are alone.
+    > :last-child:not(:only-child) {
+      flex: 0 0 100%;
+      order: 1;
     }
   }
 }
@@ -157,6 +152,6 @@
   margin-inline-start: auto;
 
   @include compact {
-    grid-area: buttons;
+    order: 3;
   }
 }

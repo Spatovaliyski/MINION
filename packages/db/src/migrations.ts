@@ -673,6 +673,24 @@ UPDATE projects SET approval_mode = 'full' WHERE full_access = 1;
 ALTER TABLE projects DROP COLUMN full_access;
 `;
 
+/**
+ * The skills an agent has used in a conversation, as a JSON list of names, and copies of the pictures it
+ * looked at. Apart from `pictures`: those belong to a message or task and stay as long as it does.
+ */
+const SEEN_BY_AGENTS = `
+ALTER TABLE sessions ADD COLUMN skills TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(skills));
+CREATE TABLE seen_pictures (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('image/png', 'image/jpeg', 'image/webp', 'image/gif')),
+  bytes INTEGER NOT NULL CHECK (bytes > 0),
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX seen_pictures_session ON seen_pictures (session_id);
+CREATE INDEX seen_pictures_project ON seen_pictures (project_id);
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -690,6 +708,7 @@ export const migrations: readonly Migration[] = [
   { version: 14, name: 'done goals', sql: DONE_GOALS },
   { version: 15, name: 'direct agent', sql: DIRECT_AGENT },
   { version: 16, name: 'approval mode', sql: APPROVAL_MODE },
+  { version: 17, name: 'seen by agents', sql: SEEN_BY_AGENTS },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

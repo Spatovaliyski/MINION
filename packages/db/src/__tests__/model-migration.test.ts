@@ -116,6 +116,10 @@ describe('the update of a version 1 database', () => {
     }
   });
 
+  it('opens a conversation from before skills were noted', () => {
+    expect(open(versionOne()).read.sessionView('s1')).toMatchObject({ title: 'One', skills: [] });
+  });
+
   it('forgets failed starts with a model of the other provider, and only those', () => {
     const { read } = open(versionOne());
     expect(read.accountView('claude')?.blocked).toEqual([{ model: 'opus', reason: 'No access' }, { model: null, reason: 'No program' }]);

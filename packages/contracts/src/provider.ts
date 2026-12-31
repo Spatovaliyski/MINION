@@ -91,6 +91,12 @@ export type DoneEvent = {
   | { outcome: 'interrupted' }
 );
 
+/**
+ * A picture that the agent has looked at. `data`: the file as the agent got it, in base64. `path`: where it lies,
+ * from a provider that only names it. The daemon checks both before it shows anything.
+ */
+export type SeenPicture = { data: string } | { path: string };
+
 export type AgentEvent =
   /** Sent once the provider can really resume it. */
   | { type: 'session'; ref: string }
@@ -101,7 +107,8 @@ export type AgentEvent =
    * It replaces them, so it is the only text that has to be right.
    */
   | { type: 'text'; block: string; text: string }
-  | { type: 'tool'; callId: string; name: string; summary: string; phase: 'start' | 'end'; ok?: boolean }
+  /** `picture` and `skills` (their names) only with an `end` that went well, and only as the provider reported them. */
+  | { type: 'tool'; callId: string; name: string; summary: string; phase: 'start' | 'end'; ok?: boolean; picture?: SeenPicture; skills?: string[] }
   /**
    * Only windows that were reported, with sparse updates already merged by the adapter.
    * Windows that are left out keep their last reading.
