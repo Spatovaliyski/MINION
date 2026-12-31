@@ -127,7 +127,7 @@ To try. No real notification has been seen on any system yet:
 - [ ] The installed app on Windows: it appears under MINION's name, and pressing it brings up the window from the tray, also when pressed later in the notification list (after a restart of MINION without the place)
 - [ ] A browser tab: the browser asks, shows it, and a press brings you to the place
 - [ ] A second computer that shows this MINION
-- [ ] On the Mac: the app is not signed with a paid certificate, so macOS may show none
+- [ ] On the Mac
 - [ ] With real accounts: a sign-out and a usage limit are each told once
 
 Not built: phone push.
