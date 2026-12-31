@@ -182,3 +182,68 @@
     min-height: $touch-target;
   }
 }
+
+// Above the message box: one line on top, one part that scrolls, and the answers always in view.
+.docked {
+  .bar,
+  .actions {
+    flex: none;
+  }
+
+  .actions {
+    padding-block: $space-sm;
+  }
+
+  // One thing to scroll, not a box that scrolls in another.
+  .code,
+  .body ul {
+    max-height: none;
+  }
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  padding: $space-sm $card-pad $space-2xs;
+  color: $color-warn-ink;
+
+  > svg {
+    flex: none;
+  }
+
+  // The buttons are as high as a finger, which is room enough around the text.
+  @include touch {
+    padding-block: 0;
+  }
+}
+
+.tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-2xs;
+  margin-left: auto;
+  color: $color-ink-muted;
+}
+
+.content {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: $space-2xs $space-md;
+  padding: 0 $card-pad $space-sm;
+}
+
+.asker {
+  flex-basis: 100%;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  overflow-wrap: anywhere;
+}
