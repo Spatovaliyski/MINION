@@ -336,7 +336,7 @@ $context-around: 220px;
 // The team above the message box, beyond which it scrolls.
 $chat-team-height: 36dvh;
 $chat-team-height-compact: 24dvh;
-// An open question there gets what is left when everything around it and some lines of the conversation
+// What waits for the owner there, such as a question, gets what is left when everything around it and some lines of the conversation
 // have their room: in a tall window, in a low one, and on a phone.
 $question-height: 44dvh;
 $question-height-min: 200px;

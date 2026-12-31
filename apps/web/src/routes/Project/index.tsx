@@ -15,6 +15,7 @@ import { CircleX, FlaskConical, MessageSquarePlus } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
+import { dockItems } from 'utils/dockItems';
 import type { ProjectData } from 'utils/liveViews';
 import { FOCUS_COMPOSER, NEW_TASK, paths } from 'utils/paths';
 import { chatStateOf, leadNaming, roleNameOf } from 'utils/roleChats';
@@ -27,12 +28,12 @@ import { Composer } from './components/Composer';
 import { ContextMeter } from './components/ContextMeter';
 import { FirstTeam } from './components/FirstTeam';
 import { LiveRow } from './components/LiveRow';
+import { OwnerDock } from './components/OwnerDock';
 import { PolicyLine } from './components/PolicyLine';
-import { QuestionDock } from './components/QuestionDock';
 import { SessionFacts } from './components/SessionFacts';
 import { Transcript } from './components/Transcript';
 import { Welcome } from './components/Welcome';
-import { useQuestionDock } from './hooks/useQuestionDock';
+import { useOwnerDock } from './hooks/useOwnerDock';
 import cssClasses from './Project.scss';
 import { Loading } from './Project.skeleton';
 
@@ -140,14 +141,14 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
   const isOff = !task && data.roles.some(({ name, active }) => name === role && !active);
   const isManagers = !task && role === LEAD_ROLE && !hasEnded;
   const workers = isManagers && !isAway ? awaitedBy(data) : null;
-  // A merge belongs to a task and to no turn, so no transcript has it. The Manager's chat is where the owner looks.
+  // The Manager's chat is where the owner looks, so it has all of the project. Any other one has what its own agent waits for.
+  const items = hasEnded ? [] : dockItems(data, isManagers ? null : { address: recipient, taskId: task?.id ?? null, turnId: session?.runningTurn?.id ?? null });
+  // These belong to no turn, so no transcript has them.
   const merges = isManagers ? data.approvals.filter(({ detail }) => detail.kind === 'merge' || detail.kind === 'push') : [];
-  // All of the project: this is where the owner looks. In the other chats a question stands where it was asked.
-  const questions = isManagers ? data.questions.filter(({ audience }) => audience === 'owner') : [];
-  const dock = useQuestionDock(questions);
+  const dock = useOwnerDock(items, `${data.project.id}/${recipient}`);
   const card = React.useRef<QuestionCard.Handle>(null);
   const composer = React.useRef<Composer.Handle>(null);
-  const hasQuestion = dock.current !== null && !dock.isAway;
+  const hasQuestion = dock.inView === 'question';
   const queued = hasEnded
     ? []
     : data.queuedMessages.filter(message => message.sender === 'owner' && message.recipient === recipient && !shown.has(message.id));
@@ -158,7 +159,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
 
   // Nothing was asked for yet, and nothing is on its way.
   const isFirst =
-    isManagers && !session?.runningTurn && timeline.error === null && !timeline.loading && timeline.items.length === 0 && !timeline.hasOlder && queued.length === 0 && merges.length === 0 && questions.length === 0 && data.tasks.length === 0;
+    isManagers && !session?.runningTurn && timeline.error === null && !timeline.loading && timeline.items.length === 0 && !timeline.hasOlder && queued.length === 0 && items.length === 0 && data.tasks.length === 0;
 
   if (timeline.error === 'not_found') return <EmptyPlaceholder icon={CircleX} isProblem message={t('session.not_found')} className={cssClasses.fill} />;
 
@@ -184,13 +185,13 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           tasks={data.tasks}
           roles={data.roles}
           goals={usage?.goals}
-          docked={questions}
+          docked={new Set(items.map(({ key }) => key))}
           isLive={!hasEnded}
-          onShowQuestion={dock.pointTo}
+          onShow={dock.pointTo}
           emptyText={task || isArchived ? t('session.empty_worker') : role === LEAD_ROLE ? t('session.empty_lead', naming) : isDirect ? t('session.empty_direct') : t('session.empty_role', { role: roleName })}
         />
       )}
-      <div className={classnames(cssClasses.dock, hasQuestion && cssClasses.asking)}>
+      <div className={classnames(cssClasses.dock, dock.inView !== null && cssClasses.waiting, dock.inView !== null && dock.inView !== 'task' && cssClasses.asking)}>
         <LiveRow
           // A clock that goes on would claim that somebody is watching.
           turn={isAway ? null : (session?.runningTurn ?? null)}
@@ -205,9 +206,9 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
             <ChatSetup data={data} accounts={accounts} to={recipient} />
           </div>
         )}
-        {isManagers && (
-          <div className={cssClasses.question}>
-            <QuestionDock questions={questions} dock={dock} roles={data.roles} tasks={data.tasks} handle={card} onEmpty={() => composer.current?.takeFocus()} />
+        {!hasEnded && (
+          <div className={cssClasses.needed}>
+            <OwnerDock items={items} dock={dock} data={data} namesAsker={isManagers} handle={card} onEmpty={() => composer.current?.takeFocus()} />
           </div>
         )}
         {hasEnded || isOff ? (

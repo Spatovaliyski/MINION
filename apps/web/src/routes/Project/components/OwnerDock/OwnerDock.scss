@@ -1,6 +1,11 @@
 @use 'styles/variables' as *;
 
-// The options scroll in it, so that the conversation keeps its room.
+// Keep in sync with SETTLE_MS: a press does nothing before the card has settled.
+.shown {
+  @include arrive($duration: 600ms);
+}
+
+// What is long scrolls in it, so that the conversation keeps its room and the buttons stay in view.
 .card {
   --around: #{$question-around};
   max-height: clamp(#{$question-height-min}, 100dvh - var(--around), #{$question-height});
@@ -12,6 +17,10 @@
   @include compact {
     --around: #{$question-around-compact};
   }
+}
+
+.tools {
+  display: contents;
 }
 
 .place {
