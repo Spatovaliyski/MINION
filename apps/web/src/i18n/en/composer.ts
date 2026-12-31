@@ -3,6 +3,8 @@ export default {
   mark_spot: 'Mark a spot in your app',
   ask: {
     label: 'Whom to ask',
+    team: 'Team',
+    at_work: 'Working on a task',
     lead: 'Ask the Manager',
     lead_named: 'Ask {{name}}',
     role: 'Ask {{role}}',
