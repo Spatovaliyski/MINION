@@ -176,7 +176,7 @@ Nothing merges without gates.
 | `running` | Its worker is at work | `verifying` after a submission, `review` with a report, else `ready` (also when it has not read a message from you yet) or `needs_owner` |
 | `verifying` | The gates run on its commit | `review`, `ready` after a failure or when you wrote to its worker meanwhile, `needs_owner` |
 | `review` | The Manager looks at it unless you review it yourself, and you where your approval is needed | `merging`, `closed`, `accepted`, `ready` when changes are wanted or you write to its worker |
-| `merging` | Merged with the latest base branch. Checked again only when that gave a new commit | `merged`, `ready`, `needs_owner` |
+| `merging` | Merged with the latest base branch, together with others that are ready. Checked again only when that gave a new commit | `merged`, `ready`, `needs_owner` |
 | `needs_owner` | Only you can say how it goes on | `ready` |
 | `merged` | Its work is on the base branch | the end |
 | `closed` | It changed nothing and the result was accepted | the end |
@@ -184,6 +184,14 @@ Nothing merges without gates.
 | `cancelled` | Dropped. What there was stays on its branch | the end |
 
 Every state before the four ends also leads to `cancelled`, except once a merge is recorded.
+
+**Several tasks that may merge** go together, in one round:
+
+1. The first is merged with the latest base branch, the next with the result of the first, and so on. Each keeps a merge commit of its own.
+2. The gates run once, on the last of these commits. When they pass, the base branch moves to exactly that commit, in one step.
+3. When they fail, the lower half is checked, and so on, until one task is left. What passes lands. Only a task that fails on the base branch by itself goes back to its worker, so nobody pays for a neighbour.
+
+One that conflicts only with a neighbour takes the next round, and so does one that gets ready during a round. One that is held, paused, cancelled or needs your approval is left out, and the round begins again without it if it had started. Flags and approvals are judged for each task on its own changes. After a task that changes `minion.json`, the round ends, because the next one has to be judged by the new rules. No branch of a task gets work of a neighbour before that has landed. An exclusive gate of a first check waits for the merges that are under way.
 
 **A task without a commit** goes from `verifying` straight to `review`. No gate runs, there is nothing to approve, and the merge policy makes no difference. The Manager, or you where you review, reads the summary and closes the task or requests changes. A commit that the base branch already has doesn't count as the task's own. Closing is refused when files or commits have turned up since the submission. Files that Git ignores go with the folder, as after a merge, and the Manager is told so. Tasks that depend on a closed one can start. It counts neither as merged nor in the total.
 

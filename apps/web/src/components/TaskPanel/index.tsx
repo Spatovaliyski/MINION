@@ -313,7 +313,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
             onRemove={remove}
           />
         )}
-        {view === 'checks' && <Checks runs={gateRuns} currentShas={[task.headSha, task.mergeSha]} hasGates={hasGates} />}
+        {view === 'checks' && <Checks runs={gateRuns} currentShas={[task.headSha, task.mergeSha, task.stackSha]} hasGates={hasGates} />}
         {view === 'history' && <History entries={taskHistory(task, detail, sessions, gateRuns)} projectId={task.projectId} accounts={accounts} roles={data.roles} />}
       </div>
     </Dialog>

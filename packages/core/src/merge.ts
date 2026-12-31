@@ -71,6 +71,7 @@ export const canMerge = (input: {
   isOwners: boolean;
   config: Pick<ProjectConfig, 'hash'> & { gates: readonly { name: string }[] };
   headSha: Sha;
+  /** What was checked, and what the base branch moves to. For a task in a stack, that is a merge of all of them. */
   mergeSha: Sha;
   /** The commit of an allowed merge approval by the owner, see `Reader.mergeApproval`. */
   ownerApprovedSha: Sha | null;

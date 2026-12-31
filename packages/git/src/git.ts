@@ -44,6 +44,11 @@ export interface Git extends GitPort {
    * Never once a worker has begun to resolve conflicts, because it drops what the worker did.
    */
   undoMerge(cwd: string, base: Sha): Promise<void>;
+  /**
+   * Merges the commit `onto` into the commit `sha`, as `mergeBaseInto` does, but touches no branch and no
+   * folder. `sha` itself when it has all of `onto` already.
+   */
+  mergeCommits(repo: string, sha: Sha, onto: Sha, message: string): Promise<{ ok: true; sha: Sha } | { ok: false }>;
   /** Into an empty folder, from an address that `cloneAddressProblem` allows. Never asks for anything. */
   clone(address: string, folder: string, options: CloneOptions): Promise<CloneResult>;
   /** Where this branch would be pushed to. Asks no remote, so it says what this computer knows. */
@@ -444,6 +449,16 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
         if (conflicts.length > 0) return { ok: false, conflicts };
         const failed = failure('merge the base branch', merge);
         throw isHeldOpen(merge.stderr) ? new OrcError('busy', `Another program holds files open in ${session.root}. ${failed.message}`) : failed;
+      }),
+
+    mergeCommits: (repo, sha, onto, message) =>
+      write(repo, async session => {
+        requireSha(sha, onto);
+        if (await isAncestor(session, onto, sha)) return { ok: true, sha };
+        const merge = await session.run(['merge-tree', '--write-tree', '--no-messages', '--name-only', sha, onto], { ...WRITE, allow: [1] });
+        if (merge.code !== 0) return { ok: false };
+        const commit = await session.run(['commit-tree', merge.stdout.trim(), '-p', sha, '-p', onto], { input: message });
+        return { ok: true, sha: commit.stdout.trim() };
       }),
 
     undoMerge: (cwd, base) =>

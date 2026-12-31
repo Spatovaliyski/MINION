@@ -41,6 +41,29 @@ describe('waitOf', () => {
     expect(waitOf({ ...verifying, wait }, { ...nothing, gateRuns: [run()] }, machine(1), T0)).toEqual([]);
   });
 
+  it('should say how many tasks are checked together, and that the others join the next round', () => {
+    const [a, b, c, late] = [
+      task({ id: 'a', title: 'A', state: 'merging', stackBaseSha: 'main', stackSha: 's1', stackTopSha: 's3' }),
+      task({ id: 'b', title: 'B', state: 'merging', stackBaseSha: 's1', stackSha: 's2', stackTopSha: 's3' }),
+      task({ id: 'c', title: 'C', state: 'merging', stackBaseSha: 's2', stackSha: 's3', stackTopSha: 's3' }),
+      task({ id: 'late', state: 'merging' }),
+    ] as const;
+    const views = { ...nothing, tasks: [a, b, c, late], gateRuns: [run({ taskId: 'c', phase: 'merge', sha: 's3' })] };
+    for (const one of [a, b, c]) expect(taskLine(one, null, views, machine(2), T0)).toEqual([{ key: 'board.line.merging_with', values: { name: 'test', count: '2' } }]);
+    expect(taskLine(late, null, views, null, T0)).toEqual([{ key: 'board.wait.turn_many', values: { count: '3' } }]);
+
+    // After a failure, only the lower part is checked again.
+    const part = { ...views, gateRuns: [run({ taskId: 'b', phase: 'merge', sha: 's2' })] };
+    expect(taskLine(a, null, part, null, T0)).toEqual([{ key: 'board.line.merging_with_one', values: { name: 'test', count: '1' } }]);
+    expect(taskLine(c, null, part, null, T0)).toEqual([{ key: 'board.wait.turn_many', values: { count: '2' } }]);
+
+    // Before the first check, all of them wait for the same.
+    const wait = [{ code: 'slots' as const, text: 'All worker slots are in use', until: null }];
+    const waiting = { ...views, gateRuns: [], tasks: [a, b, { ...c, wait }, late] };
+    expect(waitOf(a, waiting, null, T0)).toEqual([{ text: wait[0]!.text }]);
+    expect(waitOf(late, waiting, null, T0)).toEqual([{ key: 'board.wait.turn_many', values: { count: '3' } }]);
+  });
+
   it('should name the task that merges first', () => {
     const other = task({ id: 't2', title: 'Prices', state: 'merging' });
     const turn = [{ key: 'board.wait.turn', values: { title: 'Prices' } }];
