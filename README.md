@@ -44,9 +44,9 @@ It uses the Claude and ChatGPT plans or API keys you already have. There is no M
 | | Download | Then |
 | --- | --- | --- |
 | **Windows** | [The `.exe` from the latest release](https://github.com/Spatovaliyski/MINION/releases/latest) | Open it. If Windows warns you, choose **More info**, then **Run anyway** |
-| **macOS** (Apple processor) | [The `.dmg` from the latest release](https://github.com/Spatovaliyski/MINION/releases/latest) | Open it. If macOS stops it, go to **System Settings → Privacy & Security** and choose **Open Anyway** |
+| **macOS** (Apple processor) | [The `.dmg` from the latest release](https://github.com/Spatovaliyski/MINION/releases/latest) | Open it and drag MINION to **Applications** |
 
-The warning appears because MINION isn't signed with a paid certificate.
+Windows warns because the installer isn't signed with a paid certificate. The Mac app is signed, and Apple has checked it.
 
 At the first start, MINION:
 
@@ -67,7 +67,7 @@ It is the same MINION with the same data, so use whichever you like.
 | **Browser only** | [Run it from source](#run-from-source) with `pnpm start` |
 | **Phone or another computer** | Pair it in **Settings → Phone**. See [Use it from another computer](docs/desktop.md#use-it-from-another-computer) |
 
-On Windows, updates download by themselves and you choose when to relaunch. On a Mac, the app tells you and opens the download page.
+Updates download by themselves, and you choose when to relaunch.
 
 ## Try the demo
 

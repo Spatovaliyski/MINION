@@ -54,6 +54,4 @@ You need a paid membership of the Apple Developer Program, and to be its Account
 
 Keep `minion.p12` and its password somewhere safe. The certificate has an end date, which `openssl x509 -in minion.pem -noout -enddate` shows. Make a new one before it. Apps signed until then keep working, and a new certificate of the same Apple team also updates them.
 
-After the first signed release, change what `README.md` and `docs/desktop.md` say about opening and updating the Mac app.
-
 To sign on your own Mac, set `CSC_NAME` to the name of the certificate in its keychain before `pnpm desktop:build`. For notarizing, also set `APPLE_API_KEY` (the path of the `.p8` file), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`.
