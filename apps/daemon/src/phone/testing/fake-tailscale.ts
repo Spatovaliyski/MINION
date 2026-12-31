@@ -1,5 +1,5 @@
 /** A PC with Tailscale, without Tailscale: the command as a real program, and the public address as a real HTTPS server. */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
@@ -9,6 +9,7 @@ import type { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { Platform } from '@orc/contracts';
 import { AUTHORITY, CERTIFICATE, CERTIFICATE_KEY } from './certificate.ts';
+import { writeState } from './state-file.ts';
 
 export const HOST = 'pc.example.ts.net';
 const PROGRAM = 'tailscale (stand-in)';
@@ -60,7 +61,7 @@ export const proxied = (target: string, host = HOST): FakePorts => ({
 export const startFakeTailscale = async (dir: string, real: Platform): Promise<FakeTailscale> => {
   const file = path.join(dir, 'tailscale.json');
   const state = (): FakeState => JSON.parse(readFileSync(file, 'utf8'));
-  const set = (patch: Partial<FakeState>): void => writeFileSync(file, JSON.stringify({ ...(existsSync(file) && state()), ...patch }));
+  const set = (patch: Partial<FakeState>): void => writeState(file, { ...(existsSync(file) && state()), ...patch });
   set({ isRunning: true, backend: 'Running', host: HOST, hasHttps: true, config: {} });
 
   let version: string | null = '1.92.3';
