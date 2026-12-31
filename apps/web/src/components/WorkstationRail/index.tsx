@@ -14,9 +14,9 @@ import { Activity, Monitor, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { accountStatus } from 'utils/accounts';
-import { formatDateTime } from 'utils/dateFormat';
 import { paths } from 'utils/paths';
 import { formatGigabytes } from 'utils/quantity';
+import { formatReset } from 'utils/resetTime';
 import cssClasses from './WorkstationRail.scss';
 
 const AGE_TICK_MS = 30_000;
@@ -75,7 +75,7 @@ function Machine({ system }: { system: SystemView | null }) {
 function Account({ account, isManager, now }: { account: AccountView; isManager: boolean; now: Ms }) {
   const { t } = useTranslation();
   const status = accountStatus(account, now);
-  const statusText = t(status.key, { time: status.time && formatDateTime(status.time) });
+  const statusText = t(status.key, { time: status.time && formatReset(status.time, now, t) });
   const facts = [
     t(`rail.provider.${account.provider}`),
     account.auth === 'api_key' ? t('rail.api_key') : account.plan,

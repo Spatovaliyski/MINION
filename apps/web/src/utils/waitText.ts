@@ -1,9 +1,9 @@
 import type { Ms, WaitReason } from '@orc/contracts';
-import { formatDateTime, formatTime } from './dateFormat';
+import { formatDaemonTime, formatDateTime, formatTime } from './dateFormat';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** "01:22" within a day, otherwise with its date. */
+/** "1:22AM" within a day, otherwise with its date. */
 export const formatUntil = (at: Ms, now: Ms): string => (at - now < DAY_MS ? formatTime(at) : formatDateTime(at));
 
 /**
@@ -11,4 +11,4 @@ export const formatUntil = (at: Ms, now: Ms): string => (at - now < DAY_MS ? for
  * most ends into the text; a pause of the owner's own has only the time.
  */
 export const missingEnd = ({ text, until }: Pick<WaitReason, 'text' | 'until'>, now: Ms): string | null =>
-  until === null || until <= now || text.includes(formatTime(until)) ? null : formatUntil(until, now);
+  until === null || until <= now || text.includes(formatDaemonTime(until)) ? null : formatUntil(until, now);
