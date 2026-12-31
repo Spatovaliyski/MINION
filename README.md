@@ -17,9 +17,12 @@ Give the Manager a goal. It splits the work between agents, checks what they mad
 
 [**Install**](#install) · [**Try the demo**](#try-the-demo) · [**Features**](#features) · [**How it works**](#how-it-works) · [**Run from source**](#run-from-source) · [**FAQ**](#faq)
 
-<img src="docs/images/minion-demo.webp" width="900" alt="MINION demo: a goal is typed into the chat, the Manager plans five tasks, coding agents work on them on a board, and a merge is approved">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/minion-demo-dark.webp">
+  <img src="docs/images/minion-demo-light.webp" width="900" alt="MINION demo in seven scenes: a goal is typed into the chat, the Manager plans four tasks, an agent works on one, its work is checked, you are asked to approve the merge, other tasks go on, and all four tasks are done">
+</picture>
 
-<sub>The built-in demo, with simulated agents. Parts are sped up.</sub>
+<sub>The built-in demo, with simulated agents and a small sample shop. The waiting between the scenes is cut out.</sub>
 
 </div>
 
@@ -80,13 +83,22 @@ Your browser opens by itself. Type a goal such as `Add a gift card page` and wat
 
 ## Features
 
+### Add a project in two steps
+
+Choose a folder or clone a repository, then choose who works on it. MINION can look at the project and suggest a team, and nothing is added before you press the last button.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/add-project-dark.webp">
+  <img src="docs/images/add-project-light.webp" alt="Adding a project in MINION, step by step: entering the folder, choosing a team, reading what MINION found in the project, looking through the team an agent suggests, and arriving in the chat of the new project">
+</picture>
+
 ### A board that says whose move it is
 
 Every task shows its state and the reason it waits: for you, for another task, for an answer or for a usage limit.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.webp">
-  <img src="docs/images/board-light.webp" alt="Task board for AI coding agents in MINION, with the columns Waiting, Working, Checking, Review and Done">
+  <img src="docs/images/board-light.webp" alt="Task board for AI coding agents in MINION with 16 tasks in the columns Needs you, Waiting, Working, Checking, Review and Done. Two tasks have a button to review their changes">
 </picture>
 
 ### Review before anything is merged
@@ -107,26 +119,41 @@ Start with a Manager, Designer, Developer and Tester, or build your own team. Ea
   <img src="docs/images/team-light.webp" alt="Team page in MINION: Manager, Designer, Developer and Tester with Claude Code and Codex accounts in a fallback order">
 </picture>
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Team map</h3>
-      <p>Who works on what, right now.</p>
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/map-dark.webp">
-        <img src="docs/images/map-light.webp" alt="Team map in MINION: the Manager and the AI agents that report to it, with their tasks">
-      </picture>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Brain</h3>
-      <p>An index of your code that agents search and you can explore.</p>
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/brain-dark.webp">
-        <img src="docs/images/brain-light.webp" alt="Brain page in MINION: a graph of the features and skills in a code project">
-      </picture>
-    </td>
-  </tr>
-</table>
+### Team map
+
+See who works on what, right now. Each role shows its account, its tasks and what they wait for, and you see at the top when something needs you.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/map-dark.webp">
+  <img src="docs/images/map-light.webp" alt="Team map in MINION: two things need you, and below the Manager a Designer, a Developer and a Security Auditor work on their tasks">
+</picture>
+
+### Workstation
+
+The column beside the chat shows how busy your computer is, how many agents work, and how much of each account's limit is used. When you close it, the side bar keeps a short form.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/workstation-dark.webp">
+  <img src="docs/images/workstation-light.webp" alt="Workstation column beside the Manager chat in MINION: processor, memory, 3 of 8 worker slots in use, and the 5-hour and weekly usage of the Claude and Codex accounts">
+</picture>
+
+### Brain
+
+A map of the features and skills in your code, which agents search too. Select a feature to see its files, what it uses and which running tasks name it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/brain-dark.webp">
+  <img src="docs/images/brain-light.webp" alt="Brain page in MINION: a glowing graph of the features of a flower shop, with Checkout selected and a panel that lists its running task, the features it uses and its files">
+</picture>
+
+### Memory
+
+Notes about a project survive new sessions and a change of account. You and the agents both write them, and pinned notes come first.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/memory-dark.webp">
+  <img src="docs/images/memory-light.webp" alt="Memory page in MINION: notes about a flower shop, some written by you and pinned, others by the Designer and the Manager, beside a form to add a note">
+</picture>
 
 ### On your phone
 
@@ -148,9 +175,8 @@ Pair your phone with a QR code to chat, answer questions and approve merges whil
 
 - **One agent alone.** Switch the chat from Team to Agent for a plain Claude Code or Codex session.
 - **Several projects at once**, each with its own Manager and team.
-- **Memory.** Notes about a project survive new sessions and a change of account.
 - **Three approval modes.** Agents ask you, the provider's own safety check decides, or they get full access.
-- **Usage in view.** See how much of each limit is used and what a goal cost in tokens.
+- **Tokens in view.** See what a goal cost in tokens.
 - **Pictures.** Paste a screenshot into a message, or mark a spot in your running app from the desktop app.
 
 ## How it works
