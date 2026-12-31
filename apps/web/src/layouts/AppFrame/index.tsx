@@ -78,7 +78,7 @@ export function AppFrame({ projectId, subtitle, tools, ...page }: AppFrame.Props
 }
 
 export namespace AppFrame {
-  export interface Props extends Pick<Workspace.Props, 'title' | 'subtitle' | 'place' | 'description' | 'actions' | 'tools' | 'isStream' | 'isTitleShown' | 'isFullWidth' | 'children'> {
+  export interface Props extends Pick<Workspace.Props, 'title' | 'subtitle' | 'place' | 'description' | 'actions' | 'tools' | 'isStream' | 'hasOwnHeading' | 'isTitleShown' | 'isFullWidth' | 'children'> {
     /** The project the page belongs to, if any. */
     projectId?: Id;
     children?: React.ReactNode;

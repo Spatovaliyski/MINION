@@ -7,7 +7,7 @@ import type { CloneView, Platform } from '@orc/contracts';
 import { startBench, testPlatform, waitFor, type Bench } from '../testing/bench.ts';
 import { runGit } from '../testing/git.ts';
 import { isFolderName } from './cloning.ts';
-import { isPrivate } from './ownFolder.ts';
+import { folderForClones, isPrivate } from './ownFolder.ts';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 90_000 });
 
@@ -278,4 +278,14 @@ it('knows the folders of the home folder that hold sign-ins, and names that are 
   for (const folder of [home, path.join(home, 'code'), path.join(home, 'code', '.config')]) expect(isPrivate(folder, data, home)).toBe(false);
   expect(['a', 'My project'].every(isFolderName)).toBe(true);
   for (const name of ['', '.git', 'a/b', 'a\\b', 'a:b', 'con', 'NUL.txt', 'a.', 'a*']) expect(isFolderName(name)).toBe(false);
+});
+
+it('suggests to clone beside the latest project, or where people keep them', () => {
+  const home = path.join(bench.dir, 'home');
+  const data = path.join(bench.dir, 'data');
+  const shop = path.join(code, 'shop');
+  expect(folderForClones([], data, home)).toBe(home);
+  mkdirSync(path.join(home, 'Projects'), { recursive: true });
+  expect(folderForClones([], data, home)).toBe(path.join(home, 'Projects'));
+  expect(folderForClones([path.join(bench.dir, 'gone', 'a'), shop, path.join(data, 'b')], data, home)).toBe(code);
 });

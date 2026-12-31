@@ -6,8 +6,8 @@
   align-items: flex-start;
   gap: $space-md;
   // Lines, not a box, like the rest of the page.
-  padding: $space-lg 0;
-  border-block: $border-width solid $color-border;
+  padding-top: $space-lg;
+  border-top: $border-width solid $color-border;
 
   > ul,
   > div {

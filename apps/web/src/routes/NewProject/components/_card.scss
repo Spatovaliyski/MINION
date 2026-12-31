@@ -1,0 +1,60 @@
+@use 'styles/variables' as *;
+
+/// One of the two ways to get a project. Its one question has a taller field than elsewhere.
+@mixin card {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+  padding: $setup-card-pad;
+  border-radius: $radius-xl;
+  background: $color-surface-card;
+
+  @include compact {
+    padding: $space-lg;
+  }
+
+  input,
+  select {
+    min-height: $control-height-lg;
+
+    @include touch {
+      min-height: $touch-target;
+    }
+  }
+}
+
+@mixin mono {
+  input {
+    font-family: $font-family-mono;
+    font-size: $font-sm;
+
+    @include touch {
+      font-size: $font-touch-input;
+    }
+  }
+}
+
+/// The question itself, larger than the fields that follow from it.
+@mixin question {
+  @include mono;
+
+  label {
+    font-size: $font-lg;
+  }
+}
+
+/// What came of it, and the button that goes on.
+@mixin foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-sm $space-md;
+
+  > :first-child {
+    flex: 1 1 $header-about-width;
+    min-width: 0;
+    line-height: $line-md;
+    overflow-wrap: anywhere;
+  }
+}

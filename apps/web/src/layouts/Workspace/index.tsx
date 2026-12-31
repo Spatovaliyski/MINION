@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation } from 'react-router';
 import { desktopMenu } from 'utils/desktop';
 import { paths } from 'utils/paths';
+import { isMacLike } from 'utils/shortcuts';
 import cssClasses from './Workspace.scss';
 
 // Keep the first in sync with $breakpoint-compact in styles/variables.scss.
@@ -48,6 +49,7 @@ export function Workspace({
   tools,
   progress,
   isStream = false,
+  hasOwnHeading = false,
   isTitleShown = false,
   isFullWidth = false,
   sidebar,
@@ -130,7 +132,17 @@ export function Workspace({
   const hidden = hasSidebar ? [] : navItems.slice(BAR_ITEMS);
   const isOnHidden = hidden.some(item => isUnder(item.to));
   // Canvas and ledger pages say what they are above their content. A phone's top bar does that for all.
-  const hasPageHeader = hasSidebar && !isStream;
+  const hasPageHeader = hasSidebar && !isStream && !hasOwnHeading;
+
+  // A Mac's window buttons begin the row. Its apps have this button right after them, and then the name.
+  const isAfterWindowButtons = desktopMenu() !== null && isMacLike();
+  const sidebarToggle = (
+    <IconButton
+      label={t(isSidebarSmall ? 'workspace.open_sidebar' : 'workspace.shrink_sidebar')}
+      icon={<PanelLeft size={16} strokeWidth={1.75} />}
+      onClick={() => setSidebarSmall(!isSidebarSmall)}
+    />
+  );
 
   const heading = (
     // Beside the tabs a chat with the Manager needs no title, but a screen reader still gets one.
@@ -150,17 +162,14 @@ export function Workspace({
       <header className={cssClasses.header}>
         {hasSidebar && (
           <div className={cssClasses.lead}>
+            {isAfterWindowButtons && sidebarToggle}
             <div className={cssClasses.name}>
               <AppMenu>
                 <BrandMark size="sm" />
                 <span>{t('common.app_name')}</span>
               </AppMenu>
             </div>
-            <IconButton
-              label={t(isSidebarSmall ? 'workspace.open_sidebar' : 'workspace.shrink_sidebar')}
-              icon={<PanelLeft size={16} strokeWidth={1.75} />}
-              onClick={() => setSidebarSmall(!isSidebarSmall)}
-            />
+            {!isAfterWindowButtons && sidebarToggle}
           </div>
         )}
         <div className={cssClasses.bar}>
@@ -176,7 +185,7 @@ export function Workspace({
                   {navItems.map(link)}
                 </nav>
               )}
-              {isStream && heading}
+              {(isStream || hasOwnHeading) && heading}
             </>
           ) : (
             <>
@@ -310,6 +319,8 @@ export namespace Workspace {
     progress?: React.ReactNode;
     /** A conversation: it has no title of its own on the page, and the workstation is open beside it. */
     isStream?: boolean;
+    /** The page draws its heading itself, as one that stands in the middle. The title is for screen readers then. */
+    hasOwnHeading?: boolean;
     /** The tabs don't say which conversation this is, so the top bar shows its title. */
     isTitleShown?: boolean;
     /** The page takes all the width, so its header does too: an action ends where the content does. */

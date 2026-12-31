@@ -1,0 +1,119 @@
+@use 'styles/variables' as *;
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: $control-inset;
+  height: $setup-search-height;
+  padding: 0 $space-lg;
+  border-bottom: $border-width solid $color-border;
+  color: $color-ink-muted;
+
+  > svg {
+    flex: none;
+  }
+
+  > input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: $color-ink;
+    font: inherit;
+
+    // The line below it shows the focus of the whole row.
+    &:focus-visible {
+      outline: 0;
+    }
+
+    @include touch {
+      font-size: $font-touch-input;
+    }
+  }
+
+  &:focus-within {
+    border-color: $color-accent;
+  }
+}
+
+// Grows with the agents up to here, then it scrolls.
+.list {
+  max-height: $setup-list-height;
+  margin: 0;
+  padding: $space-2xs 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.agent {
+  position: relative;
+
+  &:hover {
+    background: $color-hover;
+  }
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: $space-md;
+  min-height: $setup-role-height;
+  padding: 0 $space-lg;
+  cursor: pointer;
+
+  > input {
+    flex: none;
+    width: $checkbox-size;
+    height: $checkbox-size;
+    margin: 0;
+  }
+
+  &:has(:disabled) {
+    cursor: default;
+  }
+}
+
+.words {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: $space-sm;
+  min-width: 0;
+}
+
+.name {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-medium;
+}
+
+.maker {
+  color: $color-ink-muted;
+}
+
+// Before the box, on its line. Not in the label, which a link must not be part of.
+.found {
+  position: absolute;
+  top: 0;
+  right: $space-lg + $checkbox-size + $space-md;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  color: $color-ink-muted;
+  pointer-events: none;
+
+  > a {
+    display: inline-flex;
+    align-items: center;
+    gap: $space-2xs;
+    pointer-events: auto;
+  }
+}
+
+.none {
+  padding: $space-lg;
+  color: $color-ink-muted;
+}

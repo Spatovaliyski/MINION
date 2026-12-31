@@ -1,13 +1,18 @@
 import { useOverview } from 'hooks/useLive';
 import * as React from 'react';
-import { Navigate } from 'react-router';
+import { Navigate, useLocation } from 'react-router';
 import { NewProject } from 'routes/NewProject';
-import { paths } from 'utils/paths';
+import { hasStarted, paths } from 'utils/paths';
 
-/** Leads to the first project, or to setting one up when there is none. */
+/** Leads to the first project. Without one it leads to the agents first, and then to a project. */
 export function Home() {
-  const first = useOverview()?.projects[0];
+  const overview = useOverview();
+  const { state } = useLocation();
+  const first = overview?.projects[0];
   // The new project is listed before its team has its accounts, so the setup finishes first.
   const [isFinishing, setFinishing] = React.useState(false);
-  return first && !isFinishing ? <Navigate to={paths.lead(first.id)} replace /> : <NewProject isFirst onFinishing={setFinishing} />;
+  if (first && !isFinishing) return <Navigate to={paths.lead(first.id)} replace />;
+  const isReady = overview?.accounts.some(({ enabled, status }) => enabled && status === 'ready');
+  if (!isReady && !hasStarted(state) && !isFinishing) return <Navigate to={paths.start} replace />;
+  return <NewProject isFirst onFinishing={setFinishing} />;
 }

@@ -1,0 +1,43 @@
+/* In the window until the page is there. The colors are $color-surface and $color-ink-muted of apps/web. */
+:root {
+  color-scheme: light dark;
+  background: light-dark(#fff, #131315);
+  color: light-dark(#55555f, #a6a6b0);
+  font: 14px/22px system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  height: 100vh;
+}
+
+p {
+  margin: 0;
+}
+
+.logo {
+  width: 56px;
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo {
+    animation: none;
+  }
+}

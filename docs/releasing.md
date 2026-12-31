@@ -1,6 +1,6 @@
 # Releasing a version
 
-0. For newer versions of Claude Code and Codex, run `pnpm pin-agents <Claude Code> <Codex>`, look at the change and commit it. MINION installs exactly those. Claude Code's has to belong to the Agent SDK in `packages/provider-claude`: 0.3.358 goes with 2.1.358.
+0. For newer versions of Claude Code, Codex and Git, run `pnpm pin-agents <Claude Code> <Codex> <Git for Windows>`, such as `pnpm pin-agents 2.1.358 0.180.0 2.56.1.windows.2`, look at the change and commit it. MINION installs exactly those. Claude Code's has to belong to the Agent SDK in `packages/provider-claude`: 0.3.358 goes with 2.1.358.
 1. Run `pnpm test`. GitHub only repeats the types, the package boundaries and the quick tests.
 2. Run `pnpm bump patch` (or `minor`, `major`, or a version such as `1.2.3`). Commit the two files and push them to `main`.
 3. Try the installer that `pnpm desktop:build` makes. After the next step it is too late for that.

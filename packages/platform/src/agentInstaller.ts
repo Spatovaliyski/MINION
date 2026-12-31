@@ -1,5 +1,5 @@
 /**
- * Gets the programs of the agents for the owner: the maker's own package, in the one version that is
+ * Gets Git and the programs of the agents for the owner: the maker's own package, in the one version that is
  * pinned with its checksum. Everything happens beside the final folder, which appears only at the
  * end, so a download that breaks off or is stopped leaves nothing that could be started.
  */
@@ -10,10 +10,11 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { OrcError, type InstallProblem, type InstallResult, type Platform, type ProviderId } from '@orc/contracts';
+import { OrcError, type InstallableName, type InstallProblem, type InstallResult, type Platform } from '@orc/contracts';
 import type { AgentDownload, AgentPackages } from './agentPackages.ts';
 import type { Os } from './environment.ts';
 import { removeDir, sharedDir } from './folders.ts';
+import { installAppleGit } from './macGit.ts';
 import { ownExe, ownVersions } from './programs.ts';
 import { freeDisk } from './resources.ts';
 
@@ -21,7 +22,7 @@ import { freeDisk } from './resources.ts';
 const INCOMING = '.incoming-';
 const OLD = '.old-';
 /** What is inside an incoming one. */
-const PACKAGE_FILE = 'package.tgz';
+const PACKAGE_FILE = 'package';
 const FILES = 'files';
 /** A connection that brings nothing for this long is taken as broken. */
 const SILENCE_MS = 30_000;
@@ -32,13 +33,16 @@ const SPARE_BYTES = 200 * 1024 * 1024;
 const HELD = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const RENAME_WAIT_MS = 5_000;
 
-class Problem extends Error {
+export class Problem extends Error {
   readonly problem: InstallProblem;
   constructor(problem: InstallProblem, message: string) {
     super(message);
     this.problem = problem;
   }
 }
+
+/** Makers give one of these two. */
+const CHECKSUM = /^(sha256|sha512)-(.+)$/;
 
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? '';
 
@@ -52,12 +56,17 @@ export interface AgentInstallerDeps {
   minimalEnv: Platform['minimalEnv'];
   findProgram: Platform['findProgram'];
   silenceMs?: number;
+  /** How often to look whether Apple's window has done its work. */
+  lookEveryMs?: number;
 }
 
-export type AgentInstaller = Pick<Platform, 'agentPackage' | 'installAgent' | 'removeAgent' | 'tidyAgents'>;
+export type AgentInstaller = Pick<Platform, 'programPackage' | 'installProgram' | 'removeProgram' | 'tidyPrograms'>;
 
-export const createAgentInstaller = ({ system, systemRoot, dir, packages, exec, minimalEnv, findProgram, silenceMs = SILENCE_MS }: AgentInstallerDeps): AgentInstaller => {
-  const downloadOf = (name: ProviderId): AgentDownload | undefined => packages[name].systems[`${system}-${process.arch}`];
+export const createAgentInstaller = ({ system, systemRoot, dir, packages, exec, minimalEnv, findProgram, silenceMs = SILENCE_MS, lookEveryMs }: AgentInstallerDeps): AgentInstaller => {
+  const downloadOf = (name: InstallableName): AgentDownload | undefined => packages[name].systems[`${system}-${process.arch}`];
+
+  /** There is no package of Git for a Mac: Apple brings it with its developer tools. */
+  const isApples = (name: InstallableName): boolean => name === 'git' && system === 'macos';
 
   const move = async (from: string, to: string): Promise<void> => {
     const giveUp = Date.now() + RENAME_WAIT_MS;
@@ -71,7 +80,7 @@ export const createAgentInstaller = ({ system, systemRoot, dir, packages, exec, 
     }
   };
 
-  /** What stays is deleted by the next `tidyAgents`. */
+  /** What stays is deleted by the next `tidyPrograms`. */
   const discard = (folder: string): Promise<void> => removeDir(folder, dir).catch(() => {});
 
   /** Renamed first: that works as a whole or not at all, where deleting could stop half way at a program that runs. */
@@ -91,7 +100,8 @@ export const createAgentInstaller = ({ system, systemRoot, dir, packages, exec, 
     const silence = new AbortController();
     const giveUp = () => silence.abort(new Error(`Nothing came for ${silenceMs} ms`));
     let timer = setTimeout(giveUp, silenceMs);
-    const hash = createHash('sha512');
+    const [, algorithm = 'sha512', checksum] = CHECKSUM.exec(integrity) ?? [];
+    const hash = createHash(algorithm);
     let received = 0;
     const count = new Transform({
       transform(chunk: Buffer, _encoding, done) {
@@ -117,21 +127,26 @@ export const createAgentInstaller = ({ system, systemRoot, dir, packages, exec, 
     } finally {
       clearTimeout(timer);
     }
-    if (`sha512-${hash.digest('base64')}` !== integrity) throw new Problem('changed', `The checksum of ${url} is another one`);
+    if (hash.digest('base64') !== checksum) throw new Problem('changed', `The checksum of ${url} is another one`);
   };
 
   /** Only names inside `folder`: the tar of Windows can't open a path with letters that its code page lacks, such as of a user name. */
-  const unpack = async (folder: string, file: string, to: string, signal: AbortSignal): Promise<void> => {
+  const unpack = async (folder: string, file: string, to: string, hasOuterFolder: boolean, signal: AbortSignal): Promise<void> => {
     await mkdir(path.join(folder, to));
     // Both systems bring it. By its full path, so that no other one on PATH is taken.
     const tar = system === 'windows' ? path.win32.join(systemRoot, 'System32', 'tar.exe') : '/usr/bin/tar';
-    // Every npm package has one folder around its files.
-    const { code, stderr, error } = await exec(tar, ['-xzf', file, '-C', to, '--strip-components', '1'], { cwd: folder, env: minimalEnv(), timeoutMs: UNPACK_TIMEOUT_MS, signal });
+    // It finds out by itself how the file is packed.
+    const args = ['-xf', file, '-C', to, ...(hasOuterFolder ? ['--strip-components', '1'] : [])];
+    const { code, stderr, error } = await exec(tar, args, { cwd: folder, env: minimalEnv(), timeoutMs: UNPACK_TIMEOUT_MS, signal });
     signal.throwIfAborted();
     if (code !== 0) throw new Problem('failed', `Unpacking ended with ${code ?? error}: ${stderr.slice(0, 300)}`);
   };
 
-  const install = async (name: ProviderId, { signal, onProgress }: Parameters<Platform['installAgent']>[1]): Promise<void> => {
+  const install = async (name: InstallableName, { signal, onProgress }: Parameters<Platform['installProgram']>[1]): Promise<void> => {
+    if (isApples(name)) {
+      onProgress('system', 0);
+      return installAppleGit({ exec, minimalEnv, findProgram, signal, ...(lookEveryMs !== undefined && { lookEveryMs }) });
+    }
     const wanted = downloadOf(name);
     if (!wanted) throw new Problem('failed', `There is no package of ${name} for this computer`);
     const { version } = packages[name];
@@ -145,7 +160,8 @@ export const createAgentInstaller = ({ system, systemRoot, dir, packages, exec, 
       await download(wanted, path.join(incoming, PACKAGE_FILE), signal, received => onProgress('downloading', received));
       signal.throwIfAborted();
       onProgress('unpacking', wanted.bytes);
-      await unpack(incoming, PACKAGE_FILE, FILES, signal);
+      // Every npm package has one folder around its files. That of Git has none.
+      await unpack(incoming, PACKAGE_FILE, FILES, name !== 'git', signal);
       const unpacked = path.join(incoming, FILES);
       onProgress('testing', wanted.bytes);
       const found = await findProgram(name, ownExe(unpacked, name, system));
@@ -162,11 +178,12 @@ export const createAgentInstaller = ({ system, systemRoot, dir, packages, exec, 
   };
 
   return {
-    agentPackage: name => {
+    programPackage: name => {
+      if (isApples(name)) return { version: null, downloadBytes: null };
       const found = downloadOf(name);
       return found ? { version: packages[name].version, downloadBytes: found.bytes } : null;
     },
-    installAgent: async (name, options): Promise<InstallResult> => {
+    installProgram: async (name, options): Promise<InstallResult> => {
       try {
         await install(name, options);
         return { ok: true };
@@ -175,13 +192,13 @@ export const createAgentInstaller = ({ system, systemRoot, dir, packages, exec, 
         return { ok: false, problem, detail: error instanceof Error ? error.message : String(error) };
       }
     },
-    removeAgent: async name => {
+    removeProgram: async name => {
       for (const { folder } of ownVersions(dir, name)) await retire(folder);
     },
-    tidyAgents: async () => {
+    tidyPrograms: async () => {
       const names = await readdir(dir).catch(() => []);
       for (const name of names) if (name.startsWith(INCOMING) || name.startsWith(OLD)) await discard(path.join(dir, name));
-      for (const name of Object.keys(packages) as ProviderId[]) for (const { folder } of ownVersions(dir, name).slice(1)) await retire(folder).catch(() => {});
+      for (const name of Object.keys(packages) as InstallableName[]) for (const { folder } of ownVersions(dir, name).slice(1)) await retire(folder).catch(() => {});
     },
   };
 };

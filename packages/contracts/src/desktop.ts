@@ -104,4 +104,9 @@ export interface DesktopBridge {
    * app shows it itself. Returns how to stop listening. An older app leaves this out.
    */
   onCheck(take: (check: DesktopCheck) => void): () => void;
+  /**
+   * The system's own window to choose a folder, which starts at `start` if that is one. Null when
+   * nothing was chosen, and for another computer's page. An older app leaves this out.
+   */
+  chooseFolder(start?: string): Promise<string | null>;
 }

@@ -19,6 +19,8 @@ export const paths = {
   phoneSettings: '/settings/phone',
   homeNetworkSettings: '/settings/home-network',
   computerSettings: '/settings/computer',
+  /** Choosing, installing and signing in to agents, on the first start or from a chat that has none. */
+  start: '/start',
   newProject: '/projects/new',
   /** The project's own chat: with the Manager, or with the agent that works without the team. */
   lead: (projectId: Id) => `/projects/${projectId}`,
@@ -39,6 +41,17 @@ export const paths = {
   /** An open conversation without a task is found by its role, so that the page stays right when a new session follows it. */
   conversation: ({ id, projectId, taskId, role: name, endedAt }: SessionView) => (taskId === null && endedAt === null ? role(projectId, name) : session(projectId, id)),
 };
+
+/** Router state after the first start, which must not begin again where somebody goes on without an agent. */
+export const STARTED = { hasStarted: true };
+
+export const hasStarted = (state: unknown): boolean => typeof state === 'object' && state !== null && 'hasStarted' in state && state.hasStarted === true;
+
+/** Router state for a link to the first start that should lead back to this address. */
+export const backTo = (origin: string) => ({ origin });
+
+export const originOf = (state: unknown): string | null =>
+  typeof state === 'object' && state !== null && 'origin' in state && typeof state.origin === 'string' ? state.origin : null;
 
 /** Router state for a link that should put the cursor in the composer. */
 export const FOCUS_COMPOSER = { focusComposer: true };

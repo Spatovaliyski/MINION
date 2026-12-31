@@ -47,11 +47,11 @@ Windows warns because the installer isn't signed with a paid certificate. The Ma
 
 At the first start, MINION:
 
-1. Checks for [Git](https://git-scm.com/downloads), the only thing you install yourself.
-2. Lets you pick [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex), and installs it if it is missing.
-3. Opens the sign-in for your own account, or takes an API key.
+1. Lets you pick the agents you want: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex), both, or none for now.
+2. Installs what is missing, [Git](https://git-scm.com) too.
+3. Opens the sign-in for your own accounts, or takes an API key.
 
-Then add a project, which is any folder on your computer or a repository to clone, and tell the Manager what you want.
+Then open a project, which is any folder on your computer or a repository to clone, and tell the Manager what you want.
 
 ### Desktop or browser
 

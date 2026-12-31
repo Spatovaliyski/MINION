@@ -1,5 +1,5 @@
 import type { SetupView } from '@orc/contracts';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { ProgramList } from '..';
 
 const program = (name: 'git' | 'claude' | 'codex', status: SetupView['programs'][number]['status']): SetupView['programs'][number] => ({
@@ -26,5 +26,17 @@ describe('ProgramList', () => {
 
     expect(screen.getByText('setup.program_detail.broken')).toBeTruthy();
     expect(screen.getAllByRole('link', { name: 'setup.get' })).toHaveLength(2);
+  });
+
+  it('should install the one MINION brings, where that is possible', () => {
+    const missing = { ...program('git', 'missing'), offer: { version: '2.56.1', downloadBytes: 50 } };
+    const start = vi.fn(async () => true);
+    const installing = { install: null, isInstalling: false, starting: false, stopping: false, start, stop: async () => {} };
+    const { rerender } = render(<ProgramList programs={[missing]} />);
+    expect(screen.queryByRole('button', { name: 'agents.install' })).toBeNull();
+
+    rerender(<ProgramList programs={[missing]} installing={installing} />);
+    fireEvent.click(screen.getByRole('button', { name: 'agents.install' }));
+    expect(start).toHaveBeenCalledWith('git');
   });
 });

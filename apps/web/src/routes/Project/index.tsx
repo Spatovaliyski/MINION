@@ -9,6 +9,7 @@ import { useDecisions } from 'hooks/useDecisions';
 import { useConnection, useOverview, useProject, useTimeline } from 'hooks/useLive';
 import { useProjectUsage } from 'hooks/useProjectUsage';
 import { AppFrame } from 'layouts/AppFrame';
+import classnames from 'classnames';
 import { CircleX, FlaskConical, MessageSquarePlus } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,9 +23,11 @@ import { AskPicker } from './components/AskPicker';
 import { ChatSetup } from './components/ChatSetup';
 import { Composer } from './components/Composer';
 import { ContextMeter } from './components/ContextMeter';
+import { FirstTeam } from './components/FirstTeam';
 import { LiveRow } from './components/LiveRow';
 import { PolicyLine } from './components/PolicyLine';
 import { Transcript } from './components/Transcript';
+import { Welcome } from './components/Welcome';
 import cssClasses from './Project.scss';
 import { Loading } from './Project.skeleton';
 
@@ -150,14 +153,20 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived, on
     ? []
     : data.queuedMessages.filter(message => message.sender === 'owner' && message.recipient === recipient && !shown.has(message.id));
 
+  // Nothing was asked for yet, and nothing is on its way.
+  const isFirst =
+    isManagers && !session?.runningTurn && timeline.error === null && !timeline.loading && timeline.items.length === 0 && !timeline.hasOlder && queued.length === 0 && merges.length === 0 && data.tasks.length === 0;
+
   if (timeline.error === 'not_found') return <EmptyPlaceholder icon={CircleX} isProblem message={t('session.not_found')} className={cssClasses.fill} />;
 
   return (
-    <div className={cssClasses.page}>
+    <div className={classnames(cssClasses.page, isFirst && cssClasses.first)}>
       {timeline.error !== null && timeline.items.length === 0 ? (
         <EmptyPlaceholder icon={CircleX} isProblem message={t('session.load_failed')} className={cssClasses.fill} />
       ) : timeline.loading ? (
         <Loading />
+      ) : isFirst ? (
+        <Welcome naming={naming} />
       ) : (
         <Transcript
           sessionId={sessionId}
@@ -200,6 +209,8 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived, on
             runningSessionId={session?.runningTurn ? session.id : null}
             isWaiting={wait.length > 0 || pausedReason !== null}
             hasWorkers={workers !== null}
+            isFirst={isFirst}
+            isBlocked={isFirst && !accounts.some(({ enabled, status }) => enabled && status === 'ready')}
             taskState={task?.state ?? null}
           />
         )}
@@ -218,6 +229,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived, on
           {!task && !hasEnded && session?.context && <ContextMeter context={session.context} provider={account?.provider} onNewChat={onNewChat} />}
         </div>
       </div>
+      {isFirst && <FirstTeam project={data.project} roles={data.roles} accounts={accounts} />}
     </div>
   );
 }

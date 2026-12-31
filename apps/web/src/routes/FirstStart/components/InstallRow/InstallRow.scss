@@ -1,0 +1,20 @@
+@use 'styles/variables' as *;
+
+.bar {
+  @include progress-bar;
+}
+
+.next {
+  color: $color-ink-muted;
+}
+
+.done {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  color: $color-ok-ink;
+}
+
+.problem {
+  color: $color-warn-ink;
+}

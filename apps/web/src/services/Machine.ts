@@ -1,4 +1,4 @@
-import type { DeviceView, InstallView, ProviderId, Settings, SettingsPatch, SetupView, SystemView } from '@orc/contracts';
+import type { DeviceView, InstallableName, InstallView, ProviderId, Settings, SettingsPatch, SetupView, SystemView } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
 /** The PC the daemon runs on. */
@@ -18,7 +18,7 @@ export class MachineService extends HttpClient {
     return (await this.call('getInstall')).install;
   }
 
-  startInstall(name: ProviderId): Promise<InstallView> {
+  startInstall(name: InstallableName): Promise<InstallView> {
     return this.call('startInstall', { body: { name } });
   }
 

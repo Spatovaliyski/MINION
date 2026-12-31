@@ -51,6 +51,10 @@
   padding: ($space-md - $border-width) $space-lg;
 }
 
+.install {
+  padding: 0 $space-lg $space-lg;
+}
+
 .value {
   min-width: 0;
   color: $color-ink-body;

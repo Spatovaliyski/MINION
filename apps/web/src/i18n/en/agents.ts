@@ -10,6 +10,7 @@ const source: Record<ProgramInfo['source'], string> = {
 const phase: Record<InstallPhase, string> = {
   downloading: 'Downloading {{name}}.',
   unpacking: 'Unpacking {{name}}.',
+  system: 'Answer the window of macOS that opened. It installs {{name}}, which can take some minutes.',
   testing: 'Trying out {{name}}. The first start can take a moment.',
 };
 

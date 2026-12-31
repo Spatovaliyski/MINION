@@ -1,5 +1,5 @@
 import type { Id, Ms, ProviderId } from './common.ts';
-import type { InstallPhase, InstallProblem } from './installing.ts';
+import type { InstallableName, InstallPhase, InstallProblem, ProgramPackage } from './installing.ts';
 
 export type ProgramName = 'git' | 'claude' | 'codex' | 'tailscale';
 
@@ -89,17 +89,18 @@ export interface Platform {
   readonly claudeSandbox: boolean;
   /** `override` is the path from the settings; when set, nothing else is tried. */
   findProgram(name: ProgramName, override?: string | null): Promise<ProgramInfo | null>;
-  /** The version of an agent's program that this app was tested with and can install. Null where there is none for this computer. */
-  agentPackage(name: ProviderId): { version: string; downloadBytes: number } | null;
+  /** The version of a program that this app was tested with and can install. Null where there is none for this computer. */
+  programPackage(name: InstallableName): ProgramPackage | null;
   /**
    * Downloads it into the data folder, checks it and tries it. `findProgram` finds it only when all
-   * of that worked. Never rejects. One at a time.
+   * of that worked. On a Mac, Git comes from Apple, whose window asks the owner. Never rejects. One
+   * at a time.
    */
-  installAgent(name: ProviderId, options: { signal: AbortSignal; onProgress(phase: InstallPhase, receivedBytes: number): void }): Promise<InstallResult>;
+  installProgram(name: InstallableName, options: { signal: AbortSignal; onProgress(phase: InstallPhase, receivedBytes: number): void }): Promise<InstallResult>;
   /** Deletes the copies this app installed. Throws `busy` while one of them runs, and then it is still there. */
-  removeAgent(name: ProviderId): Promise<void>;
+  removeProgram(name: ProviderId): Promise<void>;
   /** Deletes older versions and what an install left that was cut off. Only while no agent runs. */
-  tidyAgents(): Promise<void>;
+  tidyPrograms(): Promise<void>;
   /**
    * What programs need to run, built from an allowlist. Never contains provider secrets or the app's
    * own. `signIn` adds what leads to the owner's SSH keys, for what the owner does in person, such as

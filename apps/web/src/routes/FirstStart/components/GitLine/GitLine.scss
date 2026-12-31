@@ -1,0 +1,40 @@
+@use 'styles/variables' as *;
+
+.git {
+  display: flex;
+  align-items: center;
+  gap: $control-inset;
+  padding-top: $space-lg;
+  border-top: $border-width solid $color-border;
+  color: $color-ink-muted;
+  font-variant-numeric: tabular-nums;
+
+  > svg {
+    flex: none;
+  }
+
+  > a {
+    display: inline-flex;
+    align-items: center;
+    gap: $space-2xs;
+  }
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+.more,
+.problem {
+  margin-top: $space-2xs;
+  line-height: $line-md;
+}
+
+.more {
+  color: $color-ink-body;
+}
+
+.problem {
+  color: $color-warn-ink;
+}

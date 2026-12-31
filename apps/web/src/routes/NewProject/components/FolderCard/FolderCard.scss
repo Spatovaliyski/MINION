@@ -1,0 +1,92 @@
+@use 'styles/variables' as *;
+@use '../card';
+
+.card {
+  @include card.card;
+}
+
+.path {
+  @include card.question;
+}
+
+.mono {
+  @include card.mono;
+}
+
+// As wide as its words.
+.own {
+  align-self: flex-start;
+}
+
+.checking {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  color: $color-ink-muted;
+}
+
+.repositories {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+
+  ul {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: $space-sm;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  button {
+    max-width: 100%;
+    height: auto;
+    overflow-wrap: anywhere;
+    text-align: left;
+    white-space: normal;
+  }
+}
+
+.more > summary {
+  width: fit-content;
+  border-radius: $radius-xs;
+  color: $color-ink-muted;
+  cursor: pointer;
+
+  &:hover {
+    color: $color-ink;
+  }
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, #{$field-width-choice * 1.5}), 1fr));
+  align-items: start;
+  gap: $space-lg;
+  padding-top: $space-md;
+}
+
+.warning {
+  padding: $space-md;
+  border-radius: $radius-md;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+  line-height: $line-md;
+}
+
+.foot {
+  @include card.foot;
+}
+
+.found {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  color: $color-ok-ink;
+
+  > svg {
+    flex: none;
+  }
+}

@@ -1,5 +1,11 @@
 @use 'styles/variables' as *;
 
+.title {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+}
+
 .install {
   padding: $space-md $space-lg;
 }

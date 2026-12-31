@@ -1,4 +1,4 @@
-import type { InstallView, ProviderId } from '@orc/contracts';
+import type { InstallableName, InstallView } from '@orc/contracts';
 import { useErrorToast } from 'hooks/useErrorToast';
 import { useInterval } from 'hooks/useInterval';
 import * as React from 'react';
@@ -14,14 +14,15 @@ const ASK_EVERY_MS = 500;
  */
 export const useInstall: (
   enabled: boolean,
-  onDone: (name: ProviderId) => void,
+  onDone: (name: InstallableName) => void,
 ) => {
   /** Running or failed. Null when there is none. */
   install: InstallView | null;
   isInstalling: boolean;
   starting: boolean;
   stopping: boolean;
-  start: (name: ProviderId) => Promise<void>;
+  /** False when it could not even begin. */
+  start: (name: InstallableName) => Promise<boolean>;
   /** Also forgets one that failed. */
   stop: () => Promise<void>;
 } = (enabled, onDone) => {
@@ -68,17 +69,20 @@ export const useInstall: (
   const isInstalling = install?.state === 'installing';
   useInterval(ask, isInstalling ? ASK_EVERY_MS : null);
 
-  const start = async (name: ProviderId) => {
+  const start = async (name: InstallableName) => {
     latest.current++;
+    let hasBegun = false;
     setStarting(true);
     try {
       take(await service.startInstall(name));
+      hasBegun = true;
     } catch (error) {
       toastError(error);
       // The one that is in the way shows up.
       void ask();
     }
     setStarting(false);
+    return hasBegun;
   };
 
   const stop = async () => {

@@ -4,7 +4,7 @@ import { HttpClient } from 'utils/http';
 /** The daemon scans the project and then waits for the agent, and answers by itself when that takes too long. */
 const ANSWER_TIMEOUT_MS = PROPOSAL_TIMEOUT_MS + 45_000;
 
-/** Suggests a team for a folder that is no project yet. Nothing of it is stored. */
+/** Suggests a team for a project. Nothing of it is stored. */
 export class TeamProposalsService extends HttpClient {
   scan(folder: TeamProposalsService.Folder): Promise<TeamProposalsService.Scan> {
     return this.call('scanFolder', { body: folder });

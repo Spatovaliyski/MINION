@@ -28,7 +28,11 @@ Click the MINION name, or the icon in the tray, and choose "Open in the browser"
 
 On Windows and Linux there is no menu bar and no separate title bar: the top row of the page is the title bar, and the window buttons sit at its end. Drag the window by any part of that row that is not a control. Click the MINION name at its start, or the mark in a narrow window, to connect to another computer, go back to this one, open MINION in the browser, start at sign-in, check for updates, reload, zoom or quit. The usual keys still copy, paste, reload and zoom. The tray menu is as before.
 
-On a Mac the menu stays in the system's menu bar, and the window buttons sit at the start of that row.
+On a Mac the menu is in the system's menu bar too. The window buttons sit at the start of that row, then come the button for the side bar and the MINION name with its menu.
+
+The first start goes straight to the MINION of this computer. Its page has a link to connect to another one, and so has the menu.
+
+"Choose folder", where a project is added, opens the system's own window for it. It is there only while the window shows this computer's MINION: a browser never tells a page the path of a folder.
 
 While the window shows another computer, its page can't change this computer's sign-in setting (use the tray), and the app asks you before it switches back to this computer or quits. If that computer runs an older MINION, the window keeps the usual title bar and menu bar.
 

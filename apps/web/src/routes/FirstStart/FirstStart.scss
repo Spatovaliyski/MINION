@@ -1,0 +1,111 @@
+@use 'styles/variables' as *;
+
+// The first start has no side bar: there is nothing to go to yet.
+.page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: $color-surface;
+}
+
+.scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  // The line of the menu and the window controls stays free, also on a phone's notch.
+  padding: calc(#{$header-height} + env(safe-area-inset-top)) $space-xl calc(#{$space-lg} + env(safe-area-inset-bottom));
+  overflow: auto;
+
+  @include compact {
+    padding-right: $space-lg;
+    padding-left: $space-lg;
+  }
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xl;
+  width: 100%;
+  max-width: $setup-start-width;
+  // At a fixed height, so that the logo stays where it is while the rest changes.
+  margin-bottom: auto;
+  padding: $setup-top 0 $space-md;
+}
+
+.heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+
+  > h1 {
+    margin: $space-lg 0 $space-xs;
+    color: $color-ink;
+    font-size: $font-welcome;
+    font-weight: $weight-semibold;
+    line-height: $line-welcome;
+    letter-spacing: -0.02em;
+
+    &:focus-visible {
+      outline: 0;
+    }
+  }
+
+  // Always two lines high, so that nothing below it moves while the page changes.
+  > p {
+    min-height: $line-lg * 2;
+    color: $color-ink-muted;
+    font-size: $font-lg;
+    line-height: $line-lg;
+    white-space: pre-line;
+  }
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+}
+
+.card {
+  overflow: hidden;
+  border-radius: $radius-xl;
+  background: $color-surface-card;
+
+  > * {
+    @include arrive;
+  }
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-sm;
+  min-height: $control-height-lg;
+}
+
+.note {
+  flex: 1 1 $header-about-width;
+  color: $color-ink-muted;
+  line-height: $line-md;
+}
+
+// Its room stays when it goes, so the rest doesn't move.
+.other {
+  flex: none;
+  min-height: $control-height;
+}

@@ -217,10 +217,20 @@ Branch `role-editor`. Editing or adding a role opens a wide window in place of t
 
 ## 14. The redesign from the handoff
 
-One look for every page: a shared title and left edge, groups of rows, one way to show a state and an account, and setup in four steps.
+One look for every page: a shared title and left edge, groups of rows, one way to show a state and an account, and setup in four steps. Item 15 replaces the setup.
 
 - [x] Built
 - [ ] To try: the desktop window, Windows display scaling, a real phone and a walk-through by keyboard
+
+## 15. A first start without steps
+
+Branch `first-start`. Pick agents, install them and Git with one button, sign in at the end. One page to open a project, with the system's window to choose a folder. The agents' own logos in color. How it behaves is in `docs/PLAN.md`, section 5, and `docs/agent-programs.md`.
+
+- [x] Built
+- [ ] To try on a Windows without Git: MINION's own copy, from the download to a finished task
+- [ ] To try on a Mac without Git: Apple's window, also when it is closed
+- [ ] To try on a Mac: the logo beside the window buttons, and in full screen
+- [ ] To try: signing in to real accounts from the first start
 
 ## Also open, not among the eight
 

@@ -1,0 +1,65 @@
+@use 'styles/variables' as *;
+@use '../card';
+
+.card {
+  @include card.card;
+}
+
+.address {
+  @include card.question;
+}
+
+.mono {
+  @include card.mono;
+}
+
+.where {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+  margin-top: $space-xs;
+
+  @include arrive;
+}
+
+.foot {
+  @include card.foot;
+}
+
+// Native progress, because widths can't be set without inline styles.
+.bar {
+  flex: 1 0 100%;
+
+  @include progress-bar;
+}
+
+.rename {
+  padding: 0;
+  border: 0;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-ink-muted;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+
+  &:hover {
+    color: $color-ink;
+  }
+}
+
+.problem {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  padding: $space-md;
+  border-radius: $radius-md;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+}
+
+.detail {
+  font-size: $font-sm;
+  overflow-wrap: anywhere;
+}
