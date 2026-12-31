@@ -27,7 +27,7 @@ const duringMerge = (job: () => Promise<unknown>) => ({
   }),
 });
 
-it('merges one after another, by priority and then in the order of the approvals', async () => {
+it('merges what is ready in one round, by priority and then in the order of the approvals', async () => {
   bench = await startMergeBench(FILES, { policy: 'manual' });
   const [first, second, urgent] = [
     await bench.submit({ files: { '1.txt': '1' } }),
@@ -39,11 +39,9 @@ it('merges one after another, by priority and then in the order of the approvals
   for (const id of [first, second, urgent]) await bench.inState(id, 'merged');
   expect(mergedOrder()).toEqual([urgent, second, first]);
 
-  const merges = bench.store.read.gateRuns({ taskId: first, phase: 'merge' }).concat(bench.store.read.gateRuns({ taskId: second, phase: 'merge' }));
-  expect(merges.length).toBeGreaterThan(0);
-  const end = (id: Id): number => Math.max(...bench.store.read.gateRuns({ taskId: id, phase: 'merge' }).map(run => run.endedAt!));
-  const begin = (id: Id): number => Math.min(...bench.store.read.gateRuns({ taskId: id, phase: 'merge' }).map(run => run.startedAt));
-  expect(begin(first)).toBeGreaterThanOrEqual(end(second));
+  // The urgent one had been checked on this very base branch, so only the other two needed a round. The last one stands for both.
+  const checked = (id: Id): string[] => bench.store.read.gateRuns({ taskId: id, phase: 'merge' }).filter(run => run.gate === 'test').map(run => run.sha);
+  expect([urgent, second, first].map(checked)).toEqual([[], [], [await bench.base()]]);
 });
 
 it('merges in two projects at the same time', async () => {

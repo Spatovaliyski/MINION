@@ -149,6 +149,11 @@ export interface TaskRecord extends TaskCore {
   /** Stored before the fast-forward, so a restart can tell whether the merge happened. */
   mergeSha: Sha | null;
   mergeBaseSha: Sha | null;
+  /** While it is checked together with other tasks: its merge with the commit below it, which is the base branch or the merge of the task before it. */
+  stackSha: Sha | null;
+  stackBaseSha: Sha | null;
+  /** The last merge of that stack. The same for all its tasks. */
+  stackTopSha: Sha | null;
   flags: ReviewFlag[];
   handoff: Handoff | null;
   wait: WaitReason[];
@@ -333,6 +338,9 @@ export type TaskPatch = Partial<
     | 'submission'
     | 'mergeSha'
     | 'mergeBaseSha'
+    | 'stackSha'
+    | 'stackBaseSha'
+    | 'stackTopSha'
     | 'flags'
     | 'handoff'
     | 'progressNote'
