@@ -17,10 +17,13 @@ const SEND = 'POST /api/projects/p1/messages';
 
 const setup = (address = '/projects/p1', answers: Answers = {}) =>
   openApp(address, { 'GET /api/projects/p1/snapshot': snapshot(views), 'GET /api/overview': overview({ sessions: views.sessions, tasks: views.tasks }), [SEND]: message(), 'GET /api/sessions/s2/timeline': EMPTY, 'GET /api/sessions/s5/timeline': EMPTY, ...answers });
-const picker = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'composer.ask.label' });
+const picker = () => screen.getByRole<HTMLButtonElement>('button', { name: /^composer\.ask\./ });
 const input = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'composer.label' });
-const choose = async (value: string) => {
-  fireEvent.change(picker(), { target: { value } });
+const PLACES: Record<string, number> = { lead: 0, 'role:frontend': 1, 'role:tests': 2, 'task:t1': 3 };
+const options = () => screen.getAllByRole('menuitemradio');
+const choose = async (to: string) => {
+  fireEvent.click(picker());
+  fireEvent.click(options()[PLACES[to]!]!);
   await settle();
 };
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
@@ -33,8 +36,27 @@ describe('AskPicker', () => {
   it('should offer the Manager, every other role, and the agents at work', async () => {
     await setup();
 
-    expect(picker().value).toBe('lead');
-    expect(within(picker()).getAllByRole<HTMLOptionElement>('option').map(option => option.value)).toEqual(['lead', 'role:frontend', 'role:tests', 'task:t1']);
+    fireEvent.click(picker());
+    expect(options().map(option => [option.textContent, option.getAttribute('aria-checked')])).toEqual([
+      ['composer.ask.lead', 'true'],
+      ['composer.ask.role', 'false'],
+      ['composer.ask.role', 'false'],
+      ['composer.ask.worker', 'false'],
+    ]);
+  });
+
+  it.each([
+    ['the Manager', '/projects/p1', 'Manager', 'composer.ask.lead'],
+    ['a role', '/projects/p1/roles/tests', 'Tester', 'composer.ask.role'],
+    ['an agent at work', '/projects/p1/sessions/s2', 'Frontend', 'composer.ask.worker'],
+  ])('should name only the role of %s, outside the box that is typed in', async (_who, address, name, label) => {
+    await setup(address);
+
+    expect(picker().textContent).toBe(name);
+    expect(picker().getAttribute('aria-label')).toBe(label);
+    const box = input().closest('form')!;
+    expect(box.contains(picker())).toBe(false);
+    expect(within(box).queryByText(/composer\.ask/)).toBeNull();
   });
 
   it('should open the conversation with a role that has none yet and write to it', async () => {
@@ -88,21 +110,16 @@ describe('AskPicker', () => {
     expect(input().value).toBe('');
   });
 
-  it('should open its list on a key that would choose the next one at once', async () => {
-    await setup();
-    const select = picker();
-    const showPicker = vi.fn();
-    let isOpen = false;
-    Object.assign(select, { showPicker, matches: () => isOpen });
+  it('should only open its list on an arrow key, and stay when the same one is chosen', async () => {
+    const { router } = await setup('/projects/p1/roles/tests');
+    fireEvent.keyDown(picker(), { key: 'ArrowDown' });
+    expect(options()).toHaveLength(4);
+    expect(router.state.location.pathname).toBe('/projects/p1/roles/tests');
 
-    // `fireEvent` returns false when the browser's own reaction was prevented.
-    expect(fireEvent.keyDown(select, { key: 'ArrowDown' })).toBe(false);
-    expect(fireEvent.keyDown(select, { key: 't' })).toBe(false);
-    expect(showPicker).toHaveBeenCalledTimes(2);
-    expect(fireEvent.keyDown(select, { key: 'Tab' })).toBe(true);
-    isOpen = true;
-    expect(fireEvent.keyDown(select, { key: 'ArrowDown' })).toBe(true);
-    expect(showPicker).toHaveBeenCalledTimes(2);
+    fireEvent.click(options()[PLACES['role:tests']!]!);
+    await settle();
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
+    expect(router.state.location.pathname).toBe('/projects/p1/roles/tests');
   });
 
   it('should lead to the conversation of an agent at work', async () => {
@@ -110,7 +127,7 @@ describe('AskPicker', () => {
     await choose('task:t1');
 
     expect(router.state.location.pathname).toBe('/projects/p1/sessions/s2');
-    expect(picker().value).toBe('task:t1');
+    expect(picker().textContent).toBe('Frontend');
   });
 });
 
@@ -125,7 +142,7 @@ describe('the conversation with a role', () => {
     await setup('/projects/p1', withRole());
 
     expect(heading()).toBe('Manager');
-    expect(picker().value).toBe('lead');
+    expect(picker().textContent).toBe('Manager');
     const nav = within(screen.getByRole('navigation', { name: 'sidebar.projects' }));
     const row = nav.getByRole('link', { name: /tests/i });
     expect(row.getAttribute('href')).toBe('/projects/p1/roles/tests');

@@ -1013,6 +1013,34 @@ describe('machine', () => {
   });
 });
 
+describe('what an agent has seen', () => {
+  const seen = (id: string, createdAt: number) => ({ id, type: 'image/png' as const, bytes: 10, projectId: 'p1', sessionId: 'l1', createdAt });
+  const withLead = () => {
+    const store = seeded();
+    store.tx(w => w.createSession(newSession('l1', null)));
+    return store;
+  };
+
+  it('starts without skills and keeps those that are noted', () => {
+    const store = withLead();
+    expect(store.read.sessionView('l1')?.skills).toEqual([]);
+    store.tx(w => w.updateSession('l1', { skills: ['one', 'two'] }));
+    expect(store.read.sessionView('l1')?.skills).toEqual(['one', 'two']);
+  });
+
+  it('forgets pictures that are too old, then the oldest until the rest fits', () => {
+    const store = withLead();
+    store.tx(w => [seen('old', NOW - 5), seen('a', NOW), seen('b', NOW), seen('c', NOW + 1)].forEach(w.saveSeenPicture));
+    store.tx(w => w.dropSeenPictures({ before: NOW, maxBytes: 1000 }));
+    expect(store.read.pictureIds()).toEqual(['a', 'b', 'c']);
+    store.tx(w => w.dropSeenPictures({ before: NOW, maxBytes: 20 }));
+    expect(store.read.pictureIds()).toEqual(['b', 'c']);
+    expect(store.read.seenPicture('c')).toEqual(seen('c', NOW + 1));
+    store.tx(w => w.archiveProject('p1', NOW));
+    expect(store.read.seenPicture('c')).toBeNull();
+  });
+});
+
 describe('pictures', () => {
   const picture = (id: string) => ({ id, type: 'image/png' as const, bytes: 8 });
 

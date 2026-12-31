@@ -1,4 +1,4 @@
-import type { AgentRole, ErrorKind, ProviderId, ToolName, TurnAccess, TurnApprovalDetail, TurnRequest } from '@orc/contracts';
+import type { AgentEvent, AgentRole, ErrorKind, ProviderId, ToolName, TurnAccess, TurnApprovalDetail, TurnRequest } from '@orc/contracts';
 
 /*
  * Scripts are plain data, except for `next` steps, which work out the following steps while the
@@ -38,7 +38,7 @@ export type FakeStep =
   /** Decides what to do from what the turn has found out. */
   | { type: 'next'; steps(context: FakeContext): FakeStep[] | Promise<FakeStep[]> }
   /** A tool line only; nothing is executed. */
-  | { type: 'tool'; name: string; summary: string; ms?: number; ok?: boolean }
+  | ({ type: 'tool'; name: string; summary: string; ms?: number; ok?: boolean } & Pick<Extract<AgentEvent, { type: 'tool' }>, 'picture' | 'skills'>)
   /** A real call to the server in `request.mcp`. `required` ends the turn as an error when the tool fails. */
   | { type: 'mcp'; tool: ToolName; input: Record<string, unknown>; saveAs?: string; required?: boolean }
   /** A real file inside `cwd`. Refused (tool line with ok: false) in a read-only turn. */

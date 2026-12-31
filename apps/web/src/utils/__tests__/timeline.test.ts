@@ -1,4 +1,4 @@
-import type { StoredEvent, TimelineItem } from '@orc/contracts';
+import type { PictureView, StoredEvent, TimelineItem } from '@orc/contracts';
 import { approval, event, message, question, T0, textItem } from '../../testing/fixtures';
 import { mergeNewestPage, prependPage, reduceTimeline, timelineKey, type TimelineData } from '../timeline';
 
@@ -7,7 +7,7 @@ const run = (events: StoredEvent[], data = empty()) => events.reduce((state, nex
 const text = (seq: number, value: string, final = false) => event(seq, 'turn.text', { turnId: 'turn1', block: 'b', text: value, final });
 const started = (seq: number, messageIds: string[] = []) =>
   event(seq, 'turn.started', { turnId: 'turn1', sessionId: 's1', taskId: null, accountId: 'a1', messageIds });
-const tool = (seq: number, phase: 'start' | 'end', o: { ok?: boolean; summary?: string } = {}) =>
+const tool = (seq: number, phase: 'start' | 'end', o: { ok?: boolean; summary?: string; picture?: PictureView } = {}) =>
   event(seq, 'turn.tool', { turnId: 'turn1', callId: 'c1', name: 'Read', summary: 'src/a.ts', phase, ...o });
 
 describe('reduceTimeline', () => {
@@ -48,6 +48,11 @@ describe('reduceTimeline', () => {
   ])('should end a tool call that reports ok=%s as %s', (ok, status) => {
     const { items } = run([tool(1, 'start'), tool(2, 'end', { ok, summary: '' })]);
     expect(items).toMatchObject([{ kind: 'tool', status, summary: 'src/a.ts' }]);
+  });
+
+  it('should keep the picture that a tool call read', () => {
+    const picture: PictureView = { id: 'seen', type: 'image/png', bytes: 40 };
+    expect(run([tool(1, 'start'), tool(2, 'end', { ok: true, summary: '', picture })]).items).toMatchObject([{ summary: 'src/a.ts', picture }]);
   });
 
   it('should close the turn and its open calls when the turn ends', () => {

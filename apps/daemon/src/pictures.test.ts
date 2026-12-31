@@ -1,8 +1,8 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_PICTURE_BYTES, MAX_PICTURES, MAX_PICTURE_SIDE, pictureUrl } from '@orc/contracts';
-import type { FakeScript } from '@orc/provider-fake';
+import { type EventMap, type SeenPicture, MAX_PICTURE_BYTES, MAX_PICTURES, MAX_PICTURE_SIDE, pictureUrl, SEEN_PICTURES_KEEP_MS } from '@orc/contracts';
+import type { FakeScript, FakeStep } from '@orc/provider-fake';
 import { taskAnswer } from './team/answers.ts';
 import { newKey, send, startBench, waitFor, type Bench } from './testing/bench.ts';
 import { startTeam } from './testing/team-bench.ts';
@@ -162,6 +162,87 @@ describe('pictures of a chat message', () => {
     await bench.browser.call('deleteRole', { params: { id: bench.projectId, name: 'writer' } });
     await bench.restart();
     expect(files()).toHaveLength(1);
+  });
+});
+
+describe('pictures that an agent looked at', () => {
+  const look = (o: Pick<Extract<FakeStep, { type: 'tool' }>, 'picture' | 'skills' | 'ok'>): FakeStep => ({ type: 'tool', name: 'Read', summary: 'a.png', ...o });
+  const steps = async () => (await bench.browser.call('timeline', { params: { id: bench.sessionId() }, query: { limit: 50 } })).items.flatMap(item => (item.kind === 'tool' ? [item] : []));
+
+  it('are copied when they are read, and served to paired devices by their id alone', async () => {
+    let now = Date.now();
+    bench = await startBench([{ name: 'looks', steps: [look({ picture: { data: png() } }), look({ picture: { path: 'shot.png' } }), look({}), { type: 'text', text: 'Seen' }] }], { delayScale: 0, overrides: { clock: () => now } });
+    const { repo } = bench;
+    writeFileSync(path.join(repo, 'shot.png'), Buffer.from(png(20, 20), 'base64'));
+    writeFileSync(path.join(repo, 'other.png'), Buffer.from(png(), 'base64'));
+    await bench.say('Look');
+    await ended();
+    // What the agent saw stays, whatever becomes of the file.
+    rmSync(path.join(repo, 'shot.png'));
+
+    const [given, named, plain] = await steps();
+    expect(given?.picture).toMatchObject({ type: 'image/png', bytes: 40 });
+    expect(plain).not.toHaveProperty('picture');
+    const { port } = bench.app;
+    const { token } = bench.browser;
+    const url = pictureUrl(named!.picture!.id);
+    const shown = await send(port, { path: url, cookie: token });
+    expect(shown.status).toBe(200);
+    expect(shown.headers).toMatchObject({ 'content-type': 'image/png', 'content-security-policy': "default-src 'none'; sandbox", 'x-content-type-options': 'nosniff' });
+    expect((await send(port, { path: url })).status).toBe(401);
+    expect((await send(port, { path: url, cookie: 'made-up' })).status).toBe(401);
+
+    // A page can't name a file, neither one that no step read nor the stored copy.
+    const wanted = [path.join(repo, 'other.png'), 'other.png', '../../repo/other.png', `../pictures/${named!.picture!.id}`, '../minion.db'];
+    for (const file of wanted) expect((await send(port, { path: pictureUrl(file), cookie: token })).status).toBe(404);
+
+    // Gone after some time: no error, and the step is still there.
+    now += SEEN_PICTURES_KEEP_MS + 1000;
+    await bench.restart();
+    expect(files()).toEqual([]);
+    expect(await steps()).toHaveLength(3);
+    expect((await send(bench.app.port, { path: url, cookie: bench.browser.token })).status).toBe(404);
+  });
+
+  it('are not shown when they are something else, too large, gone, or none of the agent\'s business', async () => {
+    const refused: SeenPicture[] = [
+      { data: Buffer.from('<svg onload=alert(1)>').toString('base64') },
+      { data: png(10, 10, MAX_PICTURE_BYTES + 1) },
+      { path: 'page.png' },
+      { path: 'large.png' },
+      { path: 'missing.png' },
+      { path: '.' },
+      { path: '../data/private.png' },
+    ];
+    bench = await startBench([{ name: 'looks', steps: [...refused.map(picture => look({ picture })), { type: 'text', text: 'Seen' }] }], { delayScale: 0 });
+    writeFileSync(path.join(bench.repo, 'page.png'), '<html><script>alert(1)</script></html>');
+    writeFileSync(path.join(bench.repo, 'large.png'), Buffer.from(png(10, 10, MAX_PICTURE_BYTES + 1), 'base64'));
+    writeFileSync(path.join(bench.dataDir, 'private.png'), Buffer.from(png(), 'base64'));
+    await bench.say('Look');
+    await ended();
+
+    const shown = await steps();
+    expect(shown).toHaveLength(refused.length);
+    for (const step of shown) expect(step).not.toHaveProperty('picture');
+    expect(files()).toEqual([]);
+    expect(bench.events('turn.ended')).toMatchObject([{ payload: { outcome: 'ok' } }]);
+  });
+});
+
+describe('skills that an agent used', () => {
+  it('are part of its conversation, each once and in order', async () => {
+    const use = (...skills: string[]): FakeStep => ({ type: 'tool', name: 'Read', summary: 'SKILL.md', skills });
+    bench = await startBench([{ name: 'uses', steps: [use('code-style'), use('harness', 'code-style'), { type: 'text', text: 'Done' }] }], { delayScale: 0 });
+    await bench.say('Go');
+    await ended();
+    await bench.say('Again');
+    await ended(2);
+
+    const { sessions } = await bench.browser.call('snapshot', { params: { id: bench.projectId } });
+    expect(sessions.find(({ id }) => id === bench.sessionId())?.skills).toEqual(['code-style', 'harness']);
+    // Only what is new is told.
+    const told = bench.events('session.updated').map(({ payload }) => (payload as EventMap['session.updated']).session.skills.length);
+    expect(told.filter((count, index) => count !== (told[index - 1] ?? 0))).toEqual([1, 2]);
   });
 });
 

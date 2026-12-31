@@ -46,6 +46,7 @@ import {
   picturesTable,
   projectsTable,
   questionsTable,
+  seenPicturesTable,
   sessionsTable,
   tasksTable,
   turnsTable,
@@ -518,6 +519,15 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     },
     picturesFailed: ids => {
       sql.run('UPDATE pictures SET failures = failures + 1 WHERE id IN (SELECT value FROM json_each(@ids))', { ids: jsonList(ids) });
+    },
+    saveSeenPicture: picture => seenPicturesTable.insert(sql, picture),
+    dropSeenPictures: ({ before, maxBytes }) => {
+      sql.run('DELETE FROM seen_pictures WHERE created_at < @before', { before });
+      sql.run(
+        `DELETE FROM seen_pictures WHERE id IN (
+          SELECT id FROM (SELECT id, sum(bytes) OVER (ORDER BY created_at DESC, rowid DESC) AS total FROM seen_pictures) WHERE total > @maxBytes)`,
+        { maxBytes },
+      );
     },
     passQuestionToOwner: id => {
       if (!questionsTable.update(sql, id, { audience: 'owner', askedRole: null })) throw missing('question', id);

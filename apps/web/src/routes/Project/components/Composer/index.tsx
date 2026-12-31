@@ -93,18 +93,21 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
   return (
     <>
       {/* Outside the box that is typed in, or it reads as part of what can be written there. */}
-      {/* Always there, so that a screen reader hears what appears in it. */}
-      <p className={hint === null ? cssClasses.quiet : classnames(cssClasses.notice, { [cssClasses.warn as string]: WARNINGS.has(hint) })} role="status">
-        {hint !== null && (
-          <>
-            <Info size={14} strokeWidth={1.75} aria-hidden />
-            <span>{t(hint, naming)}</span>
-          </>
-        )}
-      </p>
+      <div className={cssClasses.above}>
+        {picker?.(sending)}
+        {/* Always there, so that a screen reader hears what appears in it. */}
+        <p className={hint === null ? cssClasses.quiet : classnames(cssClasses.notice, { [cssClasses.warn as string]: WARNINGS.has(hint) })} role="status">
+          {hint !== null && (
+            <>
+              <Info size={14} strokeWidth={1.75} aria-hidden />
+              <span>{t(hint, naming)}</span>
+            </>
+          )}
+        </p>
+      </div>
       <form
       {...target}
-      className={classnames(cssClasses.composer, pictures.length > 0 && cssClasses['with-pictures'])}
+      className={cssClasses.composer}
       onSubmit={event => {
         event.preventDefault();
         void submit();
@@ -131,18 +134,15 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
         }}
       />
       <div className={cssClasses.footer}>
-        <div className={cssClasses.modes}>
-          {picker?.(sending)}
-          <SegmentedControl
-            label={t('composer.mode')}
-            options={[
-              { value: 'queue', label: t('composer.queue') },
-              { value: 'interrupt', label: t('composer.interrupt') },
-            ]}
-            value={mode}
-            onChange={setMode}
-          />
-        </div>
+        <SegmentedControl
+          label={t('composer.mode')}
+          options={[
+            { value: 'queue', label: t('composer.queue') },
+            { value: 'interrupt', label: t('composer.interrupt') },
+          ]}
+          value={mode}
+          onChange={setMode}
+        />
         <div className={cssClasses.buttons}>
           {approvals}
           <PictureButton onPick={add} />

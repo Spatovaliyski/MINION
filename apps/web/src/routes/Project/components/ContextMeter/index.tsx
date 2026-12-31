@@ -1,12 +1,10 @@
 import type { ContextUse, ProviderId } from '@orc/contracts';
-import { Button } from 'components/ui/Button';
-import { MessageSquarePlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatTokens } from 'utils/quantity';
 import cssClasses from './ContextMeter.scss';
 
-/** How full the conversation is, and the way to an empty one. */
-export function ContextMeter({ context: { used, window }, provider, onNewChat }: ContextMeter.Props) {
+/** How full the conversation is. */
+export function ContextMeter({ context: { used, window }, provider }: ContextMeter.Props) {
   const { t } = useTranslation();
   const name = provider ? t(`rail.provider.${provider}`) : t('session.agent');
   // What is missing is said in words: a number would have to be made up.
@@ -24,9 +22,6 @@ export function ContextMeter({ context: { used, window }, provider, onNewChat }:
           </span>
         </span>
       )}
-      <Button kind="ghost" size="sm" icon={<MessageSquarePlus size={16} strokeWidth={1.75} aria-hidden className={cssClasses.short} />} onClick={onNewChat}>
-        <span className={cssClasses.long}>{t('session.context.new_chat')}</span>
-      </Button>
     </div>
   );
 }
@@ -36,6 +31,5 @@ export namespace ContextMeter {
     context: ContextUse;
     /** Undefined when the account of the chat is not listed. */
     provider: ProviderId | undefined;
-    onNewChat: () => void;
   }
 }

@@ -25,6 +25,18 @@ describe('PictureThumbnails', () => {
     expect(onRemove).toHaveBeenCalledWith('a');
   });
 
+  it('should take out one that is gone, also while it is shown large', () => {
+    render(<PictureThumbnails pictures={pictures.map(picture => ({ ...picture, name: `${picture.id}.png` }))} hidesMissing />);
+
+    fireEvent.error(screen.getByRole('img', { name: 'a.png' }));
+    expect(screen.getAllByRole('img').map(img => img.getAttribute('src'))).toEqual(['/api/pictures/b']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'b.png' }));
+    fireEvent.error(screen.getAllByRole('img', { name: 'b.png' }).at(-1)!);
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('should be nothing without pictures', () => {
     const { container } = render(<PictureThumbnails pictures={[]} />);
     expect(container.innerHTML).toBe('');

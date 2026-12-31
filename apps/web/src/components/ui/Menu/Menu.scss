@@ -40,6 +40,8 @@
   @include popup-row;
   // A list that is taller than the window scrolls in place of squeezing its rows.
   flex: none;
+  // A long name, such as the title of a task, takes a second line in place of widening the list.
+  max-width: $picker-width;
   padding-block: $space-2xs;
   overflow-wrap: anywhere;
 
@@ -59,7 +61,6 @@
 // Its icon and its mark stay beside the first of its lines.
 .explained {
   align-items: flex-start;
-  max-width: $picker-width;
   padding-block: $space-sm;
 
   > svg {

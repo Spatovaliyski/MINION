@@ -19,6 +19,7 @@ import {
   type QuestionRecord,
   type QuestionView,
   type RoleChatView,
+  type SeenPictureRecord,
   type SessionRecord,
   type SessionView,
   type TaskRecord,
@@ -61,10 +62,10 @@ export const tasksTable = defineTable<Omit<TaskRecord, 'dependsOn'>>(
 export const sessionsTable = defineTable<SessionRecord>(
   'sessions',
   [
-    'id', 'projectId', 'taskId', 'role', 'accountId', 'providerRef', 'tokenHash', 'title', 'handoff', 'costTotalUsd', 'context',
+    'id', 'projectId', 'taskId', 'role', 'accountId', 'providerRef', 'tokenHash', 'title', 'handoff', 'costTotalUsd', 'context', 'skills',
     'createdAt', 'endedAt', 'archivedAt',
   ],
-  { json: ['handoff', 'context'] },
+  { json: ['handoff', 'context', 'skills'] },
 );
 
 export const turnsTable = defineTable<TurnRecord>('turns', [
@@ -85,6 +86,8 @@ export const messagesTable = defineTable<MessageRow>(
 export const picturesTable = defineTable<PictureRecord>('pictures', [
   'id', 'projectId', 'messageId', 'taskId', 'type', 'bytes', 'givenSession', 'failures',
 ]);
+
+export const seenPicturesTable = defineTable<SeenPictureRecord>('seen_pictures', ['id', 'projectId', 'sessionId', 'type', 'bytes', 'createdAt']);
 
 /** The pictures of a row as JSON, for a subquery. NULL when it has none. */
 const picturesOf = (condition: string): string =>
@@ -178,7 +181,7 @@ export const decodeMessage = (row: unknown): MessageRecord => {
   return { ...rest, source: sourceTurn === null ? null : { turnId: sourceTurn, block: sourceBlock ?? '' }, ...(pictures && { pictures }) };
 };
 
-// Views. Where a record holds something private (a folder, a token hash), every field is named,
+// Views. Where a record holds something private (the folder of a login, a token hash), every field is named,
 // so that a new column never reaches a view by accident.
 
 export const projectViewOf = (p: ProjectRow): ProjectView => ({
@@ -238,6 +241,7 @@ export const taskViewOf = (t: TaskRow): TaskView => ({
   dependsOn: t.dependsOn,
   correctivePasses: t.correctivePasses,
   branch: t.branch,
+  worktree: t.worktree,
   headSha: t.headSha,
   mergeSha: t.mergeSha,
   flags: t.flags,
@@ -261,6 +265,7 @@ export const sessionViewOf = (s: SessionRow): SessionView => ({
   title: s.title,
   runningTurn: s.runningId === null || s.runningSince === null ? null : { id: s.runningId, startedAt: s.runningSince },
   context: s.context,
+  skills: s.skills,
   createdAt: s.createdAt,
   endedAt: s.endedAt,
   archivedAt: s.archivedAt,

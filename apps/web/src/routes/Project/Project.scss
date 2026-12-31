@@ -46,7 +46,37 @@
   gap: $space-md;
 }
 
-// As quiet as "New chat" beside it.
+// Nothing else is beside it in the chat of a worker, so the facts go below it rather than make it wrap.
+.whole {
+  flex: 0 1 auto;
+}
+
+.facts {
+  flex: 1 1 0;
+  justify-content: flex-end;
+  min-width: min(100%, #{$facts-width});
+
+  &[aria-expanded='true'] {
+    flex-basis: 100%;
+  }
+
+  // An open keyboard leaves little height, and nobody looks these up while writing.
+  @include compact {
+    justify-content: flex-start;
+
+    .dock:has(textarea:focus) & {
+      display: none;
+    }
+  }
+}
+
+// The other chats have more beside the policy, and no room left.
+.apart {
+  flex-basis: 100%;
+  justify-content: flex-start;
+}
+
+// As quiet as the texts beside it.
 .direct {
   display: inline-flex;
   align-items: center;

@@ -1,4 +1,28 @@
-// A task can have a long title.
-.picker {
-  max-width: 100%;
+@use 'styles/variables' as *;
+
+// Like the choice of approvals in the message box, but with a line around it: it stands beside a sentence.
+// The element too, to be stronger than IconButton's square.
+button.trigger {
+  gap: $space-xs;
+  width: auto;
+  max-width: $ask-width;
+  padding: 0 $space-sm;
+  border: $border-width solid $color-border-control;
+  font-size: $font-md;
+
+  @include touch {
+    width: auto;
+    min-width: $touch-target;
+  }
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex: none;
+  color: $color-ink-subtle;
 }

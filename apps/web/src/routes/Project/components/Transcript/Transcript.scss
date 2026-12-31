@@ -185,6 +185,11 @@
   white-space: nowrap;
 }
 
+// Below the text of its step, past the icon.
+.seen {
+  padding: $space-2xs 0 $space-sm ($icon-size-sm + $space-sm);
+}
+
 .notice {
   min-width: 0;
   white-space: pre-wrap;

@@ -1,5 +1,5 @@
 import { isAbsolute, relative } from 'node:path';
-import { MCP_SERVER_NAME, type AgentEvent, type TurnApprovalDetail } from '@orc/contracts';
+import { MCP_SERVER_NAME, skillOfPath, type AgentEvent, type SeenPicture, type TurnApprovalDetail } from '@orc/contracts';
 import { list, readChanges, record, text, type Json, type ThreadItem } from './protocol.ts';
 
 const SUMMARY_LENGTH = 200;
@@ -64,7 +64,24 @@ export const anyTool = (item: ThreadItem, cwd: string): string | null => strictT
 
 export const toolEvent = (item: ThreadItem, cwd: string, phase: 'start' | 'end', ok?: boolean, hasNoTools = false): AgentEvent | null => {
   const tool = hasNoTools ? strictToolOf(item, cwd) : toolOf(item, cwd);
-  return tool && { type: 'tool', callId: item.id, ...tool, phase, ...(phase === 'end' ? { ok: ok ?? succeeded(item) } : {}) };
+  if (!tool) return null;
+  const event = { type: 'tool', callId: item.id, ...tool, phase } as const;
+  if (phase === 'start') return event;
+  const isOk = ok ?? succeeded(item);
+  return { ...event, ok: isOk, ...(isOk && whatWasRead(item)) };
+};
+
+/**
+ * What the owner wants to know of what was read: a picture, of which Codex only says where it lies, or the
+ * instructions of skills. Codex uses a skill by reading its file with a command, and names the files a command reads.
+ */
+const whatWasRead = ({ type, fields }: ThreadItem): { picture?: SeenPicture; skills?: string[] } => {
+  const path = type === 'imageView' ? text(fields.path) : null;
+  if (path) return { picture: { path } };
+  if (type !== 'commandExecution') return {};
+  const read = list(fields.commandActions).map(record).filter(action => action.type === 'read');
+  const skills = read.flatMap(action => skillOfPath(text(action.path) ?? '') ?? []);
+  return skills.length > 0 ? { skills } : {};
 };
 
 const succeeded = ({ fields }: ThreadItem): boolean => {

@@ -32,6 +32,28 @@ describe('text blocks', () => {
   });
 });
 
+describe('what was read', () => {
+  const read = (file: string, output: unknown, { name = 'Read', isError = false } = {}) =>
+    translate([
+      { type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 'c1', name, input: { file_path: file } }] } },
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', is_error: isError, content: [] }] }, tool_use_result: output },
+    ]).events.at(-1);
+  const image = { type: 'image', file: { base64: 'AAAA', type: 'image/png', originalSize: 3 } };
+  const end = { type: 'tool', callId: 'c1', name: 'Read', summary: '', phase: 'end', ok: true };
+
+  it('names a picture as the model got it, and a skill whose instructions were read', () => {
+    expect(read('/tmp/a.png', image)).toEqual({ ...end, picture: { data: 'AAAA' } });
+    expect(read('/work/.claude/skills/code-style/SKILL.md', { type: 'text', file: {} })).toEqual({ ...end, skills: ['code-style'] });
+  });
+
+  it('says nothing about other files, other tools and reads that failed', () => {
+    expect(read('/work/a.ts', { type: 'text', file: { base64: 'AAAA' } })).toEqual(end);
+    expect(read('/work/a.png', undefined)).toEqual(end);
+    expect(read('/work/x/SKILL.md', image, { name: 'Write' })).toEqual({ ...end, name: 'Write' });
+    expect(read('/work/x/SKILL.md', image, { isError: true })).toEqual({ ...end, ok: false });
+  });
+});
+
 describe('the session', () => {
   it('is reported once the model has answered, not when only an error came back', () => {
     const init = { type: 'system', subtype: 'init', session_id: 'ref' };
