@@ -26,3 +26,16 @@ button.trigger {
   flex: none;
   color: $color-ink-subtle;
 }
+
+// The icon of a row in the list, level with the first of its lines.
+.state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: $line-md;
+}
+
+.role {
+  flex: none;
+  color: $color-ink-muted;
+}

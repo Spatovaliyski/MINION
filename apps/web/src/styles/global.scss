@@ -3,27 +3,31 @@
 // Linked from index.html: imported from code, the .scss plugin would turn it into a CSS
 // module, and the production build then drops it. Element selectors only.
 
-@mixin theme($colors) {
+@mixin theme($colors, $shadows) {
   @each $name, $value in $colors {
     --color-#{$name}: #{$value};
+  }
+
+  @each $name, $value in $shadows {
+    --shadow-#{$name}: #{$value};
   }
 }
 
 // data-theme on <html> overrides the system setting in either direction.
 :root {
-  @include theme($light);
+  @include theme($light, $light-shadows);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    @include theme($dark);
+    @include theme($dark, $dark-shadows);
     color-scheme: dark;
   }
 }
 
 :root[data-theme='dark'] {
-  @include theme($dark);
+  @include theme($dark, $dark-shadows);
   color-scheme: dark;
 }
 

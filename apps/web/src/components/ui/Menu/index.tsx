@@ -21,6 +21,15 @@ const roomOf = (list: HTMLElement) => {
 /** Its offset size, because its rectangle still moves while it arrives. */
 const sizeOf = (list: HTMLElement) => ({ width: list.offsetWidth, height: list.offsetHeight });
 
+/** The items in runs, a new one at each heading. */
+const groupsOf = (items: readonly Menu.Item[]) =>
+  items.reduce<Menu.Item[][]>((groups, item) => {
+    const last = groups.at(-1);
+    if (last && item.heading === undefined) last.push(item);
+    else groups.push([item]);
+    return groups;
+  }, []);
+
 /**
  * A button that opens a list of actions. Arrows, Home and End move, Escape closes.
  * The list is a popover in the browser's top layer, so nothing around it cuts it off or covers it,
@@ -178,6 +187,9 @@ export function Menu({ label, items, note, trigger, align = 'end', buttonClassNa
         aria-checked={item.chosen ?? item.checked}
         aria-haspopup={item.items && 'menu'}
         aria-expanded={item.items && item.id === innerItem?.id}
+        aria-label={item.accessibleName}
+        aria-describedby={item.describedBy}
+        title={item.title}
         tabIndex={-1}
         className={classnames(cssClasses.item, item.detail !== undefined && cssClasses.explained, item.danger && cssClasses.danger, item.separated && cssClasses.separated)}
         disabled={item.disabled}
@@ -196,7 +208,7 @@ export function Menu({ label, items, note, trigger, align = 'end', buttonClassNa
           item.label
         ) : (
           <span className={cssClasses.words}>
-            <span className={cssClasses.name}>{item.label}</span>
+            <span className={classnames(cssClasses.name, item.isClamped && cssClasses.clamped)}>{item.label}</span>
             <span className={cssClasses.detail}>{item.detail}</span>
           </span>
         )}
@@ -210,6 +222,21 @@ export function Menu({ label, items, note, trigger, align = 'end', buttonClassNa
       </button>
     );
   };
+
+  const rows = (all: readonly Menu.Item[]) =>
+    groupsOf(all).map(group => {
+      const [first] = group;
+      if (first?.heading === undefined) return group.map(row);
+      return (
+        <div key={first.id} role="group" aria-label={first.heading} className={cssClasses.group}>
+          {/* The group has the name already, so a screen reader would hear it twice. */}
+          <span className={cssClasses.heading} aria-hidden>
+            {first.heading}
+          </span>
+          {group.map(row)}
+        </div>
+      );
+    });
 
   return (
     <div ref={wrapper} className={cssClasses.wrapper} onKeyDown={onKeyDown}>
@@ -225,7 +252,7 @@ export function Menu({ label, items, note, trigger, align = 'end', buttonClassNa
       />
       {open && (
         <div ref={list} popover="manual" role="menu" aria-label={label} aria-describedby={note ? noteId : undefined} className={cssClasses.list}>
-          {items.map(row)}
+          {rows(items)}
           {note && (
             <p id={noteId} className={cssClasses.note}>
               {note}
@@ -235,7 +262,7 @@ export function Menu({ label, items, note, trigger, align = 'end', buttonClassNa
       )}
       {innerItem?.items && (
         <div ref={innerList} popover="manual" role="menu" aria-label={innerItem.label} className={classnames(cssClasses.list, cssClasses.second)}>
-          {innerItem.items.map(row)}
+          {rows(innerItem.items)}
         </div>
       )}
     </div>
@@ -261,6 +288,16 @@ export namespace Menu {
     detail?: string;
     /** A line above it, where another kind of action begins. */
     separated?: boolean;
+    /** Starts a group under these words, which holds the items up to the next heading. */
+    heading?: string;
+    /** Cuts a long label off after two lines. Only with a `detail`, and `title` should say all of it. */
+    isClamped?: boolean;
+    /** Shown on hover. */
+    title?: string;
+    /** What a screen reader calls it, where the label alone says too little. */
+    accessibleName?: string;
+    /** The id of what says more about it, such as the state its icon shows. */
+    describedBy?: string;
   }
   export interface Props {
     /** Names the button and the list. */
