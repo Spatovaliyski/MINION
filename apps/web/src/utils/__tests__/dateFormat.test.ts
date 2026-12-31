@@ -4,9 +4,17 @@ const MINUTE = 60_000;
 const at = new Date(2027, 0, 5, 1, 22).getTime();
 
 describe('dateFormat', () => {
-  it('should use a 24 hour clock', () => {
-    expect(formatDateTime(at)).toBe('Jan 5, 01:22');
-    expect(formatTime(at)).toBe('01:22');
+  it('should use AM and PM without a space or a leading zero', () => {
+    expect(formatDateTime(at)).toBe('Jan 5, 1:22AM');
+    expect(formatTime(at)).toBe('1:22AM');
+  });
+
+  it.each([
+    [0, '12:00AM'],
+    [12, '12:00PM'],
+    [21, '9:00PM'],
+  ])('should name hour %i as %s', (hour, text) => {
+    expect(formatTime(new Date(2027, 0, 5, hour).getTime())).toBe(text);
   });
 
   it.each([
