@@ -38,7 +38,7 @@ The app shows a system notification when something needs you and when a goal is 
 
 On Windows a notification needs the app's id on a Start menu shortcut. The installer puts it there, from `appId` in `electron-builder.yml`, so keep it the same as `APP_ID` in `src/main.ts`. With `pnpm desktop`, without an installer, Windows may show none. If the installed app shows none, look under Settings, System, Notifications in Windows, and at "Do not disturb".
 
-On a Mac they may not appear, because the app is not signed with a paid certificate. This has not been tried.
+On a Mac this has not been tried.
 
 ## Mark a spot in your app
 
