@@ -1,5 +1,5 @@
 import { buildInstructions, buildPrompt, leadPauseReason, overloadBackoff, systemHandoff, takePictures, type Recovery, type RepoRules } from '@orc/core';
-import { agentRoleOf, askedKey, DIRECT_ROLE, isAnswerKey, isEditable, isOwnersRole, LEAD_ROLE, MAX_ERROR_RETRIES, MAX_LEAD_TURNS_IN_A_ROW, MAX_PICTURES_BYTES, OrcError, REVIEW_KEY, roleAddress, roleChatId, roleChatOf, roleOf, taskIdOf, type Id, type MessageRecord, type Ms, type ProjectRecord, type ProjectView, type Reader, type Role, type SessionRecord, type Writer } from '@orc/contracts';
+import { agentRoleOf, askedKey, DIRECT_ROLE, isAnswerKey, isEditable, isOwnersRole, LEAD_ROLE, MAX_ERROR_RETRIES, MAX_LEAD_TURNS_IN_A_ROW, MAX_PICTURES_BYTES, OrcError, REVIEW_KEY, roleAddress, roleChatId, roleChatOf, roleOf, taskIdOf, type Handoff, type Id, type MessageRecord, type Ms, type ProjectRecord, type ProjectView, type Reader, type Role, type RouteRequest, type SessionRecord, type Writer } from '@orc/contracts';
 import type { Brain, Known } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
 import { emitIn, emitSession, need, needProject } from '../emit.ts';
@@ -17,19 +17,22 @@ import { writeAccess } from '../turns/access.ts';
 import type { Lane } from '../turns/dispatcher.ts';
 import type { Runner, TurnEnd } from '../turns/runner.ts';
 import { chatName, chatState, pauseChat, resumeChat, setChatNotBefore, setChatWait, type Chat } from './chatState.ts';
+import { catchUpKey, catchUpText, continuationOf, dropCatchUps, isGoingOn } from './goOn.ts';
 import { lastWords, recoveryOf, turnsInARow } from './history.ts';
 
 const MAX_TITLE = 60;
 const OWNER_MESSAGES_IN_HANDOFF = 5;
 const FRESH_MS = 30_000;
 
-const titleOf = (messages: readonly MessageRecord[], role: string): string => {
-  // Another role hears only from people and agents who ask it something.
-  const first = messages.find(message => message.sender === 'owner') ?? (role === LEAD_ROLE ? undefined : messages[0]);
+const titleFrom = (first: { body: string; pictures?: readonly unknown[] | undefined } | undefined): string => {
   const text = (first?.body ?? '').replace(/\s+/g, ' ').trim();
   if (text === '') return first?.pictures ? 'Pictures' : 'New chat';
   return text.length <= MAX_TITLE ? text : `${text.slice(0, MAX_TITLE - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…`;
 };
+
+/** Another role hears only from people and agents who ask it something. */
+const titleOf = (messages: readonly MessageRecord[], role: string): string =>
+  titleFrom(messages.find(message => message.sender === 'owner') ?? (role === LEAD_ROLE ? undefined : messages[0]));
 
 /** What a new session is about, to choose what it is told. The new messages first: only the start of a long text is looked at. */
 const aboutOf = (goal: string | undefined, messages: readonly MessageRecord[]): string => [...messages.map(message => message.body), goal].join('\n');
@@ -70,6 +73,8 @@ const changeOf = (session: SessionRecord, before: Role | null, after: Role): str
   if (after.name === LEAD_ROLE && before.contacts.join() !== after.contacts.join()) return 'The roles the Manager can ask were changed';
   return first !== null && first !== firstAccount(before) && first !== session.accountId ? `Another account was chosen for ${name}` : null;
 };
+
+type GoOn = NonNullable<RouteRequest<'sendMessage'>['body']['goOn']>;
 
 const leadOf = (projectId: Id): Chat => ({ projectId, role: LEAD_ROLE });
 const keyOf = ({ projectId, role }: Chat): Id => roleChatId(projectId, role);
@@ -129,10 +134,9 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
   /** Sessions that must end after their running turn, with the reason. */
   const outdated = new Map<Id, string>();
 
-  /** Ends the conversation with the provider. What the next one starts from is stored with it. */
-  const endSession = (w: Writer, session: SessionRecord, why: string, at: Ms): void => {
+  const handoffOf = (w: Writer, session: SessionRecord, why: string, at: Ms): Handoff => {
     const words = lastWords(w, session, OWNER_MESSAGES_IN_HANDOFF);
-    const handoff = systemHandoff({
+    return systemHandoff({
       goal: words.owner.length > 0 ? `The owner's last messages, oldest first:\n${words.owner.join('\n\n')}` : session.title,
       // The goal is taken fresh each time: a chat moves on, unlike a task.
       earlier: session.handoff && { ...session.handoff, goal: '' },
@@ -146,7 +150,11 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
       why,
       at,
     });
-    w.updateSession(session.id, { endedAt: at, handoff });
+  };
+
+  /** Ends the conversation with the provider. What the next one starts from is stored with it. */
+  const endSession = (w: Writer, session: SessionRecord, why: string, at: Ms): void => {
+    w.updateSession(session.id, { endedAt: at, handoff: handoffOf(w, session, why, at) });
     outdated.delete(session.id);
     emitSession(w, session.id, at);
   };
@@ -162,6 +170,47 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
   const closeSession = (w: Writer, session: SessionRecord, why: string, at: Ms): void => {
     if (session.role === DIRECT_ROLE) dropSession(w, session, at);
     else endSession(w, session, why, at);
+  };
+
+  /**
+   * The owner went back to this chat, and it can't go on after all. A new one would take over by itself, and look as
+   * if it were the same. So it waits for the owner, with the messages: a pause ends with their word.
+   */
+  const giveUp = (w: Writer, chat: Chat, session: SessionRecord, why: string, at: Ms): void => {
+    endSession(w, session, why, at);
+    pauseChat(w, chat, `${why}, so the earlier chat could not go on. Your message is kept. Resume to give it to a new chat that starts with a summary of the earlier one`, at);
+  };
+
+  /**
+   * Puts an ended chat, or a new one with its summary, in the place of the open one. In the transaction that stores
+   * the owner's message: apart from each other, a crash could leave no chat, or a message in the wrong one.
+   */
+  const goOnWith = (w: Writer, { projectId, role }: Chat, { sessionId, as }: GoOn, letter: { body: string; pictures?: readonly unknown[] | undefined }, at: Ms): void => {
+    const earlier = w.session(sessionId);
+    if (!earlier || earlier.projectId !== projectId) throw new OrcError('not_found', 'This project has no such session');
+    if (earlier.role !== role) throw new OrcError('invalid', 'This chat was with another role');
+    // Another page was quicker.
+    if (earlier.taskId === null && earlier.endedAt === null) return;
+    const continuation = continuationOf(w, earlier);
+    if (as === 'same' ? continuation.problem !== null : !continuation.canSummarize) throw new OrcError('conflict', 'Nobody can go on with this chat', continuation);
+    const open = w.openRoleSession(projectId, role);
+    for (const session of [open, earlier]) if (session) idleSession(w, session);
+    if (open) closeSession(w, open, 'The owner went back to an earlier chat', at);
+    dropCatchUps(w, projectId, role);
+    const text = catchUpText(w, earlier);
+    let id = earlier.id;
+    if (as === 'same') {
+      w.updateSession(id, { endedAt: null, archivedAt: null });
+      emitSession(w, id, at);
+    } else {
+      id = newId();
+      const accountId = need(firstAccount(w.role(projectId, role)), 'account');
+      w.createSession({ id, projectId, taskId: null, role, accountId, title: titleFrom(letter), createdAt: at });
+      w.updateSession(id, { handoff: earlier.handoff ?? handoffOf(w, earlier, 'The owner started a new chat', at) });
+      emitSession(w, id, at, 'session.created');
+    }
+    // Under the id of the earlier one: a new chat can move to another account like any other.
+    post(w, newId, { key: catchUpKey(earlier.id, newId()), projectId, taskId: null, sessionId: id, sender: 'system', recipient: roleAddress(role), body: text, wakes: false }, at);
   };
 
   const reply = (w: Writer, chat: Chat, questionId: Id, { answer, outcome, session, turnId }: TurnEnd, at: Ms): void => {
@@ -200,8 +249,9 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
       }
     }
 
-    if (errorKind === 'context_full') endSession(w, session, 'The conversation had become too long', at);
-    else if (errorKind === 'session_lost') endSession(w, session, 'The provider no longer had the conversation', at);
+    const over = errorKind === 'context_full' ? 'The conversation had become too long' : errorKind === 'session_lost' ? 'The provider no longer had the conversation' : null;
+    if (over !== null && isGoingOn(w, session)) giveUp(w, chat, session, over, at);
+    else if (over !== null) endSession(w, session, over, at);
     else {
       const change = outdated.get(session.id);
       if (change !== undefined) endSession(w, session, change, at);
@@ -264,7 +314,18 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
 
       let session = w.openRoleSession(projectId, roleName);
       let recovery: Recovery | null = null;
+      const isBack = session !== null && isGoingOn(w, session);
+      if (session && session.accountId !== accountId && !w.lastTurn(session.id)) {
+        // Made for a summary. No provider knows it yet, so nothing is lost.
+        w.updateSession(session.id, { accountId });
+        emitSession(w, session.id, at);
+        session = need(w.session(session.id), 'session');
+      }
       if (session && session.accountId !== accountId) {
+        if (isBack) {
+          giveUp(w, chat, session, `Its account "${w.account(session.accountId)?.alias ?? 'removed'}" can not work now`, at);
+          return null;
+        }
         endSession(w, session, 'The work moved to another account', at);
         session = null;
       }
@@ -304,6 +365,8 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
                   board: agent === 'lead' ? JSON.stringify(boardAnswer(w, projectId, agent, at)) : undefined,
                 }
               : null,
+          // A lot can have happened since it last looked.
+          board: isBack && agent === 'lead' && session.providerRef !== null ? JSON.stringify(boardAnswer(w, projectId, agent, at)) : undefined,
           recovery,
           messages: turn.messages,
           taskTitles: titlesOf(w, turn.messages),
@@ -408,17 +471,20 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
       if (isOwnersRole(before) !== isOwnersRole(after)) retire(store.read.openLeadSession(projectId), () => 'The owner changed who reports to the Manager');
     },
     handlers: {
-      sendMessage: ({ params: { id: projectId }, body: { idempotencyKey, to, body, pictures: uploads, mode } }) => {
+      sendMessage: ({ params: { id: projectId }, body: { idempotencyKey, to, body, pictures: uploads, mode, goOn } }) => {
         needProject(store.read, projectId);
         const taskId = taskIdOf(to);
         const chat = taskId === null ? needChat({ projectId, role: roleOf(to) ?? LEAD_ROLE }) : null;
         if (chat && !need(store.read.role(projectId, chat.role), 'role').active) throw new OrcError('conflict', 'This role is switched off. Switch it on to write to it');
+        if (goOn && !chat) throw new OrcError('invalid', 'Only a chat without a task can go on');
         const kept = pictures.keep(uploads);
         const letter = { body: body.trim() === '' ? '' : body, ...(kept.length > 0 && { pictures: kept }) };
         try {
           if (!chat) return tasks.message({ projectId, to, taskId: taskId!, key: idempotencyKey, mode, ...letter });
           const { message, created } = store.tx(w => {
             const at = clock();
+            // A repeated one has done it already.
+            if (goOn && !w.messageByKey(idempotencyKey)) goOnWith(w, chat, goOn, letter, at);
             const sent = post(w, newId, { key: idempotencyKey, projectId, taskId: null, sender: 'owner', recipient: to, ...letter, wakes: true }, at);
             const { sender, recipient } = sent.message;
             if (sent.message.projectId !== projectId || sender !== 'owner' || recipient !== to) throw new OrcError('conflict', 'This key was used for another message');
@@ -469,6 +535,11 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
       listSessions: ({ params: { id }, query: { archived, q } }) => {
         needProject(store.read, id);
         return { sessions: store.read.sessionViews({ projectId: id, archived, ...(q !== undefined && { query: q }) }) };
+      },
+      continuation: ({ params: { id, sessionId } }) => {
+        const session = needSession(sessionId);
+        if (session.projectId !== id) throw new OrcError('not_found', 'This project has no such session');
+        return continuationOf(store.read, session);
       },
       timeline: ({ params, query: { before, limit } }) =>
         store.read.timeline(needSession(params.id).id, { limit, ...(before !== undefined && { before }) }),

@@ -82,7 +82,7 @@ describe('Transcript', () => {
     expect(screen.queryByRole('button', { name: 'session.new_messages' })).toBeNull();
   });
 
-  // The card or the message that waits stays the last row, so only what is above it changes.
+  // A message that waits stays the last row, so only what is above it changes. The line of a merge stands where it was asked for.
   describe('with a row that waits below', () => {
     const merge = approval({ turnId: null, taskId: 't1', title: 'Merge it', detail: { kind: 'merge', headSha: 'a'.repeat(40), recommendation: null } });
     const withMerge = {

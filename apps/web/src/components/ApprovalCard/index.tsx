@@ -60,7 +60,29 @@ function Detail({ detail, isWhole }: { detail: AgentDetail; isWhole: boolean }) 
 }
 
 /** What is asked, what it is about, and the answers. */
-function Frame({ label, kind, heading, aside, children, actions }: FrameProps) {
+function Frame({ label, kind, heading, aside, children, actions, place }: FrameProps) {
+  const { tools, asker, className } = place;
+  if (tools) {
+    // Its height has a limit there, so all but the line at the top and the answers scrolls.
+    return (
+      <Card className={classnames(cssClasses.card, cssClasses.docked, className)} role="group" aria-label={label} tabIndex={-1}>
+        <div className={cssClasses.bar}>
+          <CircleAlert size={14} strokeWidth={1.75} aria-hidden />
+          <span className={cssClasses.kind}>{kind}</span>
+          <div className={cssClasses.tools}>{tools}</div>
+        </div>
+        <div className={cssClasses.content}>
+          <div className={cssClasses.about}>
+            {kind !== heading && <span className={cssClasses.title}>{heading}</span>}
+            {aside}
+            {asker !== undefined && <p className={cssClasses.asker}>{asker}</p>}
+          </div>
+          {children}
+        </div>
+        <div className={cssClasses.actions}>{actions}</div>
+      </Card>
+    );
+  }
   return (
     <Card className={cssClasses.card} role="group" aria-label={label}>
       <div className={cssClasses.header}>
@@ -86,15 +108,25 @@ interface FrameProps {
   children: React.ReactNode;
   /** The answer that lets it happen comes first. None of them has focus by itself: allowing must be a choice. */
   actions: React.ReactNode;
+  place: Place;
 }
 
-function Action({ approval, detail }: { approval: ApprovalView; detail: AgentDetail }) {
+/** Where the card stands. */
+type Place = Omit<ApprovalCard.Props, 'approval'>;
+
+function Action({ approval, detail, place }: { approval: ApprovalView; detail: AgentDetail; place: Place }) {
   const { t } = useTranslation();
   const { busy, decide, remember } = useDecisions();
   const { isLocal } = useEnvironment();
   const hintId = React.useId();
   // The daemon accepts it from the PC only.
   const canRemember = detail.kind === 'command' && detail.canRemember === true && isLocal === true;
+  const always = canRemember && (
+    <Button disabled={busy} aria-describedby={hintId} onClick={() => void remember(approval)}>
+      {t('needs.always_allow')}
+    </Button>
+  );
+  const isDocked = Boolean(place.tools);
 
   return (
     <Frame
@@ -109,13 +141,10 @@ function Action({ approval, detail }: { approval: ApprovalView; detail: AgentDet
           <Button disabled={busy} onClick={() => void decide(approval, 'deny')}>
             {t('needs.deny')}
           </Button>
-          {canRemember && (
-            <Button disabled={busy} aria-describedby={hintId} onClick={() => void remember(approval)}>
-              {t('needs.always_allow')}
-            </Button>
-          )}
+          {!isDocked && always}
         </>
       }
+      place={place}
     >
       <div className={cssClasses.body}>
         <Detail detail={detail} isWhole={canRemember} />
@@ -125,12 +154,14 @@ function Action({ approval, detail }: { approval: ApprovalView; detail: AgentDet
             <p>{t('needs.always_hint')}</p>
           </div>
         )}
+        {/* Where the command scrolls, this is reached only past its end: nothing is allowed for good that was not in view. */}
+        {isDocked && always && <div>{always}</div>}
       </div>
     </Frame>
   );
 }
 
-function Merge({ approval, detail }: { approval: ApprovalView; detail: MergeDetail }) {
+function Merge({ approval, detail, place }: { approval: ApprovalView; detail: MergeDetail; place: Place }) {
   const { t } = useTranslation();
   const { addToast } = useToast();
   const { busy, decide } = useDecisions();
@@ -187,6 +218,7 @@ function Merge({ approval, detail }: { approval: ApprovalView; detail: MergeDeta
           </Link>
         </>
       }
+      place={place}
     >
       {(files || passed > 0) && (
         <div className={cssClasses.facts}>
@@ -215,7 +247,7 @@ function Merge({ approval, detail }: { approval: ApprovalView; detail: MergeDeta
   );
 }
 
-function Push({ approval, detail }: { approval: ApprovalView; detail: PushDetail }) {
+function Push({ approval, detail, place }: { approval: ApprovalView; detail: PushDetail; place: Place }) {
   const { t } = useTranslation();
   const { busy, decide } = useDecisions();
   const { project } = useProject(approval.projectId);
@@ -236,6 +268,7 @@ function Push({ approval, detail }: { approval: ApprovalView; detail: PushDetail
           </Button>
         </>
       }
+      place={place}
     >
       <div className={cssClasses.body}>
         <p>{t(`push.why.${why}`)}</p>
@@ -247,7 +280,7 @@ function Push({ approval, detail }: { approval: ApprovalView; detail: PushDetail
 }
 
 /** Something an agent may not do without the owner. Once decided it is a single line. */
-export function ApprovalCard({ approval }: ApprovalCard.Props) {
+export function ApprovalCard({ approval, ...place }: ApprovalCard.Props) {
   const { t } = useTranslation();
   const { detail, status, title } = approval;
 
@@ -261,13 +294,18 @@ export function ApprovalCard({ approval }: ApprovalCard.Props) {
     );
   }
 
-  if (detail.kind === 'merge') return <Merge approval={approval} detail={detail} />;
-  if (detail.kind === 'push') return <Push approval={approval} detail={detail} />;
-  return <Action approval={approval} detail={detail} />;
+  if (detail.kind === 'merge') return <Merge approval={approval} detail={detail} place={place} />;
+  if (detail.kind === 'push') return <Push approval={approval} detail={detail} place={place} />;
+  return <Action approval={approval} detail={detail} place={place} />;
 }
 
 export namespace ApprovalCard {
   export interface Props {
     approval: ApprovalView;
+    /** Buttons at the top right that move or close the card. With them it stands above the message box, where its height has a limit. */
+    tools?: React.ReactNode;
+    /** Who asks, where that is not clear from the place. Only shown together with `tools`. */
+    asker?: string | undefined;
+    className?: string | undefined;
   }
 }

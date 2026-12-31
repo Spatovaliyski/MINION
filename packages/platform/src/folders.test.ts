@@ -87,6 +87,23 @@ describe('privateDir', () => {
     expect(entries).toHaveLength(3);
     expect(entries).toEqual(expect.arrayContaining(['SY', 'BA']));
   });
+
+  it.runIf(windows)('leaves the files inside alone when the folder is private already, and repairs one that is not', async () => {
+    const target = make('data');
+    const file = path.join(target, 'login');
+    writeFileSync(file, 'x');
+    // Windows changes this time with every write of the permissions, even of the same ones.
+    const changed = () => statSync(file, { bigint: true }).ctimeNs;
+    await platform.privateDir(target);
+    const first = changed();
+    await platform.privateDir(target);
+    expect(changed()).toBe(first);
+
+    execFileSync(path.join(process.env.SystemRoot!, 'System32', 'icacls.exe'), [target, '/remove:g', '*S-1-5-18']);
+    const damaged = changed();
+    await platform.privateDir(target);
+    expect(changed()).toBeGreaterThan(damaged);
+  });
 });
 
 describe('dataDir', () => {

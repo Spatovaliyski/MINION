@@ -1,4 +1,4 @@
-import { LEAD_ROLE, roleOf, taskIdOf, type AccountView, type ApprovalView, type GoalUsage, type Id, type MessageBadge, type MessageView, type ProviderId, type QuestionView, type Role, type SessionView, type TaskView } from '@orc/contracts';
+import { LEAD_ROLE, roleOf, taskIdOf, type AccountView, type ApprovalView, type GoalUsage, type Id, type MessageBadge, type MessageView, type ProviderId, type Role, type SessionView, type TaskView } from '@orc/contracts';
 import classnames from 'classnames';
 import { ApprovalCard } from 'components/ApprovalCard';
 import { BrandMark } from 'components/BrandMark';
@@ -16,13 +16,14 @@ import { useArrivals } from 'hooks/useArrivals';
 import { useConnection, type useTimeline } from 'hooks/useLive';
 import { useEditState } from 'hooks/useMessageEdit';
 import { useTaskAddress } from 'hooks/useTaskAddress';
-import { ArrowDown, ChevronRight, CornerDownRight, MessageCircleQuestionMark, MessageSquare, OctagonAlert, Pencil } from 'lucide-react';
+import { ArrowDown, ChevronRight, CornerDownRight, MessageCircleQuestionMark, MessageSquare, OctagonAlert, Pencil, ShieldAlert, type LucideIcon } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { SHORT_PROVIDER_NAMES } from 'utils/accounts';
 import { formatDateTime, formatTime } from 'utils/dateFormat';
+import { approvalKey, questionKey } from 'utils/dockItems';
 import { focusIfLost } from 'utils/focus';
 import { toNotice } from 'utils/notice';
 import { storedPictures } from 'utils/pictures';
@@ -253,17 +254,16 @@ function Ended({ turn }: { turn: EndedTurn }) {
   );
 }
 
-/** The place of a question whose card is above the message box, so that it isn't there twice. */
-function DockedQuestion({ question, onShow }: { question: QuestionView; onShow: () => void }) {
+/** The place of something whose card is above the message box, so that it isn't there twice. */
+function DockedLine({ icon: Icon, lead, title, onShow }: { icon: LucideIcon; lead: string; title: string; onShow: () => void }) {
   const { t } = useTranslation();
-  const asked = splitQuestion(question.body).question;
   return (
     <div className={classnames(cssClasses.line, cssClasses.docked)}>
-      <MessageCircleQuestionMark size={14} strokeWidth={1.75} aria-hidden />
-      <span className={cssClasses.step} title={asked}>
-        {t('needs.waits_for_you')} {asked}
+      <Icon size={14} strokeWidth={1.75} aria-hidden />
+      <span className={cssClasses.step} title={title}>
+        {lead} {title}
       </span>
-      <Button kind="ghost" size="sm" aria-label={t('needs.show_question', { question: asked })} onClick={onShow}>
+      <Button kind="ghost" size="sm" aria-label={t('needs.show_item', { title })} onClick={onShow}>
         {t('needs.show')}
       </Button>
     </div>
@@ -273,7 +273,7 @@ function DockedQuestion({ question, onShow }: { question: QuestionView; onShow: 
 /** What an agent did or asks for stands under its name, in line with what it wrote. */
 const Indented = ({ children }: { children: React.ReactNode }) => <div className={cssClasses.indented}>{children}</div>;
 
-function Row({ row, author, team, goals, docked, isLive, onTyping, onShowQuestion, open, onToggle }: RowProps) {
+function Row({ row, author, team, goals, docked, isLive, onTyping, onShow, open, onToggle }: RowProps) {
   const { t } = useTranslation();
   const { tasks, roles } = team;
   switch (row.kind) {
@@ -309,14 +309,23 @@ function Row({ row, author, team, goals, docked, isLive, onTyping, onShowQuestio
     case 'approval':
       return (
         <Indented>
-          <ApprovalCard approval={row.approval} />
+          {row.approval.status === 'pending' && docked.has(approvalKey(row.approval)) ? (
+            <DockedLine icon={ShieldAlert} lead={t('needs.waits_for_decision')} title={row.approval.title} onShow={() => onShow?.(approvalKey(row.approval))} />
+          ) : (
+            <ApprovalCard approval={row.approval} />
+          )}
         </Indented>
       );
     case 'question':
       return (
         <Indented>
-          {row.question.answer === null && docked.some(({ id }) => id === row.question.id) ? (
-            <DockedQuestion question={row.question} onShow={() => onShowQuestion?.(row.question.id)} />
+          {row.question.answer === null && docked.has(questionKey(row.question)) ? (
+            <DockedLine
+              icon={MessageCircleQuestionMark}
+              lead={t('needs.waits_for_you')}
+              title={splitQuestion(row.question.body).question}
+              onShow={() => onShow?.(questionKey(row.question))}
+            />
           ) : (
             <QuestionCard question={row.question} roles={roles} />
           )}
@@ -338,11 +347,11 @@ interface RowProps {
   author: Author;
   team: Team;
   goals: readonly GoalUsage[];
-  docked: readonly QuestionView[];
+  docked: ReadonlySet<string>;
   isLive: boolean;
   /** The owner has begun or stopped to change a message in this row. */
   onTyping: (isTyping: boolean) => void;
-  onShowQuestion: ((id: Id) => void) | undefined;
+  onShow: ((key: string) => void) | undefined;
   open: boolean;
   onToggle: () => void;
 }
@@ -351,13 +360,13 @@ const rowKey = (row: TranscriptRow) => row.key;
 const NOTHING_OPEN: ReadonlySet<string> = new Set();
 const NO_GOALS: readonly GoalUsage[] = [];
 const NO_MERGES: readonly ApprovalView[] = [];
-const NO_QUESTIONS: readonly QuestionView[] = [];
+const NOTHING_DOCKED: ReadonlySet<string> = new Set();
 
 /**
  * The conversation, oldest first. Follows new content while you are at the end; when you
  * have scrolled up it stays put and offers a way back.
  */
-export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, runningTurnId, author, tasks, roles, sessions, accounts, goals = NO_GOALS, docked = NO_QUESTIONS, isLive = true, onShowQuestion, emptyText }: Transcript.Props) {
+export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, runningTurnId, author, tasks, roles, sessions, accounts, goals = NO_GOALS, docked = NOTHING_DOCKED, isLive = true, onShow, emptyText }: Transcript.Props) {
   const { t } = useTranslation();
   const { items, hasOlder, loadingOlder, error, loadOlder } = timeline;
   const list = React.useRef<VirtualList.Handle>(null);
@@ -375,16 +384,21 @@ export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, ru
 
   const { rows, ends, newest } = React.useMemo(() => {
     const written = toRows(items, sessionId ?? '', runningTurnId);
-    // At the end for as long as they wait, however much is written after they were asked for.
-    const waiting = merges.map((approval): TranscriptRow => ({ key: `approval:${approval.id}`, at: approval.createdAt, kind: 'approval', approval }));
+    // These belong to no turn, so the timeline doesn't have them. Each stands where it was asked for.
+    for (const approval of merges) {
+      const place = written.findLastIndex(({ at }) => at <= approval.createdAt) + 1;
+      // Before all that is loaded: its place is on an earlier page.
+      if (place === 0 && hasOlder) continue;
+      written.splice(place, 0, { key: approvalKey(approval), at: approval.createdAt, kind: 'approval', approval });
+    }
     const unsent = queued.map((message): TranscriptRow => ({ key: `message:${message.id}`, at: message.createdAt, kind: 'owner', message }));
     return {
-      rows: [...written, ...waiting, ...unsent],
-      // What is written comes above a row that waits, so the last row alone doesn't tell that something arrived.
-      ends: [written, waiting, unsent].map(part => part.at(-1)?.key).join(' '),
+      rows: [...written, ...unsent],
+      // What is written comes above a message that waits, so the last row alone doesn't tell that something arrived.
+      ends: [written, unsent].map(part => part.at(-1)?.key).join(' '),
       newest: unsent.at(-1) ?? written.at(-1),
     };
-  }, [items, sessionId, runningTurnId, merges, queued]);
+  }, [items, sessionId, runningTurnId, merges, queued, hasOlder]);
 
   const isArriving = useArrivals(rows.map(rowKey));
   const [seenEnds, setSeenEnds] = React.useState(ends);
@@ -440,7 +454,7 @@ export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, ru
         onNearStart={hasOlder && !loadingOlder && !error && !isTyping ? loadOlder : undefined}
         renderRow={row => (
           <div className={classnames(cssClasses.row, isArriving(row.key) && cssClasses.arriving)}>
-            <Row row={row} author={author} team={{ tasks, roles, sessions, accounts }} goals={goals} docked={docked} isLive={isLive} onTyping={setIsTyping} onShowQuestion={onShowQuestion} open={open.has(row.key)} onToggle={() => toggle(row.key)} />
+            <Row row={row} author={author} team={{ tasks, roles, sessions, accounts }} goals={goals} docked={docked} isLive={isLive} onTyping={setIsTyping} onShow={onShow} open={open.has(row.key)} onToggle={() => toggle(row.key)} />
           </div>
         )}
       />
@@ -465,18 +479,18 @@ export namespace Transcript {
     timeline: ReturnType<typeof useTimeline>;
     /** The owner's messages that no session has yet. */
     queued: readonly MessageView[];
-    /** Merges that wait for the owner. Only the Manager's chat has them. */
+    /** Merges and pushes that wait for the owner. Only the Manager's chat has them. */
     merges?: readonly ApprovalView[];
     runningTurnId: Id | null;
     /** Who this session's own agent is. */
     author: Author;
     /** The token totals of the Manager's goals. Each shows below the message that names it. */
     goals?: readonly GoalUsage[] | undefined;
-    /** Open questions that are in view above the message box. Here only a line says so. */
-    docked?: readonly QuestionView[];
+    /** The keys of what waits above the message box, see `dockItems`. Here only a line says so. */
+    docked?: ReadonlySet<string>;
     /** False for a session that has ended: nobody goes on in it. */
     isLive?: boolean;
-    onShowQuestion?: (id: Id) => void;
+    onShow?: (key: string) => void;
     emptyText: string;
   }
 }

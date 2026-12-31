@@ -73,6 +73,15 @@ describe('ApprovalCard', () => {
     expect(decide).not.toHaveBeenCalled();
   });
 
+  it('should offer to always allow a command above the message box only below the whole command, which scrolls there', () => {
+    render(<ApprovalCard approval={rememberable()} tools={<button>Next</button>} />);
+
+    const always = screen.getByRole('button', { name: ALWAYS });
+    expect(screen.getByText('pnpm test').compareDocumentPosition(always) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(always.closest('.content')).toBe(screen.getByText('pnpm test').closest('.content'));
+    expect(screen.getByRole('button', { name: 'needs.allow' }).closest('.content')).toBeNull();
+  });
+
   it('should say before allowing a command of Codex for good that it runs outside its sandbox', () => {
     render(<ApprovalCard approval={approval({ detail: { kind: 'command', command: 'pnpm test', cwd: null, shell: 'codex', canRemember: true } })} />);
 

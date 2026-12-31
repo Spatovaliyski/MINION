@@ -17,6 +17,13 @@ describe('toNotice', () => {
     expect(toNotice('The owner approved the merge of task t1. Done.', new Map([['t1', 'Search']])).text).toBe('The owner approved the merge of "Search". Done.');
   });
 
+  it('should keep what an agent hears about the time it missed for later', () => {
+    expect(toNotice('The owner went back to an earlier chat, last used on Monday.\nFiles may have changed.\n\nGoal:\n> Search', none)).toEqual({
+      text: 'The owner went back to an earlier chat, last used on Monday.',
+      details: 'Files may have changed.\n\nGoal:\n> Search',
+    });
+  });
+
   it('should leave everything else as it is', () => {
     const body = 'Your task has changed.\nOne task is left.\n> Its title:';
 

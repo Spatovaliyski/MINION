@@ -33,14 +33,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('QuestionDock', () => {
+describe('OwnerDock', () => {
   it('should have the card outside the conversation, which keeps only a line', async () => {
     const { answered } = await setup();
     const conversation = within(screen.getByRole('region', { name: 'session.messages' }));
 
     expect(conversation.queryByRole('group')).toBeNull();
     expect(conversation.getByText(/needs\.waits_for_you/).textContent).toContain('Which database?');
-    fireEvent.click(conversation.getByRole('button', { name: 'needs.show_question' }));
+    fireEvent.click(conversation.getByRole('button', { name: 'needs.show_item' }));
     expect(document.activeElement).toBe(card());
 
     answered(first);
@@ -62,8 +62,8 @@ describe('QuestionDock', () => {
     await settle();
     expect(daemon.changes()).toEqual([]);
 
-    expect(document.activeElement).toBe(button('needs.open_questions needs.show'));
-    fireEvent.click(button('needs.open_questions needs.show'));
+    expect(document.activeElement).toBe(button('needs.waiting needs.show'));
+    fireEvent.click(button('needs.waiting needs.show'));
     expect(document.activeElement).toBe(card());
   });
 
@@ -80,18 +80,18 @@ describe('QuestionDock', () => {
   it('should go through several, keep what is ticked, and go on with the next one after an answer', async () => {
     const { answered } = await setup([first, second]);
     expect(within(card()).getByText('Which database?')).toBeTruthy();
-    fireEvent.click(button('needs.next_question'));
+    fireEvent.click(button('needs.next'));
     fireEvent.click(screen.getByRole('checkbox', { name: 'B Blue' }));
-    fireEvent.click(button('needs.previous_question'));
-    fireEvent.click(button('needs.next_question'));
-    expect(document.activeElement).toBe(button('needs.next_question'));
+    fireEvent.click(button('needs.previous'));
+    fireEvent.click(button('needs.next'));
+    expect(document.activeElement).toBe(button('needs.next'));
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'B Blue' }).checked).toBe(true);
 
     // Another device answers the first one: the one in view stays.
     answered(first);
     await settle();
     expect(within(card()).getByText('Which colours?')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'needs.next_question' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'needs.next' })).toBeNull();
   });
 
   it('should name the worker that asks', async () => {

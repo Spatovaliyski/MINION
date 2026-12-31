@@ -40,7 +40,7 @@ function Answered({ question, answer }: { question: QuestionView; answer: string
   );
 }
 
-function Open({ question, roles = [], asker, tools, className, handle, onSending }: QuestionCard.Props) {
+function Open({ question, roles = [], asker, tools, className, handle }: QuestionCard.Props) {
   const { t } = useTranslation();
   const { busy, answer } = useDecisions();
   // Beside the unsent messages, so that it survives a look at another page and is the same in every place that shows the card.
@@ -57,7 +57,6 @@ function Open({ question, roles = [], asker, tools, className, handle, onSending
   const hasField = options.length === 0 || isWriting || own !== '';
 
   const send = async (given: DecisionsService.Answer) => {
-    onSending?.();
     if (await answer(question.id, given)) setDraft('');
   };
 
@@ -192,7 +191,5 @@ export namespace QuestionCard {
     tools?: React.ReactNode;
     className?: string | undefined;
     handle?: React.Ref<Handle> | undefined;
-    /** Before an answer goes out from the card itself, which takes it away together with the focus in it. */
-    onSending?: () => void;
   }
 }

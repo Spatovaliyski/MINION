@@ -1,0 +1,101 @@
+@use 'styles/variables' as *;
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+  min-width: 0;
+  padding: $space-md $card-pad;
+
+  @include touch {
+    padding-top: $space-2xs;
+  }
+}
+
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-xs;
+  color: $color-warn-ink;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.kind {
+  flex: none;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+}
+
+.role {
+  min-width: 0;
+  overflow: hidden;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-2xs;
+  margin-left: auto;
+  color: $color-ink-muted;
+}
+
+.main {
+  display: flex;
+  align-items: center;
+  gap: $space-md;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+.title,
+.reason {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  color: $color-ink;
+  font-weight: $weight-semibold;
+  line-height: $line-lg;
+}
+
+.reason {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+// A link that looks like a button, because it opens the task.
+.open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: $control-height;
+  padding: 0 $space-md;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-md;
+  color: $color-ink;
+  font-weight: $weight-medium;
+  text-decoration: none;
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
