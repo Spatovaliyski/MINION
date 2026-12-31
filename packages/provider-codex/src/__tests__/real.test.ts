@@ -213,14 +213,17 @@ describe.skipIf(!exe)(`installed Codex ${exe?.version ?? '(not found)'}`, { time
     });
 
     it('has every command checked with full access, and tells the model why one did not run', async () => {
-      const b = bench(model.config, ({ command }) => (command.includes('6*7') ? { isCertain: true, why: 'push', target: 'x' } : null));
+      // Long results: Codex puts a random id and a time into each output, in which a short number can turn up.
+      const [stopped, fine] = [{ cmd: 'node -p 1234*5678', result: '7006652' }, { cmd: 'node -p 2345*6789', result: '15920205' }];
+      const b = bench(model.config, ({ command }) => (command.includes('1234*5678') ? { isCertain: true, why: 'push', target: 'x' } : null));
       const asked: ApprovalRequest[] = [];
       for (const answer of ['deny', 'allow'] as const) {
-        model.script({ tool: 'exec_command', args: { cmd: 'node -p 6*7' } }, { tool: 'exec_command', args: { cmd: 'node -p 5*5' } }, 'Fine');
+        const before = model.outputs.length;
+        model.script({ tool: 'exec_command', args: { cmd: stopped.cmd } }, { tool: 'exec_command', args: { cmd: fine.cmd } }, 'Fine');
         const { done } = await b.run('hello', { ...mcp('full'), access: 'full' }, { approve: async request => (asked.push(request), answer) });
         expect(done).toMatchObject({ outcome: 'ok', text: 'Fine' });
-        expect(model.outputs.at(-1)).toContain('25');
-        expect(model.outputs.some(output => output.includes('42'))).toBe(answer === 'allow');
+        expect(model.outputs.at(-1)).toContain(fine.result);
+        expect(model.outputs.slice(before).some(output => output.includes(stopped.result))).toBe(answer === 'allow');
         expect(model.bodies.at(-1)!.includes('it would publish commits, and the owner did not allow it')).toBe(answer === 'deny');
       }
       expect(asked.map(({ detail }) => detail)).toEqual([1, 2].map(() => expect.objectContaining({ kind: 'command', cwd: b.cwd, danger: { isCertain: true, why: 'push', target: 'x' } })));
