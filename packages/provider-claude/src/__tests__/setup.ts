@@ -30,7 +30,7 @@ export const createBench = (options: Partial<ClaudeOptions> = {}) => {
   const provider = createClaudeProvider({
     commandSandbox: false,
     ...options,
-    timing: { stopMs: 200, settleMs: 1000, signInPollMs: 20, confirmMs: 20, ...options.timing },
+    timing: { stopMs: 200, settleMs: 1000, signInPollMs: 20, confirmMs: 20, contextMs: 200, ...options.timing },
   })({ platform, program: async () => program, scratchDir, log: (level, message, data) => void logs.push(`${level} ${message} ${JSON.stringify(data)}`) });
 
   const account: ProviderAccount = { id: 'acc', provider: 'claude', auth: 'subscription', homeDir: home };

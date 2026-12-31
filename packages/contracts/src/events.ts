@@ -80,7 +80,7 @@ export const applyTurnText = (
  * These change a field of a view by themselves, and no `*.updated` event follows for it:
  * task.wait (wait, waitUntil), task.progress (progressNote), lead.wait (leadWait),
  * lead.paused and lead.resumed (leadPausedReason), role.chat (roleChats), quota.updated (readings, limitedUntil),
- * turn.started and turn.ended (SessionView.runningTurn), message.delivered (deliveredTurn),
+ * turn.started and turn.ended (SessionView.runningTurn), message.delivered (deliveredTurn, isEditable),
  * approval.resolved (status, decidedAt), hold.released (the hold is gone).
  * Every other change of a view, such as `ProjectView.progress`, `AccountView.running` or
  * `TaskView.sessionId`, comes with the `*.updated` event of that view, or `task.state`.
@@ -157,6 +157,8 @@ export const eventSchemas = {
   }),
 
   'message.created': z.object({ message: messageViewSchema }),
+  /** The owner changed one that no agent has read. */
+  'message.updated': z.object({ message: messageViewSchema }),
   /** `turnId` null: returned to the inbox, because the turn that read them didn't end ok. */
   'message.delivered': z.object({ messageIds: z.array(idSchema), turnId: idSchema.nullable() }),
   'question.created': z.object({ question: questionViewSchema }),

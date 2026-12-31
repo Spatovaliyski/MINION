@@ -147,9 +147,35 @@
 
 .receipt {
   display: flex;
+  align-items: center;
   gap: $space-xs;
   color: $color-ink-subtle;
   font-size: $font-sm;
+}
+
+// Always in sight: a touch screen has nothing to hover with.
+.edit {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-2xs;
+  padding: 0 $space-2xs;
+  border: 0;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  cursor: pointer;
+
+  &:hover {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  @include touch {
+    min-width: $touch-target;
+    min-height: $touch-target;
+    justify-content: center;
+  }
 }
 
 .line {

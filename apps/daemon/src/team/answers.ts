@@ -127,7 +127,9 @@ export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now:
 };
 
 export const taskAnswer = (read: Reader, taskId: Id, now: Ms): Record<string, unknown> => {
-  const { task, brief, acceptance, baseSha, submissionSummary, report, handoff, gateRuns, questions, messages } = need(read.taskDetail(taskId), 'task');
+  const { task, brief, acceptance, baseSha, submissionSummary, report, handoff, gateRuns, questions, messages: all } = need(read.taskDetail(taskId), 'task');
+  // The owner can still change these, so no agent may act on what they say now. Its worker gets them with its next turn.
+  const messages = all.filter(({ isEditable }) => !isEditable);
   const runs = gateRuns.filter(run => run.sha === task.headSha);
   const lastMessages = messages.slice(-MAX_MESSAGES);
   return {

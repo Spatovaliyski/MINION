@@ -212,6 +212,32 @@ describe('how full the conversation is', () => {
     expect(run([init, ...request('m3', 5000, 7)])).toEqual({ used: 5210, window: 1_000_000 });
   });
 
+  it('is what Claude Code says about it after the result, until the conversation goes on', () => {
+    const windows = new Map<string, number>();
+    const make = () => new Translator({ request: { cwd: '/work', account: { id: 'a', provider: 'claude', auth: 'subscription', homeDir: '/home' } }, mergeQuota: window => window, redact: value => value.replace('KEY', '[removed]'), windows, now: () => 7 });
+    const feed = (translator: Translator, messages: object[]) => {
+      for (const message of messages) [...translator.accept({ parent_tool_use_id: null, session_id: 's', ...message } as unknown as SDKMessage)];
+    };
+    const compacted = { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 90_000 } };
+    const translator = make();
+    feed(translator, [init, ...request('m1', 90_000, 40), compacted, ...request('m2', 1000, 40), ok(used)]);
+    translator.measured({ used: 1200, window: 400_000, compactAt: 367_000, parts: [{ id: 'skills', kind: 'used', name: 'Skills', size: 1200, items: [{ name: 'KEY', size: 1200 }] }] });
+    expect(translator.done(false, '')).toMatchObject({
+      compactedAt: 7,
+      context: { used: 1200, window: 400_000, compactAt: 367_000, parts: [{ id: 'skills', items: [{ name: '[removed]', size: 1200 }] }] },
+    });
+
+    feed(translator, [text('m3', 'One more thing', { message: { id: 'm3', content: [], usage: usage(0, 5000, 0, 1) } })]);
+    expect(translator.done(false, '').context).toEqual({ used: 5001, window: 1_000_000 });
+
+    // Stopped, so nobody could be asked: the room is still the one that Claude Code really uses.
+    translator.measured({ used: 1200, window: 400_000, parts: [] });
+    translator.done(false, '');
+    const next = make();
+    feed(next, [init, ...request('m4', 2000, 40)]);
+    expect(next.done(true, '')).toMatchObject({ outcome: 'interrupted', context: { used: 2243, window: 400_000 } });
+  });
+
   it('forgets what was summed up, and ignores subagents and messages without numbers', () => {
     const boundary = (post_tokens?: number) => ({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 90_000, post_tokens } });
     expect(translate([...request('m1', 1000, 40), boundary(500), failed()]).done.context?.used).toBe(500);

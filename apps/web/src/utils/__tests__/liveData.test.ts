@@ -148,6 +148,18 @@ describe('applyEvent', () => {
     expect(details(back).queuedMessages).toMatchObject([{ id: 'm1', deliveredTurn: null }]);
   });
 
+  it('should show the changed text of a message that waits, in the inbox and in the transcript', () => {
+    const waiting = message({ isEditable: true });
+    const changed = run([event(11, 'message.created', { message: waiting }), event(12, 'message.updated', { message: { ...waiting, body: 'Changed' } })]);
+    expect(details(changed).queuedMessages).toMatchObject([{ id: 'm1', body: 'Changed', isEditable: true }]);
+    expect(changed.timelines.s1!.value.items).toContainEqual(expect.objectContaining({ kind: 'message', message: expect.objectContaining({ body: 'Changed' }) }));
+
+    // Once a turn had it, it can't be changed any more, also when it comes back.
+    const back = run([event(13, 'message.delivered', { messageIds: ['m1'], turnId: 'turn2' }, { sessionId: 's1' }), event(14, 'message.delivered', { messageIds: ['m1'], turnId: null })], changed);
+    expect(details(back).queuedMessages).toMatchObject([{ body: 'Changed', isEditable: false }]);
+    expect(back.timelines.s1!.value.items).toContainEqual(expect.objectContaining({ message: expect.objectContaining({ deliveredTurn: null, isEditable: false }) }));
+  });
+
   it('should follow who reports to the owner in the tasks of these roles, and in no others', () => {
     const role = { projectId: 'p1', name: 'frontend', title: 'Frontend', access: 'write' as const, instructions: '', bindings: [], contacts: [], active: true };
     const tasks = [task(), task({ id: 't2', role: 'tests' })];

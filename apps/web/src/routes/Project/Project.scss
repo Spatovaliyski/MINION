@@ -64,7 +64,9 @@
 }
 
 // Only a sentence about a missing number is too long to stay beside the line. It gets a row of its own.
+// The panel of the meter opens above this, as wide as this at most.
 .under {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -98,6 +100,8 @@
 
   // An open keyboard leaves little height, and nobody looks these up while writing.
   @include compact {
+    // Below the meter, which then shares the row of the policy in place of taking a third one.
+    order: 1;
     justify-content: flex-start;
 
     .dock:has(textarea:focus) & {

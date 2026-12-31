@@ -152,6 +152,10 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
     ? []
     : data.queuedMessages.filter(message => message.sender === 'owner' && message.recipient === recipient && !shown.has(message.id));
 
+  // A worker's has nothing to say when the number is missing: nobody goes on with that chat.
+  const hasMeter = task ? session?.context?.used != null : !hasEnded;
+  const meter = hasMeter && session?.context && <ContextMeter context={session.context} provider={account?.provider} />;
+
   // Nothing was asked for yet, and nothing is on its way.
   const isFirst =
     isManagers && !session?.runningTurn && timeline.error === null && !timeline.loading && timeline.items.length === 0 && !timeline.hasOlder && queued.length === 0 && merges.length === 0 && questions.length === 0 && data.tasks.length === 0;
@@ -181,6 +185,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           roles={data.roles}
           goals={usage?.goals}
           docked={questions}
+          isLive={!hasEnded}
           onShowQuestion={dock.pointTo}
           emptyText={task || isArchived ? t('session.empty_worker') : role === LEAD_ROLE ? t('session.empty_lead', naming) : isDirect ? t('session.empty_direct') : t('session.empty_role', { role: roleName })}
         />
@@ -239,7 +244,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
               </Link>
             )}
           </div>
-          {!task && !hasEnded && session?.context && <ContextMeter context={session.context} provider={account?.provider} />}
+          {!task && meter}
           {/* Whose an archived session was is unknown until it was looked up. */}
           {(session || !isArchived) && (
             <SessionFacts
@@ -248,6 +253,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
               {...sessionPlace(data.project, session, task)}
             />
           )}
+          {task && meter}
         </div>
       </div>
       {isFirst && <FirstTeam project={data.project} roles={data.roles} accounts={accounts} />}

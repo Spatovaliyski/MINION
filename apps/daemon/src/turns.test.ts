@@ -185,10 +185,35 @@ describe('how full a chat is', () => {
       await waitFor(`end ${count}`, () => bench!.events('turn.ended').length >= count);
       seen.push(bench.app.store.read.sessionView(bench.sessionId())?.context);
     }
-    expect(seen).toEqual([context, { used: 1500, window: 200_000 }, later, unknown, unknown]);
+    const at = expect.any(Number);
+    expect(seen).toEqual([{ ...context, at }, { used: 1500, window: 200_000, at }, { ...later, at }, unknown, unknown]);
     // The page only learns it from an event.
     const told = bench.events('session.updated').map(event => event.type === 'session.updated' && event.payload.session.context);
     expect(told.at(-1)).toEqual(unknown);
+  });
+
+  it('keeps what fills it without secrets, only for as long as it holds, and when it was last summed up', async () => {
+    const part = (name: string) => ({ id: 'mcp_tools', kind: 'used' as const, name: 'MCP tools', size: 900, items: [{ name, size: 900 }], itemCount: 1 });
+    const ends: DoneEvent[] = [
+      { type: 'done', outcome: 'ok', text: 'Fine', compactedAt: 5, context: { used: 900, window: 200_000, compactAt: 167_000, parts: [part(`ghp_${'a'.repeat(30)}`)] } },
+      { type: 'done', outcome: 'ok', text: 'Fine', context: { used: 1000, window: 200_000 } },
+    ];
+    bench = await startBench([]);
+    bench.fakes.claude.run = async function* () {
+      yield { type: 'session', ref: 'chat' };
+      yield ends.shift()!;
+    };
+    const seen: unknown[] = [];
+    for (const count of [1, 2]) {
+      await bench.say('Go');
+      await waitFor(`end ${count}`, () => bench!.events('turn.ended').length >= count);
+      seen.push(bench.app.store.read.sessionView(bench.sessionId())?.context);
+    }
+    const at = expect.any(Number);
+    expect(seen).toEqual([
+      { used: 900, window: 200_000, compactAt: 167_000, parts: [part('[redacted]')], at, compactedAt: 5 },
+      { used: 1000, window: 200_000, at, compactedAt: 5 },
+    ]);
   });
 });
 

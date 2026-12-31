@@ -2,7 +2,7 @@ import type { TokenUse } from '@orc/contracts';
 
 type Reported = Partial<Record<'input_tokens' | 'cache_read_input_tokens' | 'cache_creation_input_tokens' | 'output_tokens', unknown>> | null | undefined;
 
-const count = (value: unknown): number => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0);
+export const count = (value: unknown): number => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0);
 
 /** Anthropic's input tokens are those outside the cache, as in the contract. */
 const read = (usage: Reported): TokenUse => ({

@@ -64,6 +64,18 @@ export class HttpClient {
     return this.request<T>('DELETE', path, undefined, options);
   }
 
+  /** What is no JSON, such as a picture. */
+  async file(path: string): Promise<Blob> {
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, { credentials: 'same-origin', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      if (response.ok) return await response.blob();
+    } catch {
+      throw new OrcError('offline', 'MINION cannot be reached');
+    }
+    throw new OrcError(response.status === 404 ? 'not_found' : 'internal', `Unexpected response (${response.status})`);
+  }
+
   /** A route from the contracts, so method, path, input and response can't drift apart. */
   call<N extends RouteName>(name: N, ...[input, options]: CallArgs<N>): Promise<RouteResponse<N>> {
     const parts = (input ?? {}) as Parameters<typeof buildUrl<N>>[1] & { body?: unknown };

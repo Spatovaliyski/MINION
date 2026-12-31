@@ -80,9 +80,12 @@ export type DoneEvent = {
   /**
    * The conversation after its last request to the model. Left out when the provider did not say how
    * large it is: never worked out from `usage`, which adds up the requests. Null: the size from before
-   * no longer holds, because the history was summed up and nothing said to how much.
+   * no longer holds, because the history was summed up and nothing said to how much. `parts` only as the
+   * provider reported them, never estimated here. Asking for them costs no tokens and can't fail the turn.
    */
-  context?: (ContextUse & { used: number }) | null;
+  context?: (Omit<ContextUse, 'at' | 'compactedAt'> & { used: number }) | null;
+  /** When the history was last summed up during this turn. */
+  compactedAt?: Ms;
 } & (
   | { outcome: 'ok' }
   /** `model`: the limit is only for this model family, as in `QuotaWindow`. The account can go on with others. */

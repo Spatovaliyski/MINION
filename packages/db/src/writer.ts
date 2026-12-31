@@ -8,6 +8,7 @@ import {
   answerKey,
   askedKey,
   isAnswerKey,
+  isEditable,
   LEAD_ROLE,
   MAX_NOTES,
   MAX_START_FAILURES,
@@ -498,6 +499,14 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
         );
       }
       return { message: need(read.message(message.id), 'message', message.id), created: true };
+    },
+    editMessage: (id, { body, keepPictures, pictures }) => {
+      const message = need(read.message(id), 'message', id);
+      if (!isEditable(message)) throw new OrcError('expired', 'An agent has already read this message');
+      messagesTable.update(sql, id, { body });
+      sql.run('DELETE FROM pictures WHERE message_id = @id AND id NOT IN (SELECT value FROM json_each(@kept))', { id, kept: jsonList(keepPictures) });
+      savePictures(pictures, { projectId: message.projectId, messageId: id });
+      return need(read.message(id), 'message', id);
     },
     withdrawMessage: key => {
       sql.run('DELETE FROM messages WHERE idempotency_key = @key AND delivered_turn IS NULL', { key });

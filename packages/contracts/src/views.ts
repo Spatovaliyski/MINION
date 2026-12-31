@@ -199,6 +199,8 @@ export const messageViewSchema = z.object({
   createdAt: msSchema,
   /** Left out when there are none. */
   pictures: z.array(pictureViewSchema).optional(),
+  /** The owner wrote it and no turn has had it yet, so `editMessage` can change it. `message.delivered` ends that for good. */
+  isEditable: z.boolean().optional(),
 });
 export type MessageView = z.infer<typeof messageViewSchema>;
 

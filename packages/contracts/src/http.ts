@@ -20,7 +20,7 @@ import { brainNodeDetailSchema, brainStatusSchema, projectGraphSchema, searchHit
 import { diffPageSchema } from './git.ts';
 import { installableSchema, installSchema } from './installing.ts';
 import { projectConfigSchema, reviewFlagSchema } from './gates.ts';
-import { GATE_TAIL_LINES, OWNER_TESTING_DEFAULT_MINUTES, OWNER_TESTING_MAX_MINUTES, TASK_BRIEF_MAX_CHARS, TIMELINE_PAGE_DEFAULT, TIMELINE_PAGE_MAX } from './limits.ts';
+import { GATE_TAIL_LINES, MAX_PICTURES, OWNER_TESTING_DEFAULT_MINUTES, OWNER_TESTING_MAX_MINUTES, TASK_BRIEF_MAX_CHARS, TIMELINE_PAGE_DEFAULT, TIMELINE_PAGE_MAX } from './limits.ts';
 import { noteSchema, noteTextSchema } from './memory.ts';
 import { homeNetworkSchema, homePairingSchema, typedCodeSchema } from './home.ts';
 import { phoneAccessSchema } from './phone.ts';
@@ -146,6 +146,18 @@ const messageShape = z.strictObject({
   mode: z.enum(['queue', 'interrupt']),
 });
 export const sendMessageSchema = messageShape.refine(({ body, pictures }) => body.trim() !== '' || pictures !== undefined, { path: ['body'], message: 'Must not be empty' });
+
+/** What the message is from now on, as a whole. */
+export const editMessageSchema = z
+  .strictObject({
+    body: messageShape.shape.body,
+    /** Those of its pictures that stay. The others go. */
+    keepPictures: z.array(idSchema).max(MAX_PICTURES),
+    /** New ones, which come after those that stay. */
+    pictures: newPicturesSchema.optional(),
+  })
+  .refine(({ body, keepPictures, pictures }) => body.trim() !== '' || keepPictures.length > 0 || pictures !== undefined, { path: ['body'], message: 'Must not be empty' })
+  .refine(({ keepPictures, pictures = [] }) => keepPictures.length + pictures.length <= MAX_PICTURES, { path: ['pictures'], message: 'Too many pictures' });
 
 export const routes = {
   // Access ------------------------------------------------------------------
@@ -566,6 +578,20 @@ export const routes = {
     access: 'device',
     params: byId,
     body: sendMessageSchema,
+    maxBytes: MAX_PICTURE_BODY_BYTES,
+    response: messageViewSchema,
+  }),
+  /**
+   * Changes a message of the owner that waits. It keeps its id and its place. `expired` once an agent has
+   * read it, or may have: a turn that failed had it. `rule_broken` for one of somebody else, and for an answer to
+   * a question. `conflict` when a picture to keep is no longer there.
+   */
+  editMessage: route({
+    method: 'PATCH',
+    path: '/api/projects/:id/messages/:messageId',
+    access: 'device',
+    params: z.object({ id: idSchema, messageId: idSchema }),
+    body: editMessageSchema,
     maxBytes: MAX_PICTURE_BODY_BYTES,
     response: messageViewSchema,
   }),

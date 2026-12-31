@@ -13,6 +13,8 @@ export interface ChosenPicture {
   id: string;
   url: string;
   bytes: number;
+  /** One of a message that is being edited: the daemon has it, and `url` is its address. */
+  isStored?: true;
 }
 
 /** Why a picture was not attached. */
@@ -29,6 +31,12 @@ const dataUrlOf = (file: Blob): Promise<string> =>
 /** Where the pictures of a message or task are read, for `PictureThumbnails`. */
 export const storedPictures = (pictures: readonly PictureView[] = []): { id: string; src: string }[] =>
   pictures.map(({ id }) => ({ id, src: `${config.apiUrl}${pictureUrl(id)}` }));
+
+/** Those of a message, to go on with in an edit. */
+export const attachedPictures = (pictures: readonly PictureView[] = []): ChosenPicture[] => {
+  const bytes = new Map(pictures.map(picture => [picture.id, picture.bytes]));
+  return storedPictures(pictures).map(({ id, src }) => ({ id, url: src, bytes: bytes.get(id) ?? 0, isStored: true }));
+};
 
 /** The file in base64, as the daemon takes it. */
 export const uploadOf = ({ url }: Pick<ChosenPicture, 'url'>): string => url.slice(url.indexOf(',') + 1);

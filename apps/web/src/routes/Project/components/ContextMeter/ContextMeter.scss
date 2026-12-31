@@ -1,34 +1,71 @@
 @use 'styles/variables' as *;
 
+.wrapper {
+  flex: none;
+  margin-left: auto;
+}
+
+// As quiet as the texts beside it.
 .meter {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: $space-sm;
-  min-width: 0;
-  margin-left: auto;
+  gap: $space-xs;
+  min-height: $control-height-sm;
+  padding: 0 $space-xs;
+  border: 0;
+  border-radius: $radius-sm;
+  background: transparent;
   color: $color-ink-muted;
   font-size: $font-sm;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover,
+  &[aria-expanded='true'] {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  @include touch {
+    min-width: $touch-target;
+    min-height: $touch-target;
+  }
 }
 
-// Short, so it stays whole and the texts beside it wrap. A sentence about a missing number wraps too.
+.bar {
+  @include progress-bar;
+  width: $context-meter-width;
+  height: $progress-height;
+}
+
 // Fixed-width digits, so the line doesn't move as the chat fills.
 .share {
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.short {
-  display: none;
-}
+// The two vendor selectors can't share a rule: a browser drops a list it half knows.
+.warn {
+  color: $color-warn-ink;
 
-// Where the line above and all of this don't fit side by side: a number does, so that no row is added.
-@container (max-width: #{$chat-meter-full}) {
-  .short {
-    display: inline;
+  .bar::-webkit-progress-value {
+    background: $color-warn-bar;
   }
 
-  .long {
-    @include visually-hidden;
+  .bar::-moz-progress-bar {
+    background: $color-warn-bar;
+  }
+}
+
+// A sentence about a missing number wraps.
+.missing {
+  min-width: 0;
+  margin: 0 0 0 auto;
+  font-size: $font-sm;
+}
+
+// Where the line and all of this don't fit side by side: the bar and the number do. The button keeps its full name.
+@container (max-width: #{$chat-meter-full}) {
+  .name {
+    display: none;
   }
 }

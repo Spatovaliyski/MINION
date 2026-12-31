@@ -14,20 +14,23 @@ import { Spinner } from 'components/ui/Spinner';
 import { VirtualList } from 'components/VirtualList';
 import { useArrivals } from 'hooks/useArrivals';
 import { useConnection, type useTimeline } from 'hooks/useLive';
+import { useEditState } from 'hooks/useMessageEdit';
 import { useTaskAddress } from 'hooks/useTaskAddress';
-import { ArrowDown, ChevronRight, CornerDownRight, MessageCircleQuestionMark, MessageSquare, OctagonAlert } from 'lucide-react';
+import { ArrowDown, ChevronRight, CornerDownRight, MessageCircleQuestionMark, MessageSquare, OctagonAlert, Pencil } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { SHORT_PROVIDER_NAMES } from 'utils/accounts';
 import { formatDateTime, formatTime } from 'utils/dateFormat';
+import { focusIfLost } from 'utils/focus';
 import { toNotice } from 'utils/notice';
 import { storedPictures } from 'utils/pictures';
 import { splitQuestion } from 'utils/question';
 import { roleNameOf, titleOf } from 'utils/roleChats';
 import { toolText } from 'utils/toolText';
 import { toRows, type EndedTurn, type ToolStep, type TranscriptRow } from 'utils/transcript';
+import { MessageEditor } from '../MessageEditor';
 import cssClasses from './Transcript.scss';
 
 /** More tool calls in a row than this are folded into one line. */
@@ -53,8 +56,27 @@ const Time = ({ at }: { at: number }) => (
 );
 
 /** `children`: what stands below its receipt. */
-function OwnerMessage({ message, children }: { message: MessageView; children?: React.ReactNode }) {
+function OwnerMessage({ message, isLive, onTyping, children }: OwnerMessageProps) {
   const { t } = useTranslation();
+  const { state, start } = useEditState(message);
+  // Only what the owner has just opened or closed takes the focus, not what scrolls into view.
+  const wasPressed = React.useRef(false);
+  const button = React.useRef<HTMLButtonElement>(null);
+  const isEditing = state !== null;
+
+  React.useEffect(() => {
+    if (isEditing || !wasPressed.current) return;
+    wasPressed.current = false;
+    focusIfLost(button.current);
+  }, [isEditing]);
+
+  if (isEditing) {
+    return (
+      <article className={cssClasses.owner} aria-label={t('session.you')}>
+        <MessageEditor message={message} isLive={isLive} takesFocus={wasPressed.current} onTyping={onTyping} />
+      </article>
+    );
+  }
   return (
     <article className={cssClasses.owner} aria-label={t('session.you')}>
       <PictureThumbnails className={cssClasses.attached} pictures={storedPictures(message.pictures)} />
@@ -63,10 +85,33 @@ function OwnerMessage({ message, children }: { message: MessageView; children?: 
       <div className={cssClasses.receipt}>
         <span>{t(message.deliveredTurn === null ? 'session.queued' : 'session.delivered')}</span>
         <Time at={message.createdAt} />
+        {isLive && message.isEditable && (
+          <button
+            ref={button}
+            type="button"
+            className={cssClasses.edit}
+            aria-label={t('session.edit.label')}
+            onClick={() => {
+              wasPressed.current = true;
+              start();
+            }}
+          >
+            <Pencil size={12} strokeWidth={1.75} aria-hidden />
+            {t('session.edit.action')}
+          </button>
+        )}
       </div>
       {children}
     </article>
   );
+}
+
+interface OwnerMessageProps {
+  message: MessageView;
+  /** This conversation goes on, so there is a next turn for it. */
+  isLive: boolean;
+  onTyping: (isTyping: boolean) => void;
+  children?: React.ReactNode;
 }
 
 /** Who wrote a message: a member of the team by the name the owner gave it. */
@@ -228,7 +273,7 @@ function DockedQuestion({ question, onShow }: { question: QuestionView; onShow: 
 /** What an agent did or asks for stands under its name, in line with what it wrote. */
 const Indented = ({ children }: { children: React.ReactNode }) => <div className={cssClasses.indented}>{children}</div>;
 
-function Row({ row, author, team, goals, docked, onShowQuestion, open, onToggle }: RowProps) {
+function Row({ row, author, team, goals, docked, isLive, onTyping, onShowQuestion, open, onToggle }: RowProps) {
   const { t } = useTranslation();
   const { tasks, roles } = team;
   switch (row.kind) {
@@ -236,7 +281,7 @@ function Row({ row, author, team, goals, docked, onShowQuestion, open, onToggle 
       // Only the message that names a goal carries its total.
       const goal = goals.find(({ messageId }) => messageId === row.message.id);
       return (
-        <OwnerMessage message={row.message}>
+        <OwnerMessage message={row.message} isLive={isLive} onTyping={onTyping}>
           {goal && <TokenTotals className={cssClasses.tokens} scope="goal" groups={goal.groups} open={open} onToggle={onToggle} />}
         </OwnerMessage>
       );
@@ -294,6 +339,9 @@ interface RowProps {
   team: Team;
   goals: readonly GoalUsage[];
   docked: readonly QuestionView[];
+  isLive: boolean;
+  /** The owner has begun or stopped to change a message in this row. */
+  onTyping: (isTyping: boolean) => void;
   onShowQuestion: ((id: Id) => void) | undefined;
   open: boolean;
   onToggle: () => void;
@@ -309,7 +357,7 @@ const NO_QUESTIONS: readonly QuestionView[] = [];
  * The conversation, oldest first. Follows new content while you are at the end; when you
  * have scrolled up it stays put and offers a way back.
  */
-export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, runningTurnId, author, tasks, roles, sessions, accounts, goals = NO_GOALS, docked = NO_QUESTIONS, onShowQuestion, emptyText }: Transcript.Props) {
+export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, runningTurnId, author, tasks, roles, sessions, accounts, goals = NO_GOALS, docked = NO_QUESTIONS, isLive = true, onShowQuestion, emptyText }: Transcript.Props) {
   const { t } = useTranslation();
   const { items, hasOlder, loadingOlder, error, loadOlder } = timeline;
   const list = React.useRef<VirtualList.Handle>(null);
@@ -318,6 +366,12 @@ export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, ru
   const isFollowing = React.useRef(true);
   // Kept here, because a row that scrolls out of view is unmounted.
   const [open, setOpen] = React.useState(NOTHING_OPEN);
+  // Following what the agent writes would carry the text field out of view, and the focus with it.
+  const [isTyping, setIsTyping] = React.useState(false);
+  const isHeld = React.useRef(false);
+  React.useLayoutEffect(() => {
+    isHeld.current = isTyping;
+  }, [isTyping]);
 
   const { rows, ends, newest } = React.useMemo(() => {
     const written = toRows(items, sessionId ?? '', runningTurnId);
@@ -334,11 +388,11 @@ export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, ru
 
   const isArriving = useArrivals(rows.map(rowKey));
   const [seenEnds, setSeenEnds] = React.useState(ends);
-  if (atEnd && seenEnds !== ends) setSeenEnds(ends);
+  if (atEnd && !isTyping && seenEnds !== ends) setSeenEnds(ends);
 
   // The list itself only follows a new last row.
   React.useEffect(() => {
-    if (isFollowing.current) list.current?.scrollToEnd();
+    if (isFollowing.current && !isHeld.current) list.current?.scrollToEnd();
   }, [ends]);
 
   // The owner's own message is always followed, wherever they had scrolled to.
@@ -377,19 +431,21 @@ export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, ru
         rowKey={rowKey}
         label={t('session.messages')}
         handle={list}
+        isHeld={isTyping}
         onAtEndChange={isAtEnd => {
           isFollowing.current = isAtEnd;
           setAtEnd(isAtEnd);
         }}
         // Not again by itself after a failure, or an unreachable PC would be asked in a loop.
-        onNearStart={hasOlder && !loadingOlder && !error ? loadOlder : undefined}
+        onNearStart={hasOlder && !loadingOlder && !error && !isTyping ? loadOlder : undefined}
         renderRow={row => (
           <div className={classnames(cssClasses.row, isArriving(row.key) && cssClasses.arriving)}>
-            <Row row={row} author={author} team={{ tasks, roles, sessions, accounts }} goals={goals} docked={docked} onShowQuestion={onShowQuestion} open={open.has(row.key)} onToggle={() => toggle(row.key)} />
+            <Row row={row} author={author} team={{ tasks, roles, sessions, accounts }} goals={goals} docked={docked} isLive={isLive} onTyping={setIsTyping} onShowQuestion={onShowQuestion} open={open.has(row.key)} onToggle={() => toggle(row.key)} />
           </div>
         )}
       />
-      {!atEnd && (
+      {/* Not over the buttons of a message that is being changed. */}
+      {!atEnd && !isTyping && (
         <Button
           size="sm"
           className={cssClasses.jump}
@@ -418,6 +474,8 @@ export namespace Transcript {
     goals?: readonly GoalUsage[] | undefined;
     /** Open questions that are in view above the message box. Here only a line says so. */
     docked?: readonly QuestionView[];
+    /** False for a session that has ended: nobody goes on in it. */
+    isLive?: boolean;
     onShowQuestion?: (id: Id) => void;
     emptyText: string;
   }

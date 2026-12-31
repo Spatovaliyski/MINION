@@ -37,6 +37,11 @@ const shortTokens = new Intl.NumberFormat('en-US', { notation: 'compact', maximu
 /** "184k", "1.24M": for the columns of a table, which have little room on a phone. */
 export const formatTokensShort = (count: number): string => shortTokens.format(count).replace('K', 'k');
 
+const share = new Intl.NumberFormat('en-US', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** "58.1%" of 0.581. */
+export const formatShare = (value: number): string => share.format(value);
+
 /** "0:07", "12:30", "1:02:09". Never negative, as a phone's clock may run behind the PC's. */
 export const formatElapsed = (ms: Ms): string => {
   const seconds = Math.max(0, Math.floor(ms / 1000));

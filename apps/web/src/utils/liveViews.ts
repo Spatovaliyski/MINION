@@ -234,10 +234,15 @@ export const reduceProject = (state: ProjectData, event: StoredEvent): ProjectDa
       const isQueued = message.projectId === id && message.recipient !== 'owner' && message.deliveredTurn === null;
       return isQueued ? { ...state, queuedMessages: put(state.queuedMessages, message) } : state;
     }
+    case 'message.updated': {
+      const { message } = event.payload;
+      const change = (list: readonly MessageView[]) => list.map(row => (row.id === message.id ? message : row));
+      return state.queuedMessages.some(row => row.id === message.id) ? { ...state, queuedMessages: change(state.queuedMessages) } : state;
+    }
     case 'message.delivered': {
       const { messageIds, turnId } = event.payload;
       const from = turnId === null ? state.delivered : state.queuedMessages;
-      const moved = from.filter(message => messageIds.includes(message.id)).map(message => ({ ...message, deliveredTurn: turnId }));
+      const moved = from.filter(message => messageIds.includes(message.id)).map(message => ({ ...message, deliveredTurn: turnId, isEditable: false }));
       if (moved.length === 0) return state;
       const rest = from.filter(message => !messageIds.includes(message.id));
       return turnId === null

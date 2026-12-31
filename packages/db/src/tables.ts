@@ -1,4 +1,5 @@
 import {
+  isEditable,
   type AccountRecord,
   type AccountView,
   type ApprovalRecord,
@@ -293,6 +294,7 @@ export const messageViewOf = (m: MessageRecord): MessageView => ({
   deliveredTurn: m.deliveredTurn,
   createdAt: m.createdAt,
   ...(m.pictures && { pictures: m.pictures }),
+  ...(isEditable(m) && { isEditable: true }),
 });
 
 export const questionViewOf = (q: QuestionRecord, taskIds: Id[]): QuestionView => ({
