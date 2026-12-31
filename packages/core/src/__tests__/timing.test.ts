@@ -105,12 +105,22 @@ describe('clockTime', () => {
   const at = Date.UTC(2027, 0, 1, 23, 30);
 
   it('shows the day only when it is another one', () => {
-    expect(clockTime(at, at - 3_600_000, 'UTC')).toBe('23:30');
-    expect(clockTime(at, at - 24 * 3_600_000, 'UTC')).toBe('Fri 1 Jan, 23:30');
+    expect(clockTime(at, at - 3_600_000, 'UTC')).toBe('11:30PM');
+    expect(clockTime(at, at - 24 * 3_600_000, 'UTC')).toBe('Fri, Jan 1, 11:30PM');
+  });
+
+  it.each([
+    [0, '12:00AM'],
+    [9, '9:00AM'],
+    [12, '12:00PM'],
+    [21, '9:00PM'],
+  ])('names hour %i in AM or PM, without a space or a leading zero', (hour, text) => {
+    const moment = Date.UTC(2027, 0, 1, hour);
+    expect(clockTime(moment, moment, 'UTC')).toBe(text);
   });
 
   it('goes by the day in the given time zone', () => {
-    expect(clockTime(at, at - 29 * 60_000, 'Europe/Ljubljana')).toBe('00:30');
-    expect(clockTime(at, at - 31 * 60_000, 'Europe/Ljubljana')).toBe('Sat 2 Jan, 00:30');
+    expect(clockTime(at, at - 29 * 60_000, 'Europe/Ljubljana')).toBe('12:30AM');
+    expect(clockTime(at, at - 31 * 60_000, 'Europe/Ljubljana')).toBe('Sat, Jan 2, 12:30AM');
   });
 });

@@ -69,7 +69,7 @@ From the images: the sidebar, lead chat, workstation rail and brain graph. The s
 Where the images and spec disagree, the spec wins:
 
 - **Counted progress.** "3 of 7 tasks merged" instead of "15%".
-- **Say why something waits**, for example "Codex Work at 97%, resets 01:22".
+- **Say why something waits**, for example "Codex Work at 97%, resets 1:22AM".
 - **One title row**, from 960px, in the browser and the desktop app alike: the MINION name, the side bar button, the project, its tabs, progress and the workstation button. In the desktop app it is the title bar too, with the window buttons on the same middle line and nothing of the page under them.
 - **The side bar has two sizes** and is never hidden: in full, or a strip of icons that still shows which project needs you. Its button stays in the same place, and the choice is remembered.
 - **"Needs you"** gets its own strip at the top of the page, only when something is waiting.
