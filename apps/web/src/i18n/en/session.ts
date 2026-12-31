@@ -35,7 +35,6 @@ export default {
     tokens: '{{used}} of {{room}} tokens',
     no_window: "{{used}} tokens in this chat. {{provider}} didn't say how many fit.",
     unreported: "{{provider}} didn't say how full this chat is.",
-    new_chat: 'New chat',
   },
   cancel: 'Cancel',
   resume: 'Resume',

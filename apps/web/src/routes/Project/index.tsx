@@ -55,14 +55,12 @@ const stateOf = (data: ProjectData, session: SessionView | undefined, task: Task
 /** What starting over is called and does, by whose conversation it is. Without a team a new one is blank. */
 const NEW_CHAT: Partial<Record<string, string>> = { [LEAD_ROLE]: 'session.new_chat', [DIRECT_ROLE]: 'session.new_direct_chat' };
 
-/**
- * `chatRole`: whose conversation can start over, null when it has none or this is a worker's.
- * `asking` is the page's, because the meter below the conversation asks for the same dialog.
- */
-function Actions({ data, chatRole, asking, setAsking }: ActionsProps) {
+/** `chatRole`: whose conversation can start over, null when it has none or this is a worker's. */
+function Actions({ data, chatRole }: { data: ProjectData; chatRole: string | null }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { busy, startTesting, startNewChat } = useDecisions();
+  const [isAsking, setIsAsking] = React.useState(false);
   const roleName = roleNameOf(data.roles, chatRole ?? LEAD_ROLE, t);
   const newChatKey = NEW_CHAT[chatRole ?? LEAD_ROLE] ?? 'session.new_role_chat';
   const naming = { role: roleName, ...leadNaming(data.roles, t) };
@@ -82,25 +80,25 @@ function Actions({ data, chatRole, asking, setAsking }: ActionsProps) {
             onSelect: () => void startTesting(id),
           },
           ...(chatRole !== null
-            ? [{ id: 'new-chat', label: newChat, icon: <MessageSquarePlus {...ICON} />, disabled: busy, onSelect: () => setAsking('menu') }]
+            ? [{ id: 'new-chat', label: newChat, icon: <MessageSquarePlus {...ICON} />, disabled: busy, onSelect: () => setIsAsking(true) }]
             : []),
         ]}
       />
       <Dialog
-        open={asking !== null}
+        open={isAsking}
         title={newChat}
-        onClose={() => setAsking(null)}
+        onClose={() => setIsAsking(false)}
         actions={
           <>
-            <Button onClick={() => setAsking(null)}>{t('session.cancel')}</Button>
+            <Button onClick={() => setIsAsking(false)}>{t('session.cancel')}</Button>
             <Button
               kind="primary"
               loading={busy}
               onClick={async () => {
                 if (chatRole === null || !(await startNewChat(id, chatRole))) return;
-                setAsking(null);
-                // The meter goes away with the old chat and would take the focus with it.
-                if (asking === 'meter') void navigate(paths.role(id, chatRole), { replace: true, state: FOCUS_COMPOSER });
+                setIsAsking(false);
+                // To the new chat, ready to be written to. The address can be that of the old one.
+                void navigate(paths.role(id, chatRole), { replace: true, state: FOCUS_COMPOSER });
               }}
             >
               {newChat}
@@ -114,17 +112,7 @@ function Actions({ data, chatRole, asking, setAsking }: ActionsProps) {
   );
 }
 
-interface ActionsProps {
-  data: ProjectData;
-  chatRole: string | null;
-  asking: NewChatAsker;
-  setAsking: (asking: NewChatAsker) => void;
-}
-
-/** Where a new chat was asked for, null while it isn't. */
-type NewChatAsker = 'menu' | 'meter' | null;
-
-function Conversation({ data, role, accounts, sessionId, session, isArchived, onNewChat }: ConversationProps) {
+function Conversation({ data, role, accounts, sessionId, session, isArchived }: ConversationProps) {
   const { t } = useTranslation();
   const { connection } = useConnection();
   const task = data.tasks.find(row => row.id === session?.taskId);
@@ -218,7 +206,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived, on
               </Link>
             )}
           </div>
-          {!task && !hasEnded && session?.context && <ContextMeter context={session.context} provider={account?.provider} onNewChat={onNewChat} />}
+          {!task && !hasEnded && session?.context && <ContextMeter context={session.context} provider={account?.provider} />}
           {/* Whose an archived session was is unknown until it was looked up. */}
           {(session || !isArchived) && (
             <SessionFacts
@@ -244,8 +232,6 @@ interface ConversationProps {
   session: SessionView | undefined;
   /** The snapshot doesn't list it, so nothing about it is live. */
   isArchived: boolean;
-  /** Asks whether to start the chat over. */
-  onNewChat: () => void;
 }
 
 /** `namedRole`: from the address. Without it and without a session this is the project's own chat. */
@@ -257,7 +243,6 @@ function ProjectPage({ projectId, sessionId, namedRole }: { projectId: Id; sessi
   const { project: data, error } = useProject(projectId);
   const isArchived = data !== null && sessionId !== undefined && !data.sessions.some(row => row.id === sessionId);
   const archived = useArchivedSession(projectId, isArchived ? sessionId : null);
-  const [asking, setAsking] = React.useState<NewChatAsker>(null);
 
   // A project that was just added can be opened before the overview has it, so only one that
   // disappears from there is gone.
@@ -301,7 +286,7 @@ function ProjectPage({ projectId, sessionId, namedRole }: { projectId: Id; sessi
       title={title}
       // Away from the PC nobody knows what the agent does now.
       subtitle={connection === 'offline' ? data.project.name : t('session.subtitle', { project: data.project.name, state: t(key, { reason }) })}
-      tools={<Actions data={data} chatRole={session && !task && !hasEnded ? role : null} asking={asking} setAsking={setAsking} />}
+      tools={<Actions data={data} chatRole={session && !task && !hasEnded ? role : null} />}
       projectId={projectId}
       isStream
       // The Chat tab and the switch above the composer say whose the project's own chat is. Any other one has to be named.
@@ -316,7 +301,6 @@ function ProjectPage({ projectId, sessionId, namedRole }: { projectId: Id; sessi
         sessionId={shownId}
         session={session}
         isArchived={isArchived}
-        onNewChat={() => setAsking('meter')}
       />
     </AppFrame>
   );

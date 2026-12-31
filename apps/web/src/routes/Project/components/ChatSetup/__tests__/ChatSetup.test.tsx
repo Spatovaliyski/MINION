@@ -59,7 +59,7 @@ describe('ChatSetup', () => {
     expect(heading()).toBe('session.direct');
     expect(input().value).toBe('Fix the login');
     // Without a team there is nobody else to ask.
-    expect(screen.queryByRole('combobox', { name: 'composer.ask.label' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^composer\.ask\./ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'composer.send' }));
     await settle();
     expect(daemon.changes().at(-1)).toMatchObject({ call: SEND, body: { to: `role:${DIRECT_ROLE}`, body: 'Fix the login' } });

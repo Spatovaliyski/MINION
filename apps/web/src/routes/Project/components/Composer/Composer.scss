@@ -11,13 +11,9 @@
     border-color: $color-accent-bar;
   }
 
-  // The modes stay beside the buttons, because an open keyboard leaves little height.
-  // On the narrowest ones, with the stop button, the buttons get a row of their own.
   @include compact {
-    flex-flow: row wrap;
-    align-items: center;
     gap: $space-sm;
-    padding: $space-md;
+    padding: $space-sm;
   }
 }
 
@@ -29,14 +25,26 @@
   }
 
   @include compact {
-    flex: 0 0 100%;
     padding: 0;
   }
 }
 
-// What happens to a message once it is sent. Outside the box, so that nobody tries to type in it.
+// Whom the message is for, and what happens to it. One row, because a phone needs the height for the conversation.
+.above {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+
+  // Takes no room and no gap while there is nothing to say.
+  &:has(> .quiet:only-child) {
+    @include visually-hidden;
+  }
+}
+
 .notice {
   display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: flex-start;
   gap: $space-sm;
   padding: 0 $space-2xs;
@@ -68,7 +76,6 @@
   }
 }
 
-// Takes no room and no gap while there is nothing to say.
 .quiet {
   @include visually-hidden;
 }
@@ -98,13 +105,12 @@
 
   // A phone needs the height for the conversation.
   @include compact {
-    flex: 0 0 100%;
     min-height: $touch-target;
     padding: $space-2xs;
   }
 }
 
-// One line of controls.
+// One line of controls. On the narrowest phones, with the stop button, the buttons get a row of their own.
 .footer {
   display: flex;
   flex-wrap: wrap;
@@ -112,35 +118,10 @@
   gap: $space-sm;
   padding: $space-sm $control-inset $control-inset;
 
+  // Tight, so that the stop button still fits on the line at 375px.
   @include compact {
-    display: contents;
-  }
-}
-
-// Takes what the buttons leave and counts as narrow, so that a long title is cut off and never starts a new row.
-.modes {
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  gap: $space-sm;
-  min-width: $composer-modes-width;
-
-  > :first-child {
-    flex: none;
-  }
-
-  @include compact {
-    display: contents;
-
-    > :first-child {
-      order: 2;
-    }
-
-    // Nobody else can be asked in a chat without a team, so there the modes are alone.
-    > :last-child:not(:only-child) {
-      flex: 0 0 100%;
-      order: 1;
-    }
+    gap: $space-2xs;
+    padding: 0;
   }
 }
 
@@ -152,6 +133,6 @@
   margin-inline-start: auto;
 
   @include compact {
-    order: 3;
+    gap: $space-2xs;
   }
 }

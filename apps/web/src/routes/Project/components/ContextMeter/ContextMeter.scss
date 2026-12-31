@@ -11,14 +11,10 @@
   font-size: $font-sm;
 }
 
-// Short, so that they stay whole and the texts beside them wrap. A sentence about a missing number wraps too.
-.meter button,
-.share {
-  white-space: nowrap;
-}
-
+// Short, so it stays whole and the texts beside it wrap. A sentence about a missing number wraps too.
 // Fixed-width digits, so the line doesn't move as the chat fills.
 .share {
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -26,7 +22,7 @@
   display: none;
 }
 
-// Where the line above and all of this don't fit side by side: a number and an icon do, so that no row is added.
+// Where the line above and all of this don't fit side by side: a number does, so that no row is added.
 @container (max-width: #{$chat-meter-full}) {
   .short {
     display: inline;
