@@ -1,4 +1,4 @@
-import { isOwnersRole, LEAD_ROLE, letteredOptions, readingApplies, roleAddress, taskIdOf, type AccountView, type AgentRole, type DiffPage, type Id, type Ms, type Note, type ProjectSearchHit, type Reader, type ReviewFlag, type Role, type Sha, type TaskView } from '@orc/contracts';
+import { isOwnersRole, LEAD_ROLE, letteredOptions, readingApplies, roleAddress, taskIdOf, type AccountState, type AccountView, type AgentRole, type DiffPage, type Id, type MachineLimits, type Ms, type Note, type ProjectSearchHit, type Reader, type ReviewFlag, type Role, type Sha, type TaskView } from '@orc/contracts';
 import { clockTime } from '@orc/core';
 import { need, needProject } from '../emit.ts';
 import { choicesOf, latestOf, modelFacts } from '../tasks/models.ts';
@@ -57,10 +57,12 @@ const taskLine = (read: Reader, task: TaskView): Record<string, unknown> => {
   };
 };
 
-const accountLine = ({ alias, provider, status, enabled, limitedUntil, blocked, readings }: AccountView, now: Ms): Record<string, unknown> => ({
+/** `slots`: of its workers, as the scheduler counts them. Null for a reader who doesn't plan with it. */
+const accountLine = ({ alias, provider, status, enabled, limitedUntil, blocked, readings }: AccountView, slots: AccountState | null, now: Ms): Record<string, unknown> => ({
   name: alias,
   provider,
   ...compact({
+    workerSlotsInUse: slots && `${slots.running} of ${slots.maxParallel}`,
     paused: enabled ? null : true,
     signedOut: status === 'ready' ? null : true,
     limitedUntil: limitedUntil !== null && limitedUntil > now ? clockTime(limitedUntil, now) : null,
@@ -83,8 +85,11 @@ const modelLines = (read: Reader, role: Role): Record<string, unknown>[] =>
     });
   });
 
-/** `reader`: only the Manager gives out tasks, so only it learns who takes them, and which questions are its own. */
-export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now: Ms): Record<string, unknown> => {
+/**
+ * `reader`: only the Manager gives out tasks, so only it learns who takes them, how many can work at once,
+ * and which questions are its own.
+ */
+export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now: Ms, machine: MachineLimits): Record<string, unknown> => {
   const project = needProject(read, projectId);
   const roles = read.roles(projectId);
   // Only what this team works with. The owner's other accounts and projects are none of its business.
@@ -97,6 +102,10 @@ export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now:
   const finished = tasks.filter(isOver);
   const shownFinished = finished.slice(-MAX_FINISHED);
   const sessions = read.sessionViews({ projectId, archived: false }).filter(({ taskId, runningTurn }) => taskId !== null && runningTurn !== null);
+
+  // The scheduler's own count, which the page shows too. It covers all projects, and only the totals are told.
+  const scheduling = reader === 'lead' ? read.schedulerInput(now, machine) : null;
+  const automatic = read.settings().general.workerSlots === null;
 
   return {
     project: { name: project.name, baseBranch: project.baseBranch, mergePolicy: project.mergePolicy, gates: project.config.gates },
@@ -122,7 +131,8 @@ export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now:
       return compact({ id, audience: askedRole === null ? audience : roleAddress(askedRole), askedBy: askedBy === 'lead' && reader === 'lead' ? 'you' : askedBy, context, body: cut(body, LONG), options: letteredOptions(options), holds: taskIds });
     }),
     running: sessions.map(({ taskId, accountId }) => compact({ taskId, account: names.get(accountId) })),
-    accounts: accounts.map(account => accountLine(account, now)),
+    ...(scheduling && { workerSlotsInUse: `${scheduling.slots.worker.inUse} of ${scheduling.slots.worker.total}${automatic ? ', automatic' : ''}` }),
+    accounts: accounts.map(account => accountLine(account, scheduling?.accounts.get(account.id) ?? null, now)),
   };
 };
 

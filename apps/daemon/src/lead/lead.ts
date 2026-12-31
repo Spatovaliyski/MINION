@@ -1,5 +1,5 @@
 import { buildInstructions, buildPrompt, leadPauseReason, overloadBackoff, systemHandoff, takePictures, type Recovery, type RepoRules } from '@orc/core';
-import { agentRoleOf, askedKey, DIRECT_ROLE, isAnswerKey, isEditable, isOwnersRole, LEAD_ROLE, MAX_ERROR_RETRIES, MAX_LEAD_TURNS_IN_A_ROW, MAX_PICTURES_BYTES, OrcError, REVIEW_KEY, roleAddress, roleChatId, roleChatOf, roleOf, taskIdOf, type Id, type MessageRecord, type Ms, type ProjectRecord, type ProjectView, type Reader, type Role, type SessionRecord, type Writer } from '@orc/contracts';
+import { agentRoleOf, askedKey, DIRECT_ROLE, isAnswerKey, isEditable, isOwnersRole, LEAD_ROLE, MAX_ERROR_RETRIES, MAX_LEAD_TURNS_IN_A_ROW, MAX_PICTURES_BYTES, OrcError, REVIEW_KEY, roleAddress, roleChatId, roleChatOf, roleOf, taskIdOf, type Id, type MachineLimits, type MessageRecord, type Ms, type ProjectRecord, type ProjectView, type Reader, type Role, type SessionRecord, type Writer } from '@orc/contracts';
 import type { Brain, Known } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
 import { emitIn, emitSession, need, needProject } from '../emit.ts';
@@ -85,6 +85,8 @@ export interface LeadParts {
   readRules(project: ProjectRecord): Promise<RepoRules | null>;
   /** The scheduler should look again. */
   kick(): void;
+  /** What the machine allows now, for the board. */
+  limits(): MachineLimits;
 }
 
 export interface Lead {
@@ -103,7 +105,7 @@ export interface Lead {
  * roles, which only read and answer, and the one with the agent that does the work without a team. Their side of a turn: the session, prompt, pauses and what
  * follows from an outcome.
  */
-export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRules, kick }: LeadParts): Lead => {
+export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRules, kick, limits }: LeadParts): Lead => {
   const { store, clock, newId, log } = core;
   /**
    * The repository's rules and what the index knows, read just before the turn they are for. Reading
@@ -301,7 +303,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
                   handoff: session.handoff,
                   context: notes.contextFor(w, projectId, aboutOf(session.handoff?.goal, messages), ready.known, at),
                   // As get_board answers it. Only here: repeated in a later turn it would only cost. Another role is seldom asked about it.
-                  board: agent === 'lead' ? JSON.stringify(boardAnswer(w, projectId, agent, at)) : undefined,
+                  board: agent === 'lead' ? JSON.stringify(boardAnswer(w, projectId, agent, at, limits())) : undefined,
                 }
               : null,
           recovery,

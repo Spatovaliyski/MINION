@@ -1,5 +1,5 @@
 import { isReadTool } from '@orc/mcp';
-import { addressOf, agentRoleOf, askedKey, contactsOf, isOwnersRole, MAX_CORRECTIVE_PASSES, mayCall, OrcError, roleAddress, taskAddress, taskIdOf, type Caller, type Id, type Ms, type Reader, type Role, type TaskRecord, type TeamService, type ToolInput, type ToolName, type Writer } from '@orc/contracts';
+import { addressOf, agentRoleOf, askedKey, contactsOf, isOwnersRole, MAX_CORRECTIVE_PASSES, mayCall, OrcError, roleAddress, taskAddress, taskIdOf, type Caller, type Id, type MachineLimits, type Ms, type Reader, type Role, type TaskRecord, type TeamService, type ToolInput, type ToolName, type Writer } from '@orc/contracts';
 import { hashToken } from '../access/tokens.ts';
 import type { Brain } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
@@ -29,7 +29,7 @@ type Reads = { [N in ReadName]: (caller: Caller, input: ToolInput<N>) => Result 
 type Changes = { [N in ChangeName]: (caller: Caller, input: ToolInput<N>) => Change | Promise<Change> };
 
 /** The tools of agents. What they can reach is decided by the session token, never by an argument. */
-export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: Notes, brain: Pick<Brain, 'search'>, pushing: Pick<Pushing, 'request'>): TeamService => {
+export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: Notes, brain: Pick<Brain, 'search'>, pushing: Pick<Pushing, 'request'>, limits: () => MachineLimits): TeamService => {
   const { read } = store;
 
   /** Another project's task doesn't exist for whoever calls, and another task of its own doesn't for a worker. */
@@ -60,7 +60,7 @@ export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: N
   };
 
   const reads: Reads = {
-    get_board: ({ projectId, role }) => boardAnswer(read, projectId, role, clock()),
+    get_board: ({ projectId, role }) => boardAnswer(read, projectId, role, clock(), limits()),
     get_task: (caller, { taskId }) => {
       const id = taskId ?? caller.taskId;
       if (id === null) throw new OrcError('invalid', 'Name the task: taskId');

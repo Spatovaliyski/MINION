@@ -187,7 +187,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     const merging = createMerging({ core, git, committed, gates, readConfig, limits: resources.limits });
     const pushing = createPushing(core, git);
     const tasks = createTasks({ core, runner, git, gates, notes, brain, pictures, readConfig, merging, pushing });
-    const lead = createLead({ core, runner, tasks, notes, pictures, brain, readRules: project => readRepoRules(git, project), kick: () => dispatcher.kick() });
+    const lead = createLead({ core, runner, tasks, notes, pictures, brain, readRules: project => readRepoRules(git, project), kick: () => dispatcher.kick(), limits: resources.limits });
     /** Leaves a slot for a check that waits for one, or the next agent would always be faster. */
     const agentLimits = () => {
       const limits = resources.limits();
@@ -275,7 +275,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     const server = await createServer({
       ...serverParts,
       door: 'pc',
-      mcp: app => void app.register(mcpRoute, { team: createTeam(core, tasks, notes, brain, pushing) }),
+      mcp: app => void app.register(mcpRoute, { team: createTeam(core, tasks, notes, brain, pushing, resources.limits) }),
     });
     undo.push(() => server.close());
     // Before it: closing waits for the requests that are still answered.
