@@ -58,7 +58,8 @@ export const lastWords = (read: Reader, session: SessionRecord, ownerMessages: n
   for (const item of newestFirst(read, session.id)) {
     if (item.kind !== 'message') continue;
     if (item.message.sender === addressOf(session) && item.message.recipient === 'owner') agent ??= item.message.body;
-    if (item.message.sender === 'owner') owner.push(said(item.message));
+    // One that can still be edited is left out: the next session gets it as a message, and here it would be the old text.
+    if (item.message.sender === 'owner' && !item.message.isEditable) owner.push(said(item.message));
     if (owner.length >= ownerMessages) break;
   }
   return { owner: owner.reverse(), agent };

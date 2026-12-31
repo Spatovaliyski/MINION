@@ -189,6 +189,12 @@ const ANSWER = 'answer:';
 /** The key of the message that answers a question. An answer goes on with a goal, any other message of the owner starts one. */
 export const answerKey = (questionId: Id): string => `${ANSWER}${questionId}`;
 export const isAnswerKey = (key: string): boolean => key.startsWith(ANSWER);
+/**
+ * Whether the owner can still change a message. Not once a turn had it, even one that failed: its agent may
+ * have read it. Nor an answer, because the question it belongs to is settled with that text.
+ */
+export const isEditable = (message: { sender: string; idempotencyKey: string; deliveredTurn: Id | null; attempts: number }): boolean =>
+  message.sender === 'owner' && message.deliveredTurn === null && message.attempts === 0 && !isAnswerKey(message.idempotencyKey);
 /** Of the message that carries a question to an agent. One that nobody has read is taken back when somebody else answers. */
 export const askedKey = (questionId: Id): string => `asked:${questionId}`;
 

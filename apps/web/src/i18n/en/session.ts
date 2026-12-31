@@ -67,6 +67,17 @@ export default {
   copy_failed: "The text couldn't be copied.",
   queued: 'Queued',
   delivered: 'Delivered',
+  edit: {
+    action: 'Edit',
+    label: 'Edit message',
+    save: 'Save',
+    cancel: 'Cancel',
+    conflict: 'A picture of this message was removed elsewhere. Look at the message, then save again.',
+    taken: 'The agent has already read this message, so your change was not saved.',
+    send_new: 'Send as a new message',
+    to_box: 'Put in the message box',
+    discard: 'Discard',
+  },
   cut_off: 'Cut off: the turn ended here.',
   /** The same words while it runs and afterwards. */
   tool: {

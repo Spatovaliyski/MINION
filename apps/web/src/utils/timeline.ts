@@ -58,7 +58,7 @@ const patchItems = (data: TimelineData, change: (item: TimelineItem) => Timeline
  */
 const deliver = (data: TimelineData, messageIds: readonly Id[], turnId: Id, known: readonly MessageView[]): TimelineData => {
   let next = patchItems(data, item =>
-    item.kind === 'message' && messageIds.includes(item.message.id) ? { ...item, message: { ...item.message, deliveredTurn: turnId } } : null,
+    item.kind === 'message' && messageIds.includes(item.message.id) ? { ...item, message: { ...item.message, deliveredTurn: turnId, isEditable: false } } : null,
   );
 
   for (const id of messageIds) {
@@ -74,7 +74,7 @@ const deliver = (data: TimelineData, messageIds: readonly Id[], turnId: Id, know
     const at = later === -1 ? next.items.length : later;
     // The true number isn't known here. A neighbour's keeps the row on the right page.
     const seq = (next.items[at] ?? next.items[at - 1])?.seq ?? 1;
-    const item: TimelineItem = { kind: 'message', seq, at: message.createdAt, message: { ...message, deliveredTurn: turnId } };
+    const item: TimelineItem = { kind: 'message', seq, at: message.createdAt, message: { ...message, deliveredTurn: turnId, isEditable: false } };
     next = { ...next, items: [...next.items.slice(0, at), item, ...next.items.slice(at)] };
   }
   return next;
@@ -101,11 +101,15 @@ export const reduceTimeline = (data: TimelineData, event: StoredEvent, known: re
       if (old?.kind === 'message') return data;
       return { ...data, items: [...data.items.filter(other => other !== old), item] };
     }
+    case 'message.updated': {
+      const { message } = event.payload;
+      return patchItems(data, item => (item.kind === 'message' && item.message.id === message.id ? { ...item, message } : null));
+    }
     case 'message.delivered': {
       const { messageIds, turnId } = event.payload;
       if (turnId !== null && isOurs) return deliver(data, messageIds, turnId, known);
       return patchItems(data, item =>
-        item.kind === 'message' && messageIds.includes(item.message.id) ? { ...item, message: { ...item.message, deliveredTurn: turnId } } : null,
+        item.kind === 'message' && messageIds.includes(item.message.id) ? { ...item, message: { ...item.message, deliveredTurn: turnId, isEditable: false } } : null,
       );
     }
     case 'turn.started': {

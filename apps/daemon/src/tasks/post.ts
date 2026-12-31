@@ -1,4 +1,4 @@
-import { LEAD_ROLE, roleOf, taskIdOf, type Id, type MessageBadge, type MessageView, type Ms, type PictureView, type Reader, type Recipient, type Sender, type Writer } from '@orc/contracts';
+import { isEditable, LEAD_ROLE, roleOf, taskIdOf, type Id, type MessageBadge, type MessageRecord, type MessageView, type Ms, type PictureView, type Reader, type Recipient, type Sender, type Writer } from '@orc/contracts';
 
 export interface Letter {
   /** Made from the cause, so that the same cause never posts twice. */
@@ -26,6 +26,11 @@ const openSession = (read: Reader, projectId: Id, recipient: Recipient): Id | nu
   return session?.id ?? null;
 };
 
+export const messageViewOf = (message: MessageRecord): MessageView => {
+  const { idempotencyKey: _key, wakes: _wakes, attempts: _attempts, ...view } = message;
+  return { ...view, ...(isEditable(message) && { isEditable: true }) };
+};
+
 /** Stores a message and says so. A repeated key returns the first one and changes nothing. */
 export const post = (w: Writer, newId: () => Id, letter: Letter, at: Ms): { message: MessageView; created: boolean } => {
   const { key, sessionId, badge = null, source = null, ...rest } = letter;
@@ -38,7 +43,7 @@ export const post = (w: Writer, newId: () => Id, letter: Letter, at: Ms): { mess
     source,
     createdAt: at,
   });
-  const { idempotencyKey: _key, wakes: _wakes, attempts: _attempts, ...view } = message;
+  const view = messageViewOf(message);
   if (created) w.emit({ type: 'message.created', payload: { message: view }, projectId: view.projectId, sessionId: view.sessionId, at });
   return { message: view, created };
 };

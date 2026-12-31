@@ -4,10 +4,14 @@ import type { ChosenPicture } from 'utils/pictures';
 /** One list for every draft without pictures, so that their state doesn't change on every read. */
 const NONE: readonly ChosenPicture[] = [];
 
+/** `refused`: the agent had read the message before the change was saved. */
+export type EditState = 'open' | 'refused';
+
 /** The unsent drafts by their key. Whatever is on screen follows a change, also one made from elsewhere. */
 const createDrafts = () => {
   const texts = new Map<string, string>();
   const pictures = new Map<string, readonly ChosenPicture[]>();
+  const edits = new Map<string, EditState>();
   const listeners = new Set<() => void>();
   const changed = () => listeners.forEach(listener => listener());
 
@@ -18,6 +22,13 @@ const createDrafts = () => {
     },
     text: (key: string) => texts.get(key) ?? '',
     pictures: (key: string) => pictures.get(key) ?? NONE,
+    /** Whether this draft changes a message that was sent, and how that goes. */
+    edit: (key: string) => edits.get(key) ?? null,
+    setEdit: (key: string, next: EditState | null) => {
+      if (next === null) edits.delete(key);
+      else edits.set(key, next);
+      changed();
+    },
     setText: (key: string, next: string) => {
       if (next === '') texts.delete(key);
       else texts.set(key, next);

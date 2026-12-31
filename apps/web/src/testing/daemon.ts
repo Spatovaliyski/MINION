@@ -29,6 +29,8 @@ const watched = (response: Response): Response => {
   const read = response.text.bind(response);
   unread++;
   response.text = () => read().finally(() => unread--);
+  const readFile = response.blob.bind(response);
+  response.blob = () => readFile().finally(() => unread--);
   return response;
 };
 

@@ -1,0 +1,66 @@
+@use 'styles/variables' as *;
+
+// As wide as a bubble can get, so that the text has room whatever its length was.
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  width: 84%;
+  padding: $control-inset $card-pad;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-xl;
+  background: $color-bubble;
+
+  &:focus-within {
+    border-color: $color-accent-bar;
+  }
+
+  @include compact {
+    width: 100%;
+  }
+}
+
+.pictures:empty {
+  display: none;
+}
+
+.input {
+  width: 100%;
+  max-height: $composer-max-height;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: $color-ink;
+  font-size: $font-body;
+  line-height: 1.55;
+  resize: none;
+  // Grows with the text. Browsers without it scroll inside.
+  field-sizing: content;
+
+  @include touch {
+    font-size: $font-touch-input;
+  }
+}
+
+.taken {
+  margin: 0;
+  color: $color-warn-ink;
+  font-size: $font-sm;
+
+  &:empty {
+    @include visually-hidden;
+  }
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-sm;
+}
+
+.attach {
+  margin-inline-end: auto;
+}

@@ -20,7 +20,7 @@ const ESTIMATED_ROW_HEIGHT = 72;
  * The virtualizer writes positions straight to the elements. That makes this the one
  * component whose elements have inline styles.
  */
-export function VirtualList<T>({ rows, rowKey, renderRow, label, handle, onAtEndChange, onNearStart }: VirtualList.Props<T>) {
+export function VirtualList<T>({ rows, rowKey, renderRow, label, handle, isHeld = false, onAtEndChange, onNearStart }: VirtualList.Props<T>) {
   const scroller = React.useRef<HTMLDivElement>(null);
   const isFollowing = React.useRef(true);
   const reported = React.useRef(true);
@@ -30,8 +30,10 @@ export function VirtualList<T>({ rows, rowKey, renderRow, label, handle, onAtEnd
   };
   // For the listeners below, which stay for as long as the list does.
   const latestSetFollowing = React.useRef(setFollowing);
+  const latestIsHeld = React.useRef(isHeld);
   React.useLayoutEffect(() => {
     latestSetFollowing.current = setFollowing;
+    latestIsHeld.current = isHeld;
   });
   // The virtualizer compares keys of the old and the new list, so each list needs its own reader.
   const getItemKey = React.useCallback((index: number) => rowKey(rows[index]!), [rows, rowKey]);
@@ -45,8 +47,8 @@ export function VirtualList<T>({ rows, rowKey, renderRow, label, handle, onAtEnd
     gap: ROW_GAP,
     paddingStart: EDGE_PADDING,
     paddingEnd: EDGE_PADDING,
-    anchorTo: 'end',
-    followOnAppend: true,
+    anchorTo: isHeld ? 'start' : 'end',
+    followOnAppend: !isHeld,
     scrollEndThreshold: END_THRESHOLD,
     directDomUpdates: true,
     directDomUpdatesMode: 'position',
@@ -80,7 +82,7 @@ export function VirtualList<T>({ rows, rowKey, renderRow, label, handle, onAtEnd
     };
     const keepEnd = () => {
       height = element.clientHeight;
-      if (isFollowing.current && document.visibilityState !== 'hidden') virtualizer.scrollToEnd();
+      if (isFollowing.current && !latestIsHeld.current && document.visibilityState !== 'hidden') virtualizer.scrollToEnd();
     };
 
     const observer = new ResizeObserver(keepEnd);
@@ -93,6 +95,12 @@ export function VirtualList<T>({ rows, rowKey, renderRow, label, handle, onAtEnd
       document.removeEventListener('visibilitychange', keepEnd);
     };
   }, [virtualizer]);
+
+  // What arrives while it is held moves the end away without any scrolling.
+  React.useEffect(() => {
+    const element = scroller.current!;
+    if (isHeld) latestSetFollowing.current(element.scrollHeight - element.clientHeight - element.scrollTop <= END_THRESHOLD);
+  }, [isHeld, rows]);
 
   const items = virtualizer.getVirtualItems();
   const isNearStart = isPlaced && (items[0]?.index ?? 0) < NEAR_START_ROWS;
@@ -127,6 +135,8 @@ export namespace VirtualList {
     /** Names the region for screen readers. */
     label: string;
     handle?: React.Ref<Handle>;
+    /** Stays where it is, whatever arrives: somebody types in a row, which must not move away. */
+    isHeld?: boolean;
     /** The user has left the end, or is there again. */
     onAtEndChange?: (atEnd: boolean) => void;
     /** The top is near: load what comes before. Leave it out when there is nothing. */

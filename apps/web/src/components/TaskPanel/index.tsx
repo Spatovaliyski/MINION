@@ -112,7 +112,7 @@ const useFollow = (data: ProjectData, task: TaskView, refetch: () => Promise<unk
     data.gateRuns.filter(run => run.taskId === id).map(run => [run.id, run.status]),
     data.sessions.filter(session => session.taskId === id).map(session => [session.id, session.runningTurn?.id, session.endedAt]),
     data.questions.filter(question => question.taskIds.includes(id)).map(question => question.id),
-    data.queuedMessages.filter(message => message.taskId === id).map(message => message.id),
+    data.queuedMessages.filter(message => message.taskId === id).map(message => [message.id, message.body, message.pictures?.map(picture => picture.id)]),
   ]);
   const seen = React.useRef(version);
 

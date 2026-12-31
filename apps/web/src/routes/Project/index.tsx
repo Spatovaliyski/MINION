@@ -181,6 +181,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           roles={data.roles}
           goals={usage?.goals}
           docked={questions}
+          isLive={!hasEnded}
           onShowQuestion={dock.pointTo}
           emptyText={task || isArchived ? t('session.empty_worker') : role === LEAD_ROLE ? t('session.empty_lead', naming) : isDirect ? t('session.empty_direct') : t('session.empty_role', { role: roleName })}
         />

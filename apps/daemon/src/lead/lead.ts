@@ -1,5 +1,5 @@
 import { buildInstructions, buildPrompt, leadPauseReason, overloadBackoff, systemHandoff, takePictures, type Recovery, type RepoRules } from '@orc/core';
-import { agentRoleOf, askedKey, DIRECT_ROLE, isOwnersRole, LEAD_ROLE, MAX_ERROR_RETRIES, MAX_LEAD_TURNS_IN_A_ROW, OrcError, REVIEW_KEY, roleAddress, roleChatId, roleChatOf, roleOf, taskIdOf, type Id, type MessageRecord, type Ms, type ProjectRecord, type ProjectView, type Reader, type Role, type SessionRecord, type Writer } from '@orc/contracts';
+import { agentRoleOf, askedKey, DIRECT_ROLE, isAnswerKey, isEditable, isOwnersRole, LEAD_ROLE, MAX_ERROR_RETRIES, MAX_LEAD_TURNS_IN_A_ROW, MAX_PICTURES_BYTES, OrcError, REVIEW_KEY, roleAddress, roleChatId, roleChatOf, roleOf, taskIdOf, type Id, type MessageRecord, type Ms, type ProjectRecord, type ProjectView, type Reader, type Role, type SessionRecord, type Writer } from '@orc/contracts';
 import type { Brain, Known } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
 import { emitIn, emitSession, need, needProject } from '../emit.ts';
@@ -8,7 +8,7 @@ import { describeError } from '../log.ts';
 import type { Notes } from '../memory/notes.ts';
 import type { Pictures } from '../pictures/pictures.ts';
 import { effortOfTurn, modelOfTurn } from '../tasks/models.ts';
-import { post } from '../tasks/post.ts';
+import { messageViewOf, post } from '../tasks/post.ts';
 import { endTaskSession, isReviewedByOwner } from '../tasks/steps.ts';
 import type { Tasks } from '../tasks/tasks.ts';
 import { boardAnswer } from '../team/answers.ts';
@@ -374,6 +374,17 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
     return session;
   };
 
+  /** Throws unless the owner may still change this message. */
+  const needEditable = (read: Reader, projectId: Id, id: Id): MessageRecord => {
+    needProject(read, projectId);
+    const message = need(read.message(id), 'message');
+    if (message.projectId !== projectId) throw new OrcError('not_found', 'This project has no such message');
+    if (message.sender !== 'owner') throw new OrcError('rule_broken', 'Only your own messages can be changed');
+    if (isAnswerKey(message.idempotencyKey)) throw new OrcError('rule_broken', 'An answer to a question can not be changed');
+    if (!isEditable(message)) throw new OrcError('expired', 'The agent has already read this message');
+    return message;
+  };
+
   return {
     lane: laneOf(leadOf),
     roleLane: laneOf(roleChatOf),
@@ -421,6 +432,26 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
         } finally {
           // Those of a send that was refused or repeated belong to no message.
           if (kept.length > 0) pictures.sweep();
+        }
+      },
+      editMessage: ({ params: { id: projectId, messageId }, body: { body, keepPictures, pictures: uploads } }) => {
+        // Looked at twice: a refused one writes no files, and only inside the transaction is it sure that no turn takes it.
+        needEditable(store.read, projectId, messageId);
+        const added = pictures.keep(uploads);
+        try {
+          return store.tx(w => {
+            const { pictures: attached = [] } = needEditable(w, projectId, messageId);
+            const kept = attached.filter(({ id }) => keepPictures.includes(id));
+            if (keepPictures.some(id => !kept.some(picture => picture.id === id))) throw new OrcError('conflict', 'A picture of this message was removed meanwhile');
+            const bytes = [...kept, ...added].reduce((sum, picture) => sum + picture.bytes, 0);
+            if (bytes > MAX_PICTURES_BYTES) throw new OrcError('invalid', 'The pictures are too large together');
+            const message = messageViewOf(w.editMessage(messageId, { body: body.trim() === '' ? '' : body, keepPictures, pictures: added }));
+            w.emit({ type: 'message.updated', payload: { message }, projectId, sessionId: message.sessionId, at: clock() });
+            return message;
+          });
+        } finally {
+          // Those that were taken off, or came with a refused change, belong to no message.
+          pictures.sweep();
         }
       },
       resumeLead: ({ params: { id } }) => resumed(leadOf(id)),

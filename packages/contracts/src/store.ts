@@ -579,6 +579,8 @@ export interface Writer extends Reader {
 
   /** A repeated key changes nothing and returns the first message with `created: false`. */
   createMessage(message: NewMessage): { message: MessageRecord; created: boolean };
+  /** Replaces its text, keeps these of its pictures and adds others. `expired` unless `isEditable`. */
+  editMessage(id: Id, change: { body: string; keepPictures: readonly Id[]; pictures: readonly PictureView[] }): MessageRecord;
   /** Takes it back unless a turn has read it. */
   withdrawMessage(key: string): void;
 
