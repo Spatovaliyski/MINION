@@ -79,6 +79,11 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
     for (const name of moved.length > 0 ? moved : [null]) tasks.teamChanged(w, projectId, name, at);
   };
 
+  /** The roles as they were are `before`. To be told outside of the transaction: it reads what was stored, and ends conversations in transactions of its own. */
+  const tellChats = (projectId: Id, before: readonly Role[]): void => {
+    for (const { name } of store.read.roles(projectId)) chats.roleChanged({ projectId, role: name }, before.find(role => role.name === name) ?? null);
+  };
+
   const add: Projects['add'] = async ({ rootPath, name, baseBranch, copyTeamFrom, team, acceptRunsApp }) => {
     if (copyTeamFrom !== undefined) needProject(store.read, copyTeamFrom);
     const { root, branch, config } = await locate({ rootPath, baseBranch });
@@ -86,7 +91,7 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
     if (!acceptRunsApp && holdsApp(root, appFolder)) throw refusal('rule_broken', 'runs_app', 'The app itself runs from this folder, so every merge would change the running program');
 
     const at = clock();
-    const { view, changed } = store.tx(w => {
+    const { view, replaced } = store.tx(w => {
       const fresh = newId();
       const id = w.createProject({
         id: fresh,
@@ -105,11 +110,24 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
       w.emit({ type: 'rules.updated', payload: { projectId: id, rules: needProject(w, id).rules }, projectId: id, at });
       const isReplaced = isNewTeam && id !== fresh;
       if (isReplaced) passOn(w, id, before, at);
-      return { view: need(w.projectView(id), 'project'), changed: isReplaced ? w.roles(id).map(({ name }) => ({ name, before: before.find(role => role.name === name) ?? null })) : [] };
+      return { view: need(w.projectView(id), 'project'), replaced: isReplaced ? before : null };
     });
-    // Only now: it reads what was stored, and ends conversations in transactions of its own.
-    for (const { name, before } of changed) chats.roleChanged({ projectId: view.id, role: name }, before);
+    if (replaced) tellChats(view.id, replaced);
     return view;
+  };
+
+  const replaceTeam = (id: Id, team: NewTeam): void => {
+    needProject(store.read, id);
+    const before = store.tx(w => {
+      const at = clock();
+      const roles = w.roles(id);
+      giveTeam(w, id, { team });
+      emitRoles(w, id, at);
+      emitProject(w, id, at);
+      passOn(w, id, roles, at);
+      return roles;
+    });
+    tellChats(id, before);
   };
 
   return {
@@ -117,6 +135,16 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
     handlers: {
       listProjects: () => ({ projects: store.read.projects().map(({ id }) => need(store.read.projectView(id), 'project')) }),
       addProject: ({ body }) => add(body),
+      checkFolder: async ({ body }) => {
+        const { root, branch } = await locate(body);
+        const known = store.read.projectByPath(root);
+        if (known && known.archivedAt === null) throw new OrcError('conflict', 'This project was already added');
+        return { rootPath: root, branch };
+      },
+      replaceTeam: ({ params: { id }, body: { team } }) => {
+        replaceTeam(id, team);
+        return { ok: true };
+      },
       getProject: ({ params }) => {
         needProject(store.read, params.id);
         return need(store.read.projectView(params.id), 'project');

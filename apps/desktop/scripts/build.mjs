@@ -75,7 +75,7 @@ await build({
   outdir: dist,
   outExtension: { '.js': '.cjs' },
 });
-for (const page of ['connect', 'preview']) cpSync(path.join(desktop, 'src', page), dist, { recursive: true });
+for (const page of ['connect', 'preview', 'starting']) cpSync(path.join(desktop, 'src', page), dist, { recursive: true });
 
 if (process.argv.includes('--installer')) {
   const config = process.platform === 'darwin' && !isMacSigned ? 'electron-builder.unsigned.yml' : 'electron-builder.yml';

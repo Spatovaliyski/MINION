@@ -1,0 +1,24 @@
+@use 'styles/variables' as *;
+
+.done {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  color: $color-ok-ink;
+}
+
+.key {
+  width: 100%;
+}
+
+.link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-xs;
+  color: $color-ink-muted;
+}
+
+.problem {
+  color: $color-warn-ink;
+}

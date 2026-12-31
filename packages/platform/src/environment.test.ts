@@ -34,6 +34,11 @@ describe('buildEnv', () => {
     expect(buildEnv('windows', { Path: 'old' }, { PATH: 'new', CI: '1' })).toEqual({ PATH: 'new', CI: '1' });
   });
 
+  it('puts more folders behind those of PATH', () => {
+    expect(buildEnv('windows', { Path: 'C:\\bin' }, {}, { folders: ['C:\\own'] })).toEqual({ Path: 'C:\\bin;C:\\own' });
+    expect(buildEnv('windows', {}, {}, { folders: ['C:\\own'] })).toEqual({ PATH: 'C:\\own' });
+  });
+
   it('treats names as different when only the case differs on macOS', () => {
     expect(buildEnv('macos', { Path: 'x', PATH: '/bin', HOME: '/Users/me' }).Path).toBeUndefined();
   });

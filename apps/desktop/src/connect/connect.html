@@ -9,26 +9,18 @@
   </head>
   <body>
     <main>
-      <h1>Where does MINION run?</h1>
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#6048DC" /><path d="M17.3 8.2A8.2 8.2 0 1 0 24 15.2M15.6 16.6 21.4 10.8" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" /><circle cx="24.7" cy="7.5" r="2.2" fill="#7CF0C4" /></svg>
+      <h1>Connect to another computer</h1>
+      <p class="about">This computer only shows MINION. Your projects and agents stay over there.</p>
       <p id="problem" role="alert" hidden></p>
-
-      <section>
-        <h2>On this computer</h2>
-        <p>Your projects and agents are here. Other computers can connect to this one.</p>
-        <button id="local" type="button">Use this computer</button>
-      </section>
-
-      <section>
-        <h2>On another computer</h2>
-        <p>This computer only shows it. Projects and agents stay over there.</p>
-        <form id="remote">
-          <label for="address">Address or pairing link</label>
-          <input id="address" name="address" type="text" autocomplete="off" spellcheck="false" required />
-          <button type="submit">Connect</button>
-        </form>
-        <p class="hint">On that computer, open Settings, then Phone or Home network. A pairing link works for one minute.</p>
-      </section>
+      <form id="remote">
+        <label for="address">Address or pairing link</label>
+        <input id="address" name="address" type="text" autocomplete="off" spellcheck="false" placeholder="https://my-pc.example.ts.net" required />
+        <button class="primary" type="submit">Connect</button>
+        <p>You find it on the other computer, in Settings under Phone or Home network. A pairing link works for one minute.</p>
+      </form>
     </main>
+    <button id="local" class="quiet" type="button">Use MINION on this computer</button>
     <script src="connect.js"></script>
   </body>
 </html>

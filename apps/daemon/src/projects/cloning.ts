@@ -11,7 +11,7 @@ import type { Core } from '../core.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import { redact } from '../redact.ts';
-import { isPrivate } from './ownFolder.ts';
+import { folderForClones, isPrivate } from './ownFolder.ts';
 
 /** How the folder starts that Git writes into. Nothing else is ever deleted here. */
 const PART = `.${APP_SLUG}-clone-`;
@@ -35,7 +35,7 @@ export const isFolderName = (name: string): boolean =>
 
 const isTaken = (file: string): boolean => lstatSync(file, { throwIfNoEntry: false }) !== undefined;
 
-export const createCloning = ({ platform, newId, log, dataDir }: Core, git: Pick<Git, 'clone'>): Cloning => {
+export const createCloning = ({ platform, newId, log, dataDir, store }: Core, git: Pick<Git, 'clone'>): Cloning => {
   /** One small file for each, so that a crash can't leave a part that nobody knows. */
   const notes = path.join(dataDir, 'clones');
   let current: { view: CloneView; stopping: AbortController; done: Promise<void> } | null = null;
@@ -120,7 +120,7 @@ export const createCloning = ({ platform, newId, log, dataDir }: Core, git: Pick
         current = { view, stopping, done: run(view, address, part, stopping.signal) };
         return view;
       },
-      getClone: () => ({ clone: current?.view ?? null }),
+      getClone: () => ({ clone: current?.view ?? null, parent: folderForClones(store.read.projects().map(({ rootPath }) => rootPath), platform.dataDir()) }),
       stopClone: async ({ params: { id } }) => {
         const ending = current;
         // A page that was left open may still mean an older one.

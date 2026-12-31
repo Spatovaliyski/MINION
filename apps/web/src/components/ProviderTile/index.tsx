@@ -1,19 +1,24 @@
 import type { ProviderId } from '@orc/contracts';
 import classnames from 'classnames';
-import { Asterisk, Terminal, type LucideIcon } from 'lucide-react';
+import type * as React from 'react';
+import { ClaudeLogo, CodexLogo } from './logos';
 import cssClasses from './ProviderTile.scss';
 
-// Neutral glyphs, not the providers' logos (spec 6.4). The glyph alone tells them apart.
-const PROVIDERS: Record<ProviderId, LucideIcon> = { claude: Asterisk, codex: Terminal };
+const LOGOS: Record<ProviderId, React.ComponentType> = { claude: ClaudeLogo, codex: CodexLogo };
+/** Those with a ground of their own cover the tile. */
+const FILLING: ReadonlySet<ProviderId> = new Set(['codex']);
 
-const ICON_SIZE = { sm: 12, md: 16 };
-
-/** The mark of a provider beside an account. Where the provider's name isn't written, `label` says it. */
+/** The logo of a provider's agent beside its name or account. Where the name isn't written, `label` says it. */
 export function ProviderTile({ provider, size = 'md', label }: ProviderTile.Props) {
-  const Icon = PROVIDERS[provider];
+  const Logo = LOGOS[provider];
   return (
-    <span className={classnames(cssClasses.tile, cssClasses[size])} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
-      <Icon size={ICON_SIZE[size]} strokeWidth={1.75} />
+    <span
+      className={classnames(cssClasses.tile, cssClasses[size], FILLING.has(provider) && cssClasses.filled)}
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    >
+      <Logo />
     </span>
   );
 }
@@ -21,8 +26,8 @@ export function ProviderTile({ provider, size = 'md', label }: ProviderTile.Prop
 export namespace ProviderTile {
   export interface Props {
     provider: ProviderId;
-    /** `sm` fits in a line of text. */
-    size?: 'sm' | 'md';
+    /** `sm` fits in a line of text, `lg` beside two lines. */
+    size?: 'sm' | 'md' | 'lg';
     /** For screen readers only. Without it they skip the tile. */
     label?: string;
   }

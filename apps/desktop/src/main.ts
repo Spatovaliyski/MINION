@@ -9,6 +9,7 @@ import { readChoice, writeChoice, type Choice } from './choice.ts';
 import { createCheckAnswers } from './checkAnswers.ts';
 import { DaemonError, startDaemon } from './daemonClient.ts';
 import { localDaemon } from './localDaemon.ts';
+import { createFolderPicker } from './folderPicker.ts';
 import { createNotices } from './notices.ts';
 import { createPageMenu, type Question } from './pageMenu.ts';
 import { createPreview, type Preview } from './preview.ts';
@@ -40,6 +41,7 @@ const resources = app.isPackaged ? process.resourcesPath : path.join(__dirname, 
 const node = path.join(resources, 'node', existsSync(path.join(resources, 'node', 'node.exe')) ? 'node.exe' : 'node');
 const entry = path.join(resources, 'apps', 'daemon', 'src', 'index.mjs');
 const connectPage = path.join(__dirname, 'connect.html');
+const startingPage = path.join(__dirname, 'starting.html');
 
 let window: BrowserWindow | null = null;
 /** The window's title area belongs to the page. Not so for another computer's older MINION. */
@@ -50,6 +52,8 @@ let preview: Preview | null = null;
 /** Null unpackaged, where there is nothing an installer could replace. */
 let updates: Updates | null = null;
 let choice: Choice | null = null;
+/** The owner never chose this computer: the first start just began here. */
+let isByDefault = false;
 /** The site the window may stay on. Null while there is no page to show. */
 let origin: string | null = null;
 /** Why the chosen page isn't there, for the connect window. */
@@ -84,7 +88,8 @@ const bringUp = (shown: BrowserWindow) => {
 
 const show = () => {
   if (connectWindow) return bringUp(connectWindow);
-  if (window && isLoaded) return bringUp(window);
+  // It can be visible before its page is there, while MINION starts.
+  if (window && (isLoaded || window.isVisible())) return bringUp(window);
   // Still opening: it comes up when that is done.
   if (!isReady || isBusy) {
     isWanted = true;
@@ -122,6 +127,8 @@ const pageWindow = (ownTitle: boolean): BrowserWindow => {
     title: APP_NAME,
     icon: icon(),
     show: false,
+    // $color-surface of apps/web. Without it the window is white until its page is drawn.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#131315' : '#ffffff',
     // A window with a title bar shows the app's menu under it: the way back from an older MINION.
     ...(ownTitle && titleBarOf(isMac(), nativeTheme.shouldUseDarkColors)),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'pagePreload.cjs') },
@@ -202,25 +209,44 @@ const retry = createRetry(() => {
   if (!isLoaded && choice?.mode === 'remote') void openCurrent(false);
 });
 
-/** Shows what was chosen before. Without a choice it asks. */
+/** Something to look at while MINION starts here, which takes seconds after an installation. */
+const showStarting = async (): Promise<void> => {
+  origin = null;
+  isLoaded = false;
+  const shown = pageWindow(true);
+  // Without it there is only no window yet.
+  await shown.loadFile(startingPage).catch(() => {});
+  if (!quitting) bringUp(shown);
+};
+
+/** Shows what was chosen before. The first start is on this computer, and the page offers to connect to another one. */
 const openCurrent = async (visible: boolean): Promise<void> => {
-  if (!choice) return openConnect();
+  const target: Choice = choice ?? { mode: 'local' };
   isBusy = true;
   isWanted ||= visible;
-  const failure = await display(choice, false);
+  if (visible && target.mode === 'local') await showStarting();
+  const failure = await display(target, false);
   isBusy = false;
   // Ending while it opened: what failed then is of no interest.
   if (quitting) return;
+  if (!choice && !failure) {
+    isByDefault = true;
+    choice = target;
+    writeChoice(choiceFile(), target);
+    refreshMenus();
+  }
   passOnUpdate();
   problem = failure;
-  if (failure && choice.mode === 'remote') retry.later();
+  if (failure && target.mode === 'remote') retry.later();
   else retry.stop();
   const wanted = isWanted;
   isWanted = false;
   // Started at sign-in, the network may not be up yet: nothing comes up that wasn't asked for.
   if (!wanted) return;
-  if (failure) openConnect();
-  else if (window) bringUp(window);
+  if (failure) {
+    hidePage();
+    openConnect();
+  } else if (window && !window.isVisible()) bringUp(window);
 };
 
 const openConnect = (): void => {
@@ -230,8 +256,8 @@ const openConnect = (): void => {
     return bringUp(connectWindow);
   }
   connectWindow = new BrowserWindow({
-    width: 480,
-    height: 640,
+    width: 520,
+    height: 560,
     title: texts.connectTitle,
     icon: icon(),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.cjs') },
@@ -254,13 +280,16 @@ const mayStopAgents = async (): Promise<boolean> => {
   return response === 0;
 };
 
+/** On the first start MINION runs here only because it had to begin somewhere, so there is nothing to ask about. */
+const isNothingLost = async (): Promise<boolean> => isByDefault && (await local.workingAgents().catch(() => 1)) === 0;
+
 /** Changes what the window shows. The choice is kept, and the agents here stopped, only once it works. */
 const choose = async (next: Choice, startUrl?: string): Promise<string | null> => {
   if (isBusy) return texts.busy;
   isBusy = true;
   const wasVisible = window?.isVisible() ?? false;
   try {
-    if (next.mode === 'remote' && local.isActive() && !(await mayStopAgents())) return null;
+    if (next.mode === 'remote' && local.isActive() && !(await isNothingLost()) && !(await mayStopAgents())) return null;
     const failure = await display(next, true, startUrl);
     if (quitting) return null;
     if (failure) {
@@ -272,6 +301,7 @@ const choose = async (next: Choice, startUrl?: string): Promise<string | null> =
       return failure;
     }
     choice = next;
+    isByDefault = false;
     problem = null;
     writeChoice(choiceFile(), next);
     refreshMenus();
@@ -455,6 +485,7 @@ const start = async () => {
     icon,
   });
   createNotices({ ipcMain, Notification, minion: minionPage, show });
+  createFolderPicker({ ipcMain, dialog, minion: minionPage });
   // Only Windows has it: a press on a notification whose object is gone, such as after a restart.
   Notification.handleActivation?.(() => show());
   if (app.isPackaged) updates = watchForUpdates();

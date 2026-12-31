@@ -1,0 +1,24 @@
+@use 'styles/variables' as *;
+
+.line {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: $space-sm $space-md;
+  padding: 0 $space-xl $space-lg;
+  color: $color-ink-muted;
+  line-height: $line-md;
+  text-align: center;
+}
+
+.problem {
+  flex: 1 0 100%;
+  color: $color-warn-ink;
+}
+
+.link {
+  color: $color-ink;
+  font-weight: $weight-medium;
+}

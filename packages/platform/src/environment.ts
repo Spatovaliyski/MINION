@@ -27,8 +27,8 @@ const macosFolders = (home: string) => ['/opt/homebrew/bin', '/usr/local/bin', p
 /** What lets Git sign in as the owner does in a terminal. Agents never get these: they could push with them. */
 const SIGN_IN = ['SSH_AUTH_SOCK', 'SSH_AGENT_PID', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_SSH_VARIANT'];
 
-/** `base` is only ever filtered by name, so a new secret in it can't slip through. */
-export const buildEnv = (os: Os, base: NodeJS.ProcessEnv, extra: Record<string, string> = {}, { signIn = false } = {}): Record<string, string> => {
+/** `base` is only ever filtered by name, so a new secret in it can't slip through. `folders` go to the end of PATH. */
+export const buildEnv = (os: Os, base: NodeJS.ProcessEnv, extra: Record<string, string> = {}, { signIn = false, folders: more = [] }: { signIn?: boolean; folders?: readonly string[] } = {}): Record<string, string> => {
   // Windows ignores the case of names, and two spellings of one name would make the result unpredictable.
   const key = (name: string) => (os === 'windows' ? name.toUpperCase() : name);
   const allowed = new Set([
@@ -46,6 +46,10 @@ export const buildEnv = (os: Os, base: NodeJS.ProcessEnv, extra: Record<string, 
   if (os === 'macos') {
     const folders = [...(base.PATH ?? '/usr/bin:/bin:/usr/sbin:/sbin').split(':'), ...macosFolders(base.HOME ?? '/')];
     result.set('PATH', ['PATH', [...new Set(folders)].filter(folder => folder !== '').join(':')]);
+  }
+  if (more.length > 0) {
+    const [name, value] = result.get('PATH') ?? ['PATH', ''];
+    result.set('PATH', [name, [value, ...more].filter(part => part !== '').join(os === 'windows' ? ';' : ':')]);
   }
   for (const [name, value] of Object.entries(extra)) result.set(key(name), [name, value]);
   return Object.fromEntries(result.values());

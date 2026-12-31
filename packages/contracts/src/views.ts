@@ -28,6 +28,7 @@ import {
 import { approvalViewSchema } from './approval.ts';
 import { brainStatusSchema } from './brain.ts';
 import { reviewFlagSchema } from './gates.ts';
+import { installableSchema, packageSchema } from './installing.ts';
 import { handoffSchema } from './handoff.ts';
 import { modelInfoSchema } from './models.ts';
 import { pictureViewSchema } from './pictures.ts';
@@ -448,7 +449,7 @@ export type StorageView = z.infer<typeof storageViewSchema>;
 export const setupViewSchema = z.object({
   programs: z.array(
     z.object({
-      name: z.enum(['git', 'claude', 'codex']),
+      name: installableSchema,
       path: z.string().nullable(),
       version: z.string().nullable(),
       source: z.enum(['setting', 'own', 'system', 'app']).nullable(),
@@ -457,7 +458,7 @@ export const setupViewSchema = z.object({
       /** The official installation page. */
       installUrl: z.url(),
       /** What this app can install: a program that is needed, or a newer version of its own copy. Null when there is nothing to do. */
-      offer: z.object({ version: z.string(), downloadBytes: z.number().int().positive() }).nullable(),
+      offer: packageSchema.nullable(),
     }),
   ),
   /** Git works. The programs of the agents come with their accounts. */

@@ -423,6 +423,7 @@ export function Sidebar({ projectId }: Sidebar.Props) {
         </Link>
       </div>
       <nav className={cssClasses.projects} aria-label={t('sidebar.projects')}>
+        {overview && projects.length === 0 && <p className={cssClasses.none}>{t('sidebar.no_projects')}</p>}
         {overview &&
           projects.map(project => (
             <ProjectGroup

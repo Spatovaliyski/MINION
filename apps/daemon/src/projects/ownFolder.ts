@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,3 +32,12 @@ export const holdsApp = (root: string, appFolder: string): boolean => holds(root
  */
 export const isPrivate = (folder: string, dataDir: string, home = os.homedir()): boolean =>
   holds(dataDir, folder) || wayInto(home, folder)?.startsWith('.') === true;
+
+/** Where people keep their projects, by the names these folders usually have. */
+const USUAL = ['Code', 'Projects', 'Developer', 'dev', 'src', 'repos', path.join('Documents', 'GitHub'), path.join('source', 'repos')];
+
+/** Where a cloned project would probably go: beside the latest one, or where people keep them. The home folder is always there. */
+export const folderForClones = (projects: readonly string[], dataDir: string, home = os.homedir()): string =>
+  [...projects.map(root => path.dirname(root)).reverse(), ...USUAL.map(name => path.join(home, name))].find(
+    folder => folder !== path.parse(folder).root && statSync(folder, { throwIfNoEntry: false })?.isDirectory() && !isPrivate(folder, dataDir, home),
+  ) ?? home;

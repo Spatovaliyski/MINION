@@ -1,4 +1,4 @@
-import { OrcError, type InstallView, type ProviderId } from '@orc/contracts';
+import { OrcError, type InstallableName, type InstallView, type ProviderId } from '@orc/contracts';
 import type { Core } from '../core.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
@@ -10,7 +10,7 @@ export interface InstallsParts {
   /** Ends what still runs of a program although nobody works with it. */
   release(name: ProviderId): Promise<void>;
   /** Another copy counts from now on, or none. */
-  onChange(name: ProviderId): void;
+  onChange(name: InstallableName): void;
 }
 
 export interface Installs {
@@ -21,19 +21,19 @@ export interface Installs {
   stop(): Promise<void>;
 }
 
-/** Installing the programs of the agents for the owner, and removing them again. */
+/** Installing Git and the programs of the agents for the owner, and removing those of the agents again. */
 export const createInstalls = ({ core: { platform, newId, log }, isInUse, release, onChange }: InstallsParts): Installs => {
   let current: { view: InstallView; stopping: AbortController; done: Promise<void> } | null = null;
 
   const run = async (view: InstallView, signal: AbortSignal): Promise<void> => {
-    const result = await platform.installAgent(view.name, { signal, onProgress: (phase, receivedBytes) => Object.assign(view, { phase, receivedBytes }) });
+    const result = await platform.installProgram(view.name, { signal, onProgress: (phase, receivedBytes) => Object.assign(view, { phase, receivedBytes }) });
     if (result.ok) {
-      log('info', 'Installed the program of an agent', { name: view.name, version: view.version });
+      log('info', 'Installed a program', { name: view.name, version: view.version });
       view.state = 'done';
       onChange(view.name);
       return;
     }
-    if (!signal.aborted) log('warn', 'The program of an agent could not be installed', { name: view.name, version: view.version, problem: result.problem, detail: result.detail });
+    if (!signal.aborted) log('warn', 'A program could not be installed', { name: view.name, version: view.version, problem: result.problem, detail: result.detail });
     Object.assign(view, { state: 'failed', problem: result.problem });
   };
 
@@ -47,7 +47,7 @@ export const createInstalls = ({ core: { platform, newId, log }, isInUse, releas
     handlers: {
       startInstall: ({ body: { name } }) => {
         if (current?.view.state === 'installing') throw new OrcError('busy', 'Another program is being installed. Wait for it or stop it first');
-        const wanted = platform.agentPackage(name);
+        const wanted = platform.programPackage(name);
         if (!wanted) throw new OrcError('unavailable', 'There is no version of this program for this computer');
         const view: InstallView = { id: newId(), name, version: wanted.version, state: 'installing', phase: 'downloading', receivedBytes: 0, totalBytes: wanted.downloadBytes, problem: null };
         const stopping = new AbortController();
@@ -68,16 +68,16 @@ export const createInstalls = ({ core: { platform, newId, log }, isInUse, releas
         if (current?.view.state === 'installing' && current.view.name === name) throw new OrcError('busy', 'This program is being installed. Stop that first');
         if (isInUse(name)) throw new OrcError('busy', 'An agent works with this program. Try again when it is done');
         await release(name);
-        await platform.removeAgent(name);
+        await platform.removeProgram(name);
         onChange(name);
         return { ok: true };
       },
     },
     start: async () => {
       try {
-        await platform.tidyAgents();
+        await platform.tidyPrograms();
       } catch (error) {
-        log('warn', 'Older programs of agents could not be deleted yet', describeError(error));
+        log('warn', 'Older programs could not be deleted yet', describeError(error));
       }
     },
     stop,

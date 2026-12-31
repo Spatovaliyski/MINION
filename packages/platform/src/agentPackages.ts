@@ -1,5 +1,5 @@
 // Written by `pnpm pin-agents`. Only what matches a checksum here is ever unpacked or started.
-import type { ProviderId } from '@orc/contracts';
+import type { InstallableName } from '@orc/contracts';
 
 export interface AgentDownload {
   url: string;
@@ -8,7 +8,7 @@ export interface AgentDownload {
   unpackedBytes: number;
 }
 /** By system and processor. A computer that isn't listed gets the maker's own instructions instead. */
-export type AgentPackages = Record<ProviderId, { version: string; systems: Record<string, AgentDownload> }>;
+export type AgentPackages = Record<InstallableName, { version: string; systems: Record<string, AgentDownload> }>;
 
 export const AGENT_PACKAGES: AgentPackages = {
   claude: {
@@ -66,6 +66,23 @@ export const AGENT_PACKAGES: AgentPackages = {
         integrity: 'sha512-ActayWiZ1sOVQCZkZEMFzRB5eEYi8Baiesav+QLZSkwjH8ZTPMRVVM/9mRkHRXv0LYdsjYrEr8okKSPNiqmHCA==',
         bytes: 159255419,
         unpackedBytes: 412747222,
+      },
+    },
+  },
+  git: {
+    version: '2.56.1',
+    systems: {
+      'windows-x64': {
+        url: 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip',
+        integrity: 'sha256-6anK2b55bASdK/cJqttyjYVhUBFnW44MZ1SL2mbzDSg=',
+        bytes: 52686313,
+        unpackedBytes: 128228921,
+      },
+      'windows-arm64': {
+        url: 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-arm64.zip',
+        integrity: 'sha256-hK4dizkTGmrTYwBKNoHMn6dJDOjrgrxPlW+gR6JwHK8=',
+        bytes: 50605000,
+        unpackedBytes: 123975150,
       },
     },
   },

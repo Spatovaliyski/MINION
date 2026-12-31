@@ -11,14 +11,19 @@ export class ProjectsService extends HttpClient {
     return this.call('addProject', { body: project });
   }
 
+  /** Changes nothing. Refused like `add`, for what is known without adding it. */
+  check(folder: ProjectsService.Folder): Promise<ProjectsService.FoundFolder> {
+    return this.call('checkFolder', { body: folder });
+  }
+
   /** Only starts it. Ask `clone` how it goes. */
   startClone(clone: ProjectsService.NewClone): Promise<CloneView> {
     return this.call('startClone', { body: clone });
   }
 
-  /** The clone that runs, or how the latest one ended. */
-  async clone(): Promise<CloneView | null> {
-    return (await this.call('getClone')).clone;
+  /** The clone that runs, or how the latest one ended, and a folder that the next one could go into. */
+  clone(): Promise<{ clone: CloneView | null; parent: string }> {
+    return this.call('getClone');
   }
 
   /** Stops this one and deletes what it fetched, or forgets it when it has ended. Never another one. */
@@ -77,6 +82,9 @@ export class ProjectsService extends HttpClient {
 }
 
 export namespace ProjectsService {
+  export type Folder = { rootPath: string; baseBranch?: string };
+  /** The repository's own folder, and the branch that work would start from. */
+  export type FoundFolder = { rootPath: string; branch: string };
   /** At most one of `copyTeamFrom` and `team`. With neither, it gets the standard team. */
   export type NewProject = { rootPath: string; name?: string; baseBranch?: string; copyTeamFrom?: Id; team?: NewTeam; acceptRunsApp?: true };
   /** A new folder `name` is made inside `parent`. */

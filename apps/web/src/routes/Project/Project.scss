@@ -8,6 +8,19 @@
   min-height: 0;
 }
 
+// Nothing to read yet, so the message box stands in the middle. It scrolls where the team above it is unfolded.
+.first {
+  overflow-y: auto;
+
+  > :first-child {
+    margin-top: auto;
+  }
+
+  > :last-child {
+    margin-bottom: auto;
+  }
+}
+
 .fill {
   flex: 1;
 }

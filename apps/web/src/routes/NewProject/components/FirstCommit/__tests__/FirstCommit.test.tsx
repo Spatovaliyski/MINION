@@ -2,7 +2,7 @@ import type { FirstCommitPreview } from '@orc/contracts';
 import { fireEvent, screen } from '@testing-library/react';
 import { openApp, settle } from '../../../../../testing/app';
 import { failWith } from '../../../../../testing/daemon';
-import { project, scanned } from '../../../../../testing/fixtures';
+import { project } from '../../../../../testing/fixtures';
 
 const preview: FirstCommitPreview = {
   folder: 'C:/code/shop',
@@ -14,10 +14,14 @@ const preview: FirstCommitPreview = {
   ],
 };
 
+const CHECK = 'POST /api/projects/check';
+/** Longer than the page waits after the last key. */
+const checked = () => settle(600);
+
 const openAt = async ({ shown = preview, reason = 'no_repository' } = {}) => {
   let isRepository = false;
   const app = await openApp('/projects/new', {
-    'POST /api/team-proposal/scan': () => (isRepository ? scanned() : failWith('rule_broken', { reason, repositories: [] })()),
+    [CHECK]: () => (isRepository ? { rootPath: 'C:/code/shop', branch: 'main' } : failWith('rule_broken', { reason, repositories: [] })()),
     'POST /api/projects': project({ id: 'p2' }),
     'POST /api/first-commit/preview': shown,
     'POST /api/first-commit': () => {
@@ -31,7 +35,7 @@ const openAt = async ({ shown = preview, reason = 'no_repository' } = {}) => {
     await settle();
   };
   fireEvent.change(screen.getByLabelText('setup.folder'), { target: { value: 'C:/code/shop' } });
-  await click('setup.next');
+  await checked();
   await click(reason === 'no_commit' ? 'setup.make_commit' : 'setup.make_repository');
   return { ...app, click };
 };
@@ -46,16 +50,17 @@ describe('FirstCommit', () => {
     expect(screen.getByText('app.js')).toBeTruthy();
     expect(screen.getByText('.env')).toBeTruthy();
     expect(screen.getByText('video.bin')).toBeTruthy();
-    expect(daemon.changes().map(({ call }) => call)).toEqual(['POST /api/team-proposal/scan', 'POST /api/first-commit/preview']);
+    expect(daemon.changes().map(({ call }) => call)).toEqual([CHECK, 'POST /api/first-commit/preview']);
 
     fireEvent.click(screen.getByRole('switch', { name: 'setup.commit.include_large' }));
     expect(screen.queryByText('setup.commit.left_out.large')).toBeNull();
     await click('setup.commit.confirm');
+    await checked();
 
     expect(daemon.changes()[2]).toEqual({ call: 'POST /api/first-commit', body: { rootPath: 'C:/code/shop', fingerprint: 'abc', includeLarge: true } });
-    // The folder is read again, and nothing is added before the last button.
-    expect(daemon.changes().slice(3).map(({ call }) => call)).toEqual(['POST /api/team-proposal/scan']);
-    expect(screen.getByRole('button', { name: 'setup.add' })).toBeTruthy();
+    // The folder is read again, and nothing is added before its button.
+    expect(daemon.changes().slice(3).map(({ call }) => call)).toEqual([CHECK]);
+    expect(screen.getByRole('button', { name: 'setup.open' })).toBeTruthy();
   });
 
   it('should change nothing when the owner cancels', async () => {
@@ -89,6 +94,6 @@ describe('FirstCommit', () => {
     fireEvent.change(screen.getByLabelText('setup.folder'), { target: { value: 'C:/code/other' } });
     await settle();
 
-    expect(daemon.changes().map(({ call }) => call)).toEqual(['POST /api/team-proposal/scan', 'POST /api/first-commit/preview', 'POST /api/first-commit']);
+    expect(daemon.changes().map(({ call }) => call)).toEqual([CHECK, 'POST /api/first-commit/preview', 'POST /api/first-commit']);
   });
 });

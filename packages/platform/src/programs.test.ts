@@ -156,13 +156,22 @@ describe.runIf(process.platform === 'win32' && process.arch === 'x64')('findProg
   it('starts Git itself instead of the launcher of Git for Windows', async () => {
     const launcher = file('Program Files/Git/cmd/git.exe');
     expect((await finder()('git'))?.path).toBe(launcher);
-    const git = file('Program Files/Git/mingw64/bin/git.exe');
+    const older = file('Program Files/Git/mingw64/bin/git.exe');
+    expect((await finder()('git'))?.path).toBe(older);
+    const git = file('Program Files/Git/ucrt64/bin/git.exe');
     expect((await finder()('git'))?.path).toBe(git);
     expect((await finder(['Program Files/Git/cmd', 'Program Files/Git/bin'])('git'))?.path).toBe(git);
     expect(await finder()('git', launcher)).toMatchObject({ path: git, source: 'setting' });
     // Another tool's folder that only has the same name.
     const other = file('tools/git.exe');
     expect((await finder(['tools'])('git'))?.path).toBe(other);
+  });
+
+  it('uses the Git that this app installed only where there is no other one', async () => {
+    const own = file('own/git/2.56.1/ucrt64/bin/git.exe');
+    expect(await finder()('git')).toMatchObject({ path: own, source: 'own' });
+    const other = file('tools/git.exe');
+    expect(await finder(['tools'])('git')).toMatchObject({ path: other, source: 'system' });
   });
 
   it('never looks in relative PATH folders', async () => {

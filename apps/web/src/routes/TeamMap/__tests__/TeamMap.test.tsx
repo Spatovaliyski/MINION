@@ -36,7 +36,7 @@ const answers = {
 const main = () => within(screen.getByRole('main'));
 const card = (name: string) => main().getByRole('heading', { name }).closest<HTMLElement>('[data-role], [data-manager]')!;
 // The lines of the map, not those of an icon.
-const lines = (container: HTMLElement) => [...container.querySelectorAll('main svg:not(.lucide) > path[d^="M"]')].filter(path => !path.closest('[data-manager]'));
+const lines = (container: HTMLElement) => [...container.querySelectorAll('main svg:not(.lucide) > path[d^="M"]:not([fill])')].filter(path => !path.closest('[data-manager]'));
 const working = (container: HTMLElement) => lines(container).filter(path => path.classList.contains('working'));
 
 beforeEach(() => {

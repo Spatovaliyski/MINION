@@ -79,6 +79,11 @@
   }
 }
 
+.none {
+  padding: $space-xs $space-sm;
+  color: $color-ink-muted;
+}
+
 // The two buttons beside "Projects". The element too, to be stronger than IconButton's square.
 .add,
 button.small {

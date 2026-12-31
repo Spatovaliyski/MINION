@@ -17,6 +17,6 @@ export function BrandMark({ size = 'md' }: BrandMark.Props) {
 
 export namespace BrandMark {
   export interface Props {
-    size?: 'sm' | 'md' | 'lg';
+    size?: 'sm' | 'md' | 'lg' | 'xl';
   }
 }

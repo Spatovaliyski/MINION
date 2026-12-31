@@ -87,7 +87,7 @@ const usage = ({ readings }: AccountView): number => Math.max(0, ...readings.map
 const byPreference = (a: AccountView, b: AccountView): number =>
   Number(a.auth === 'api_key') - Number(b.auth === 'api_key') || usage(a) - usage(b);
 
-/** Suggests a team for a folder that is no project yet. It stores nothing: the owner's choice comes with `addProject`. */
+/** Suggests a team for a folder. It stores nothing: the owner's choice comes with `replaceTeam` or `addProject`. */
 export const createProposals = ({ core, providers, accounts, git, committed, locate, limits, timeoutMs = PROPOSAL_TIMEOUT_MS, scanMs = SCAN_TIMEOUT_MS }: ProposalParts): Proposals => {
   const { store, clock, newId, platform, log, dataDir } = core;
   /** The question that is open. One at a time: a second click must not cost a second turn. */
@@ -118,11 +118,10 @@ export const createProposals = ({ core, providers, accounts, git, committed, loc
     }
   };
 
-  /** Of a project that was at this folder before, so that the owner learns what becomes of them. */
+  /** Of the project that is or was at this folder, so that the owner learns what becomes of them. */
   const earlierRoles = (root: string): EarlierRole[] => {
     const earlier = store.read.projectByPath(root);
-    // One that is still in the app can't be added again, so nothing becomes of its roles.
-    if (!earlier || earlier.archivedAt === null) return [];
+    if (!earlier) return [];
     const needed = rolesWithTasks(store.read, earlier.id);
     return store.read
       .roles(earlier.id)

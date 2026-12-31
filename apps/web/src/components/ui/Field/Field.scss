@@ -27,6 +27,19 @@
   @include visually-hidden;
 }
 
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-sm;
+
+  // Narrower than this, the button goes below.
+  > :first-child {
+    flex: 1 1 $field-width-choice;
+    width: auto;
+    min-width: 0;
+  }
+}
+
 .control {
   width: 100%;
   min-height: $control-height;

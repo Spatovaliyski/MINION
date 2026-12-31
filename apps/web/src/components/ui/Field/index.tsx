@@ -7,7 +7,7 @@ import cssClasses from './Field.scss';
  * Label around one form control, with one line below it: the hint, or the error in its place.
  * Wired for screen readers. Used by TextField, TextArea and Select; use those rather than this.
  */
-export function Field({ label, labelNote, hint, error, hideLabel, className, describedBy, children }: Field.Props) {
+export function Field({ label, labelNote, hint, error, hideLabel, beside, className, describedBy, children }: Field.Props) {
   const id = React.useId();
   const noteId = hint || error ? `${id}-note` : undefined;
   const labelNoteId = labelNote ? `${id}-about` : undefined;
@@ -16,6 +16,13 @@ export function Field({ label, labelNote, hint, error, hideLabel, className, des
       {label}
     </label>
   );
+
+  const control = children({
+    id,
+    className: classnames(cssClasses.control, error && cssClasses.invalid),
+    'aria-describedby': [describedBy, labelNoteId, noteId].filter(Boolean).join(' ') || undefined,
+    'aria-invalid': error ? true : undefined,
+  });
 
   return (
     <div className={classnames(cssClasses.field, className)}>
@@ -30,12 +37,14 @@ export function Field({ label, labelNote, hint, error, hideLabel, className, des
       ) : (
         name
       )}
-      {children({
-        id,
-        className: classnames(cssClasses.control, error && cssClasses.invalid),
-        'aria-describedby': [describedBy, labelNoteId, noteId].filter(Boolean).join(' ') || undefined,
-        'aria-invalid': error ? true : undefined,
-      })}
+      {beside ? (
+        <span className={cssClasses.line}>
+          {control}
+          {beside}
+        </span>
+      ) : (
+        control
+      )}
       {noteId && (
         <div id={noteId} className={error ? cssClasses.error : cssClasses.hint}>
           {/* An icon too: a colour alone doesn't say that something is wrong. */}
@@ -57,6 +66,8 @@ export namespace Field {
     error?: string;
     /** Keeps the label for screen readers only. */
     hideLabel?: boolean;
+    /** A button on the line of the control, such as one that fills it in. */
+    beside?: React.ReactNode;
     /** Applies to the wrapper, for placement. */
     className?: string;
   }

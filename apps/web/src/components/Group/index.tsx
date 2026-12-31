@@ -32,7 +32,8 @@ export function Group({ title, description, actions, titleId, titleRef, classNam
 
 export namespace Group {
   export interface Props {
-    title?: string;
+    /** Text, or a logo and text. */
+    title?: React.ReactNode;
     /** A sentence or two below the title. Text only, it is a paragraph. */
     description?: React.ReactNode;
     /** What can be done with the group as a whole. */
