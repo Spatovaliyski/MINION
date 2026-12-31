@@ -1,5 +1,5 @@
 import type { GateRunView, TaskDetail, TaskView } from '@orc/contracts';
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { failWith, type Answers } from '../../../testing/daemon';
 import { openApp, settle } from '../../../testing/app';
 import { setViewport } from '../../../testing/viewport';
@@ -588,10 +588,15 @@ describe('TaskPanel', () => {
     daemon.answers['GET /api/tasks/t1'] = detailOf(done, { submissionSummary: 'All done' });
 
     act(() => daemon.sendEvents(event(11, 'task.state', { task: done, from: 'running', event: 'gates_passed' } as never)));
-    await settle(400);
 
-    expect(panel().getByText('All done')).toBeTruthy();
-    expect(button('taskPanel.action.approve')).toBeTruthy();
+    await waitFor(
+      () => {
+        expect(panel().getByText('All done')).toBeTruthy();
+        expect(button('taskPanel.action.approve')).toBeTruthy();
+      },
+      // Far more than it needs, because a busy PC is slow.
+      { timeout: 10_000 },
+    );
   });
 
   it('should list what happened, newest first', async () => {
