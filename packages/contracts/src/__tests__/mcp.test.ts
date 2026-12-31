@@ -24,13 +24,23 @@ describe('isMcpRequest', () => {
 
 describe('team tools', () => {
   it('gives each role the tools from the spec', () => {
-    const lead = ['get_board', 'create_task', 'update_task', 'request_changes', 'approve_task', 'close_task', 'accept_report', 'ask_owner', 'answer_worker', 'get_diff'];
+    const lead = ['get_board', 'create_task', 'update_task', 'request_changes', 'approve_task', 'close_task', 'accept_report', 'ask_owner', 'answer_worker', 'get_diff', 'request_push'];
     const worker = ['ask_lead', 'report_progress', 'submit_result', 'save_handoff'];
     const both = ['get_task', 'search_project', 'save_note', 'search_notes'];
     expect(toolNames.filter(name => mayCall('lead', name)).sort()).toEqual([...lead, 'ask_role', ...both].sort());
     expect(toolNames.filter(name => mayCall('worker', name)).sort()).toEqual([...worker, 'ask_role', ...both].sort());
     // It reads and answers. Nothing here creates, changes or approves a task, or asks the next role.
     expect(toolNames.filter(name => mayCall('adviser', name)).sort()).toEqual(['get_board', 'get_diff', ...both].sort());
+  });
+
+  it('lets nobody but the Manager ask for a push, which names neither a place nor a commit, and gives it no other way to one', () => {
+    expect(mcpTools.request_push.roles).toEqual(['lead']);
+    for (const field of ['remote', 'branch', 'force', 'headSha']) expect(mcpTools.request_push.input.safeParse({ [field]: 'x' }).success, field).toBe(false);
+    const taskId = 't1';
+    const headSha = 'a'.repeat(40);
+    expect(mcpTools.create_task.input.safeParse({ title: 'x', brief: 'x', acceptance: 'x', role: 'dev', mayPush: true }).success).toBe(false);
+    expect(mcpTools.update_task.input.safeParse({ taskId, priority: 1, mayPush: true }).success).toBe(false);
+    expect(mcpTools.approve_task.input.safeParse({ taskId, headSha, push: { headSha, fromSha: null } }).success).toBe(false);
   });
 
   it('does not mistake object properties for tools', () => {

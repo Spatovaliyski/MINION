@@ -16,6 +16,7 @@ import { hasUnread, step } from '../../tasks/steps.ts';
 import { makeRepo, testPlatform } from '../../testing/bench.ts';
 import { runGit } from '../../testing/git.ts';
 import { createApprovals } from '../../turns/approvals.ts';
+import { createPushing, type Pushing } from '../../pushing/pushing.ts';
 import { createMerging, type Merging } from '../merging.ts';
 
 export const PROJECT = 'project-1';
@@ -35,6 +36,9 @@ export interface MergingRun {
   store: Store;
   git: Git;
   merging: Merging;
+  pushing: Pushing;
+  /** Everything the log got. */
+  logged: unknown[];
   /** As the app starts: first what the last run left is put right. */
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -57,23 +61,32 @@ export const openMerging = (dir: string, { platform = testPlatform(path.join(dir
   const dataDir = path.join(dir, 'data');
   mkdirSync(dataDir, { recursive: true });
   const store = wrapStore(openStore(path.join(dataDir, `${APP_SLUG}.db`), { onSubscriberError: error => console.error(describeError(error)) }));
-  const log: Core['log'] = (level, message, data) => void (level === 'error' && console.error(message, data));
+  const logged: unknown[] = [];
+  const log: Core['log'] = (level, message, data) => {
+    logged.push([level, message, data]);
+    if (level === 'error') console.error(message, data);
+  };
   const core: Core = { store, platform, clock, newId: () => crypto.randomUUID(), log, dataDir };
   const forget = platform.onProcess(change => store.tx(w => (change.change === 'started' ? w.saveProcess(change) : w.deleteProcess(change.ref))));
   const git = wrapGit(createGit({ platform }));
   const gates = wrapGates(createGates({ platform, lockPath: path.join(dir, 'exclusive.lock') }));
   const committed = createCommittedFiles({ platform });
   const merging = createMerging({ core, git, committed, gates, readConfig: createConfigReader(git, gates), limits });
+  const pushing = createPushing(core, git);
   return {
     store,
     git,
     merging,
+    pushing,
+    logged,
     start: async () => {
       await recover(core, createApprovals(core));
+      pushing.start();
       merging.start();
     },
     stop: async () => {
       await merging.stop();
+      await pushing.stop();
       forget();
       store.close();
     },

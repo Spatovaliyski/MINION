@@ -46,6 +46,7 @@ import {
   notesTable,
   picturesTable,
   projectsTable,
+  pushesTable,
   questionsTable,
   seenPicturesTable,
   sessionsTable,
@@ -217,7 +218,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
         return project.id;
       }
       if (earlier.archivedAt === null) throw new OrcError('conflict', 'This folder has already been added');
-      projectsTable.update(sql, earlier.id, { ...given, approvalMode: 'ask', archivedAt: null });
+      projectsTable.update(sql, earlier.id, { ...given, approvalMode: 'ask', pushPolicy: 'ask', archivedAt: null });
       return earlier.id;
     },
     updateProject: (id, patch) => {
@@ -230,6 +231,10 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       sql.run('DELETE FROM brain_status WHERE project_id = @id', { id });
       // Like the approval mode: a permission must not come back with the folder.
       sql.run('DELETE FROM command_rules WHERE project_id = @id', { id });
+      sql.run('DELETE FROM pushes WHERE project_id = @id', { id });
+      sql.run('UPDATE approvals SET push_wish = NULL WHERE project_id = @id AND push_wish IS NOT NULL', { id });
+      sql.run("UPDATE approvals SET status = 'expired', decided_at = @at WHERE project_id = @id AND kind = 'push' AND status = 'pending'", { id, at });
+      sql.run('UPDATE tasks SET may_push = 0 WHERE project_id = @id AND may_push = 1', { id });
     },
     setLeadWait: (projectId, reasons) => {
       const wait = waitJson(reasons);
@@ -559,6 +564,14 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     resolveApproval: (id, status, at) => {
       if (need(read.approval(id), 'approval', id).status !== 'pending') return false;
       return approvalsTable.update(sql, id, { status, decidedAt: at });
+    },
+    setPushWish: (approvalId, choice) => {
+      if (sql.run('UPDATE approvals SET push_wish = @wish WHERE id = @approvalId', { approvalId, wish: choice && JSON.stringify(choice) }) === 0) throw missing('approval', approvalId);
+    },
+    savePush: (projectId, patch) => {
+      const push = { ...read.push(projectId), ...patch };
+      sql.run('DELETE FROM pushes WHERE project_id = @projectId', { projectId });
+      pushesTable.insert(sql, push);
     },
     addCommandRule: ({ id, projectId, shell, folder, command, createdAt }) => {
       activeProject(projectId);

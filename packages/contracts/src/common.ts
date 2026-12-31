@@ -67,6 +67,13 @@ export const mergePolicySchema = z.enum(['manual', 'lead', 'auto']);
 export type MergePolicy = z.infer<typeof mergePolicySchema>;
 
 /**
+ * Who decides that merged work goes to the remote. ask: the owner, each time. auto: it goes after every merge,
+ * and the owner is asked only when commits are among it that MINION didn't make.
+ */
+export const pushPolicySchema = z.enum(['ask', 'auto']);
+export type PushPolicy = z.infer<typeof pushPolicySchema>;
+
+/**
  * Who decides when a turn that writes wants more than its normal tools and folder.
  * ask: the owner. auto: the safety check of the provider's own program, which refuses what it finds risky
  * and leaves to the owner what it can't decide. full: nobody, and there is no sandbox either.

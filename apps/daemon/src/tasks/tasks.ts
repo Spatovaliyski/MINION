@@ -9,6 +9,7 @@ import type { Handler, Handlers } from '../http/routes.ts';
 import type { Notes } from '../memory/notes.ts';
 import type { Pictures } from '../pictures/pictures.ts';
 import type { Merging } from '../merging/merging.ts';
+import type { Pushing } from '../pushing/pushing.ts';
 import type { Review } from '../merging/review.ts';
 import type { ConfigReader } from '../projects/projectConfig.ts';
 import type { Lane } from '../turns/dispatcher.ts';
@@ -82,10 +83,11 @@ export interface TasksParts {
   pictures: Pick<Pictures, 'keep' | 'sweep'>;
   readConfig: ConfigReader;
   merging: Merging;
+  pushing: Pick<Pushing, 'allow'>;
 }
 
 /** Everything about tasks: what the owner and the Manager can do with them, and the workers that do them. */
-export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, readConfig, merging }: TasksParts): Tasks => {
+export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, readConfig, merging, pushing }: TasksParts): Tasks => {
   const { store, clock, newId } = core;
   const holds = createHolds(core);
   const questions = createQuestions(core);
@@ -160,7 +162,7 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
   const cancel: Tasks['cancel'] = (w, id, by, at) => {
     const task = needTask(w, id);
     // With a turn that still runs, the session ends when its work is stored.
-    step(w, id, { t: 'cancelled' }, at, { endSession: task.state !== 'running' });
+    step(w, id, { t: 'cancelled' }, at, { patch: { mayPush: false }, endSession: task.state !== 'running' });
     review.expire(w, id, at);
     questions.close(w, id, 'The task was cancelled', at);
     const all = w.dependents(id).map(other => need(w.task(other), 'task')).filter(other => !isOver(other));
@@ -326,7 +328,10 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
         needTask(store.read, id);
         switch (body.action) {
           case 'approve_merge':
-            store.tx(w => review.approve(w, id, body.headSha, clock()));
+            store.tx(w => review.approve(w, id, body.headSha, clock(), body.push));
+            break;
+          case 'allow_push':
+            await pushing.allow(id, body.allowed);
             break;
           case 'accept_report':
             store.tx(w => void closing.accept(w, id, body.reportId, 'owner', clock()));

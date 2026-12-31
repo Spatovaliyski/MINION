@@ -698,6 +698,57 @@ ALTER TABLE questions ADD COLUMN multiple INTEGER NOT NULL DEFAULT 0 CHECK (mult
 UPDATE questions SET options = (SELECT json_group_array(json_object('label', o.value) ORDER BY o.key) FROM json_each(questions.options) o) WHERE options <> '[]';
 `;
 
+const APPROVAL_COLUMNS = ['rowid', 'id', 'project_id', 'turn_id', 'task_id', 'title', 'detail', 'status', 'created_at', 'decided_at'].join(', ');
+
+/**
+ * Pushing. Nothing is pushed in a project that is here already before the owner says so. A request to push
+ * belongs to a project alone, which the CHECK of `approvals` didn't know, so that table is made anew.
+ */
+const PUSHES = `
+ALTER TABLE projects ADD COLUMN push_policy TEXT NOT NULL DEFAULT 'ask' CHECK (push_policy IN ('ask','auto'));
+ALTER TABLE tasks ADD COLUMN may_push INTEGER NOT NULL DEFAULT 0 CHECK (may_push IN (0,1) AND (may_push = 0 OR kind = 'change'));
+
+CREATE TABLE approvals_new (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  turn_id TEXT REFERENCES turns(id) ON DELETE CASCADE,
+  task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  kind TEXT NOT NULL GENERATED ALWAYS AS (detail ->> '$.kind') STORED CHECK (kind IN (${list('command', 'file_change', 'tool', 'merge', 'push')})),
+  head_sha TEXT GENERATED ALWAYS AS (detail ->> '$.headSha') STORED,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN (${list('pending', 'allowed', 'denied', 'expired')})),
+  created_at INTEGER NOT NULL,
+  decided_at INTEGER,
+  -- "Approve and push": what the owner saw waiting, as JSON.
+  push_wish TEXT CHECK (push_wish IS NULL OR (kind = 'merge' AND status = 'allowed' AND json_valid(push_wish))),
+  CHECK (CASE kind
+    WHEN 'merge' THEN task_id IS NOT NULL AND head_sha IS NOT NULL AND turn_id IS NULL
+    WHEN 'push' THEN task_id IS NULL AND head_sha IS NOT NULL AND turn_id IS NULL
+    ELSE turn_id IS NOT NULL END)
+) STRICT;
+INSERT INTO approvals_new (${APPROVAL_COLUMNS}) SELECT ${APPROVAL_COLUMNS} FROM approvals ORDER BY rowid;
+DROP TABLE approvals;
+ALTER TABLE approvals_new RENAME TO approvals;
+CREATE INDEX ix_approvals_pending ON approvals(project_id) WHERE status = 'pending';
+CREATE INDEX ix_approvals_merge ON approvals(task_id, head_sha) WHERE kind = 'merge';
+CREATE UNIQUE INDEX ux_one_open_push ON approvals(project_id) WHERE kind = 'push' AND status = 'pending';
+
+CREATE TABLE pushes (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  due TEXT,
+  id TEXT,
+  choice TEXT CHECK (choice IS NULL OR json_valid(choice)),
+  by TEXT CHECK (by IN (${list('button', 'request', 'merge', 'auto', 'lead')})),
+  state TEXT NOT NULL DEFAULT 'idle' CHECK (state IN (${list('idle', 'wanted', 'failed')})),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  not_before INTEGER,
+  failure TEXT,
+  -- Nothing can be pushed without somebody's permission for exact commits.
+  CHECK (CASE state WHEN 'idle' THEN choice IS NULL ELSE choice IS NOT NULL AND id IS NOT NULL AND by IS NOT NULL END)
+) STRICT;
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -717,6 +768,7 @@ export const migrations: readonly Migration[] = [
   { version: 16, name: 'approval mode', sql: APPROVAL_MODE },
   { version: 17, name: 'seen by agents', sql: SEEN_BY_AGENTS },
   { version: 18, name: 'question choices', sql: QUESTION_CHOICES },
+  { version: 19, name: 'pushes', sql: PUSHES },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

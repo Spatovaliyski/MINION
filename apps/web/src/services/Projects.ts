@@ -1,4 +1,4 @@
-import { LEAD_ROLE, type ApprovalMode, type CloneView, type FirstCommitPreview, type Id, type NewTeam, type ProjectMode, type ProjectUsage, type ProjectView, type SessionView } from '@orc/contracts';
+import { LEAD_ROLE, type ApprovalMode, type CloneView, type FirstCommitPreview, type Id, type NewTeam, type ProjectMode, type ProjectUsage, type ProjectView, type PushChoice, type PushView, type SessionView } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
 /** Git reads every file of the folder for these, which takes longer than other requests may. */
@@ -71,6 +71,16 @@ export class ProjectsService extends HttpClient {
 
   usage(projectId: Id): Promise<ProjectUsage> {
     return this.call('projectUsage', { params: { id: projectId } });
+  }
+
+  /** What is merged but not on the remote yet. Git reads it anew each time. */
+  waitingPush(projectId: Id): Promise<PushView> {
+    return this.call('getPush', { params: { id: projectId } });
+  }
+
+  /** Only starts it, for exactly what `choice` names. How it goes is in the next `waitingPush`. */
+  push(projectId: Id, choice: PushChoice): Promise<PushView> {
+    return this.call('push', { params: { id: projectId }, body: choice });
   }
 
   /** The conversation with the Manager or another role goes on after a pause. */

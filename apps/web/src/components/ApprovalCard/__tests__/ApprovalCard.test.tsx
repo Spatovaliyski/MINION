@@ -1,7 +1,8 @@
-import type { DiffFile } from '@orc/contracts';
-import { fireEvent, render, screen } from '@testing-library/react';
+import type { DiffFile, PushView } from '@orc/contracts';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { approval, task } from '../../../testing/fixtures';
+import { installDialog } from '../../../testing/dialog';
+import { approval, project, push, pushed, task } from '../../../testing/fixtures';
 import { ApprovalCard } from '..';
 
 const decide = vi.fn(async () => true);
@@ -12,8 +13,11 @@ vi.mock('hooks/useEnvironment', () => ({ useEnvironment: () => ({ isLocal, isDem
 
 let diff: { headSha: string; files: DiffFile[] } | null = null;
 vi.mock('hooks/useTaskDiff', () => ({ useTaskDiff: () => ({ diff }) }));
+let waiting: PushView | null = null;
+let pushPolicy: 'ask' | 'auto' = 'ask';
+vi.mock('hooks/usePush', () => ({ usePush: () => ({ push: waiting }) }));
 let gateRuns: { taskId: string; sha: string; gate: string; status: string }[] = [];
-vi.mock('hooks/useLive', () => ({ useProject: () => ({ project: { tasks: [task({ title: 'Fix the cart badge' })], gateRuns }, error: null }) }));
+vi.mock('hooks/useLive', () => ({ useProject: () => ({ project: { project: project({ pushPolicy }), tasks: [task({ title: 'Fix the cart badge' })], gateRuns }, error: null }) }));
 
 const ALWAYS = 'needs.always_allow';
 const SHA = 'abcdef1'.padEnd(40, '0');
@@ -32,6 +36,8 @@ beforeEach(() => {
   isLocal = true;
   diff = null;
   gateRuns = [];
+  waiting = null;
+  pushPolicy = 'ask';
 });
 
 describe('ApprovalCard', () => {
@@ -124,6 +130,67 @@ describe('ApprovalCard', () => {
 
     expect(screen.queryByText('needs.files_changed')).toBeNull();
     expect(screen.queryByText('needs.checks_passed')).toBeNull();
+  });
+
+  it('should approve a merge with a push at once where nothing else waits', async () => {
+    waiting = pushed();
+    showMerge();
+
+    fireEvent.click(screen.getByRole('button', { name: 'push.approve' }));
+    await act(async () => {});
+
+    expect(decide).toHaveBeenCalledWith(merge(), 'allow', { headSha: waiting.headSha, fromSha: waiting.headSha, remote: waiting.remote });
+  });
+
+  it('should first show what else goes online, and approve nothing when that is closed', async () => {
+    installDialog();
+    waiting = push();
+    showMerge();
+
+    fireEvent.click(screen.getByRole('button', { name: 'push.approve' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('push.approve_note')).toBeTruthy();
+    expect(dialog.getByText('Fix <b>it</b> myself').closest('li')!.textContent).toContain('push.not_made');
+    expect(dialog.getByText('push.others')).toBeTruthy();
+    expect(decide).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'push.cancel' }));
+    expect(decide).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'push.approve' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'push.approve' }));
+    await act(async () => {});
+    expect(decide).toHaveBeenCalledWith(merge(), 'allow', { headSha: waiting.headSha, fromSha: waiting.list.fromSha, remote: waiting.remote });
+  });
+
+  it('should offer no push with a merge where there is no remote or it happens by itself', () => {
+    waiting = push({ remote: null, problem: 'no_remote' });
+    const { unmount } = showMerge();
+    expect(screen.queryByRole('button', { name: 'push.approve' })).toBeNull();
+    unmount();
+
+    waiting = push();
+    pushPolicy = 'auto';
+    showMerge();
+    expect(screen.queryByRole('button', { name: 'push.approve' })).toBeNull();
+  });
+
+  it.each([
+    ['push.confirm', 'allow'],
+    ['push.not_now', 'deny'],
+  ])('should show what the Manager wants to push, and decide with %s', (name, decision) => {
+    const { list, headSha, remote } = push();
+    const pending = approval({ turnId: null, title: 'Push main to GitHub', detail: { kind: 'push', headSha: headSha!, remote: remote!, why: 'mixed', reason: '<i>You asked</i>', ...list } });
+    const { container } = render(<ApprovalCard approval={pending} />);
+
+    expect(screen.getByText('push.why.mixed')).toBeTruthy();
+    expect(screen.getByText('push.reason')).toBeTruthy();
+    expect(screen.getAllByRole('listitem').map(row => row.textContent)).toEqual(['Fix <b>it</b> myselfpush.not_madeddddddd', 'Build the login formeeeeeee']);
+    expect(container.querySelector('b, i')).toBeNull();
+    // There is no way to allow it for good.
+    expect(screen.getAllByRole('button')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name }));
+
+    expect(decide).toHaveBeenCalledWith(pending, decision);
   });
 
   it('should not say the same thing twice', () => {

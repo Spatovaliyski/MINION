@@ -162,7 +162,7 @@ it('knows its own folder through a link, and no other', async () => {
   expect(holdsApp(path.resolve(import.meta.dirname, '../../../..'), APP_FOLDER)).toBe(true);
 });
 
-it('lets a phone only make merging stricter', async () => {
+it('lets a phone only make merging and pushing stricter', async () => {
   bench = await startBench([]);
   const core = { store: bench.app.store, clock: Date.now, newId: randomUUID } as unknown as Core;
   const update = createProjects(core, {} as never, {} as never, {} as never, { chooseReviewer: (w, id, leadReviews) => w.updateProject(id, { leadReviews }) } as Pick<Tasks, 'chooseReviewer'> as Tasks).handlers.updateProject!;
@@ -175,6 +175,11 @@ it('lets a phone only make merging stricter', async () => {
   await expect(review(true)).rejects.toMatchObject({ code: 'forbidden' });
   expect(await from('remote', 'manual')).toMatchObject({ mergePolicy: 'manual' });
   expect(await review(true)).toMatchObject({ leadReviews: true });
+  // The same for what goes online by itself.
+  const push = async (arrivedAt: 'local' | 'remote', pushPolicy: 'ask' | 'auto') => update({ params: { id: bench.projectId }, body: { pushPolicy } } as never, { arrivedAt } as Visitor);
+  await expect(push('remote', 'auto')).rejects.toMatchObject({ code: 'forbidden' });
+  expect(await push('local', 'auto')).toMatchObject({ pushPolicy: 'auto' });
+  expect(await push('remote', 'ask')).toMatchObject({ pushPolicy: 'ask' });
 });
 
 it('gives the Manager the rules of the project and of the repository, as committed', async () => {

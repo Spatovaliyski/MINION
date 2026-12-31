@@ -36,13 +36,15 @@ const REASONS: readonly (readonly [RegExp, CloneProblem['reason']])[] = [
   [/Could not resolve host|Failed to connect|Connection (?:refused|timed out|closed|reset)|Network is unreachable|unable to access|Could not read from remote repository|early EOF/i, 'unreachable'],
 ];
 
+/** Git's own settings can put a name and token into an address it names. */
+export const withoutPassword = (text: string): string => text.replace(/\/\/[^/@\s'"]*@/g, '//');
+
 export const problemIn = (stderr: string): CloneProblem => {
   const reason = REASONS.find(([pattern]) => pattern.test(stderr))?.[1] ?? 'failed';
   if (reason !== 'failed' && reason !== 'unreachable') return { reason, detail: null };
   const lines = stderr.split(/[\r\n]+/).map(line => line.trim()).filter(line => line !== '' && !progressIn(line));
   const line = lines.findLast(text => /^(fatal|error|ssh):/.test(text)) ?? lines.at(-1);
-  // Git's own settings can put a name and token into the address it names.
-  const detail = line?.replace(/^(fatal|error): */, '').replace(/\/\/[^/@\s'"]*@/g, '//').slice(0, MAX_DETAIL);
+  const detail = line && withoutPassword(line.replace(/^(fatal|error): */, '')).slice(0, MAX_DETAIL);
   return { reason, detail: detail || null };
 };
 
@@ -52,6 +54,14 @@ export const withoutQuestions = (command: string): string => {
   const program = (quoted ?? single ?? plain ?? '').split(/[\\/]/).at(-1)!.toLowerCase().replace(/\.exe$/, '');
   if (program === 'ssh') return `${command} -o BatchMode=yes`;
   return program === 'plink' || program === 'tortoiseplink' ? `${command} -batch` : command;
+};
+
+/** Signs in the way the owner's own Git does without being asked. `configured`: their core.sshCommand, empty when they have none. */
+export const signInEnv = (platform: Pick<Platform, 'minimalEnv'>, configured: string): Record<string, string> => {
+  const own = platform.minimalEnv({}, { signIn: true });
+  const ssh = own.GIT_SSH_COMMAND || configured || (own.GIT_SSH ? `"${own.GIT_SSH.replaceAll('\\', '/')}"` : 'ssh');
+  // Empty, so that no window asks either.
+  return { GIT_ASKPASS: '', SSH_ASKPASS: '', GIT_SSH_COMMAND: withoutQuestions(ssh) };
 };
 
 /**
@@ -69,16 +79,11 @@ export const clone = async (
   // A repository around the folder must not have a say: its settings could name programs.
   const ceiling = { GIT_CEILING_DIRECTORIES: path.dirname(folder) };
   const configured = (await runner.run(folder, ['config', '--get', 'core.sshCommand'], { env: ceiling, allow: [1] })).stdout.trim();
-  const own = platform.minimalEnv({}, { signIn: true });
-  const ssh = own.GIT_SSH_COMMAND || configured || (own.GIT_SSH ? `"${own.GIT_SSH.replaceAll('\\', '/')}"` : 'ssh');
   const child = await runner.start(folder, ['clone', '--progress', '--no-recurse-submodules', '--', address, '.'], {
     ...ceiling,
     // Also after the owner's settings have rewritten the address: no helper programs and no folders.
     GIT_ALLOW_PROTOCOL: 'https:http:ssh:git',
-    // Empty, so that no window asks either.
-    GIT_ASKPASS: '',
-    SSH_ASKPASS: '',
-    GIT_SSH_COMMAND: withoutQuestions(ssh),
+    ...signInEnv(platform, configured),
   });
 
   let errors = '';

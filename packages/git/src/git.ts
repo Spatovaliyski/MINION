@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { APP_NAME, APP_SLUG, OrcError, type GitPort, type Platform, type Sha } from '@orc/contracts';
+import { APP_NAME, APP_SLUG, OrcError, type GitPort, type Platform, type PushChoice, type Sha } from '@orc/contracts';
 import { clone, type CloneOptions, type CloneResult } from './clone.ts';
 import { DEFAULT_PAGE_CHARS, diffPage, listFiles } from './diff.ts';
 import { dirtyFiles, dropMerge, isHeldOpen, putBack, refuseLinksOut, settleFolders, statusOf } from './files.ts';
@@ -8,6 +8,7 @@ import { firstCommit, isUnborn, looseFiles, type FirstCommit, type LooseFiles } 
 import { copyIgnored, listCopyCandidates } from './ignored.ts';
 import { createSerializer } from './lock.ts';
 import type { WorktreeEntry } from './parse.ts';
+import { push, pushPlace, type PushOptions, type PushPlace, type PushResult } from './push.ts';
 import { folderKey } from './paths.ts';
 import { createRunner, failure, WRITE_TIMEOUT_MS, type SafeSession, type Session, SHA } from './runner.ts';
 import { CHECK_LOCK, createWorktrees, UNFINISHED } from './worktrees.ts';
@@ -44,6 +45,12 @@ export interface Git extends GitPort {
   undoMerge(cwd: string, base: Sha): Promise<void>;
   /** Into an empty folder, from an address that `cloneAddressProblem` allows. Never asks for anything. */
   clone(address: string, folder: string, options: CloneOptions): Promise<CloneResult>;
+  /** Where this branch would be pushed to. Asks no remote, so it says what this computer knows. */
+  pushPlace(repo: string, branch: string): Promise<PushPlace>;
+  /** The newest `limit` commits that `to` has and `from` lacks, newest first, and how many there are. All of `to` when `from` is null. */
+  unpushed(repo: string, from: Sha | null, to: Sha, limit: number): Promise<{ commits: { sha: Sha; parents: Sha[]; subject: string }[]; count: number }>;
+  /** The only thing here that sends anything away. Exactly what the owner was shown, never with force. Never asks for anything. */
+  push(repo: string, branch: string, choice: PushChoice, options: PushOptions): Promise<PushResult>;
   /** Whether the repository whose top folder this is has no commit at all. */
   isUnborn(folder: string): Promise<boolean>;
   /** Of a folder without a repository or without a commit, which stays as it is. Null when there is too much to list. */
@@ -175,6 +182,26 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
 
   return {
     clone: (address, folder, options) => clone(runner, platform, address, folder, options),
+    pushPlace: (repo, branch) => {
+      requireBranch(branch);
+      return pushPlace(runner, repo, branch);
+    },
+    push: (repo, branch, choice, options) => {
+      requireBranch(branch);
+      requireSha(choice.headSha, ...(choice.fromSha === null ? [] : [choice.fromSha]));
+      return push(runner, platform, repo, branch, choice, options);
+    },
+    unpushed: async (repo, from, to, limit) => {
+      requireSha(to, ...(from === null ? [] : [from]));
+      const range = from === null ? [to] : [to, `^${from}`];
+      const { stdout } = await runner.run(repo, ['log', `--max-count=${limit}`, '--topo-order', '--no-show-signature', '--format=%H%x00%P%x00%s', ...range, '--']);
+      const commits = stdout.split('\n').filter(line => line !== '').map(line => {
+        const [sha = '', parents = '', subject = ''] = line.split('\0');
+        return { sha, parents: parents.split(' ').filter(Boolean), subject };
+      });
+      const count = commits.length < limit ? commits.length : Number((await runner.run(repo, ['rev-list', '--count', ...range, '--'])).stdout.trim());
+      return { commits, count };
+    },
     isUnborn: folder => isUnborn(runner, folder),
     looseFiles: (folder, exclude) => looseFiles(runner, folder, exclude),
     firstCommit: (folder, commit) => firstCommit(runner, platform, folder, commit),

@@ -1,7 +1,7 @@
 import type { FakeContext, FakeScript, FakeStep } from '../script.ts';
 import { sawPictures, say, think } from './pace.ts';
 import { goalOf, ownerMessage, planFor } from './plan.ts';
-import { readBoard, readCreatedId, readDiff, readReport, type Board, type BoardTask } from './results.ts';
+import { readBoard, readCreatedId, readDiff, readReport, readStatus, type Board, type BoardTask } from './results.ts';
 
 const FINISHED = new Set(['merged', 'accepted', 'closed', 'cancelled']);
 
@@ -69,6 +69,20 @@ const reviews = (tasks: BoardTask[], { memory }: FakeContext): FakeStep[] =>
 
 /** "Hello" and "How far are you?" are not goals. */
 const isGoal = (message: string): boolean => !message.endsWith('?') && (message.split(/\s+/).length >= 3 || message.length >= 15);
+
+/** "Push it", but not a goal such as "Build a page for push messages". */
+const isPush = (message: string): boolean => /^(please |now |ok,? )*push\b/i.test(message);
+
+const PUSH_ANSWERS: Record<string, string> = {
+  pushing: 'You allowed this before, so it goes online now.',
+  waiting_for_owner: 'I asked for it. Look at the commits on the card and decide: nothing goes online before that.',
+  nothing_to_push: 'Everything that is merged is online already.',
+};
+
+const push = (): FakeStep[] => [
+  { type: 'mcp', tool: 'request_push', input: { reason: 'You asked for it in the chat.' }, saveAs: 'push' },
+  { type: 'next', steps: ({ saved }) => [say(PUSH_ANSWERS[readStatus(saved.get('push')) ?? ''] ?? "I can't push this project. Its settings say why, under Pushing.")] },
+];
 
 /** One of each kind, so that the demo shows both. Nothing waits for them, and the plan goes on without an answer. */
 const askOwner = ({ memory }: FakeContext): FakeStep[] => {
@@ -182,8 +196,9 @@ export const managerScript: FakeScript = {
         const isAnswer = ANSWERED.test(context.request.prompt);
         const message = isAnswer ? null : ownerMessage(context.request.prompt);
         const urgent = [...answers(board.questions), ...reviews(board.tasks, context)];
-        const planned = message !== null && isGoal(message) ? delegate(message, board, context) : [];
+        const planned = message !== null && isGoal(message) && !isPush(message) ? delegate(message, board, context) : [];
         const seen = sawPictures(context.request);
+        if (message !== null && isPush(message)) return [...seen, ...urgent, ...push()];
         if (planned.length > 0) return [...seen, ...urgent, ...planned];
         return [
           ...seen,

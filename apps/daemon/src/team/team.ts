@@ -6,6 +6,7 @@ import type { Core } from '../core.ts';
 import { need } from '../emit.ts';
 import type { Notes } from '../memory/notes.ts';
 import { redactDeep } from '../redact.ts';
+import type { Pushing } from '../pushing/pushing.ts';
 import { post } from '../tasks/post.ts';
 import { whyNotUsed } from '../tasks/models.ts';
 import { reportsFor } from '../tasks/reports.ts';
@@ -28,7 +29,7 @@ type Reads = { [N in ReadName]: (caller: Caller, input: ToolInput<N>) => Result 
 type Changes = { [N in ChangeName]: (caller: Caller, input: ToolInput<N>) => Change | Promise<Change> };
 
 /** The tools of agents. What they can reach is decided by the session token, never by an argument. */
-export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: Notes, brain: Pick<Brain, 'search'>): TeamService => {
+export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: Notes, brain: Pick<Brain, 'search'>, pushing: Pick<Pushing, 'request'>): TeamService => {
   const { read } = store;
 
   /** Another project's task doesn't exist for whoever calls, and another task of its own doesn't for a worker. */
@@ -135,6 +136,10 @@ export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: N
       const { projectId, sessionId, turnId } = caller;
       const questionId = tasks.questions.ask(w, { projectId, sessionId, turnId, audience: 'owner', askedBy: 'lead', body: question, options, taskIds, context: context ?? null, multiple: multiple ?? false }, at);
       return { result: { questionId, note: 'The owner sees your question. End your turn, the answer wakes you.' } };
+    },
+    request_push: async ({ projectId }, { reason }) => {
+      const push = await pushing.request(projectId, reason ?? null);
+      return (w, at) => ({ result: { ...push(w, at) } });
     },
     answer_worker: (caller, { questionId, answer }) => (w, at) => {
       const { projectId } = caller;

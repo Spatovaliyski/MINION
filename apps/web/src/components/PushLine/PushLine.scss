@@ -1,0 +1,39 @@
+@use 'styles/variables' as *;
+
+.line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-md;
+  padding: $space-sm $space-xl;
+  border-top: $border-width solid $color-border;
+  color: $color-ink-muted;
+  overflow-wrap: anywhere;
+
+  > svg,
+  > button {
+    flex: none;
+  }
+
+  @include compact {
+    padding: $space-sm $space-lg;
+  }
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+.failed {
+  background: $color-danger-soft;
+  color: $color-danger-ink;
+}
+
+.detail {
+  max-height: $code-max-height;
+  overflow: auto;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+  white-space: pre-wrap;
+}

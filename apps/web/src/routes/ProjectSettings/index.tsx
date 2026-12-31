@@ -11,6 +11,7 @@ import { Access } from './components/Access';
 import { Checks } from './components/Checks';
 import { General } from './components/General';
 import { Merging } from './components/Merging';
+import { Pushing } from './components/Pushing';
 import { Remove } from './components/Remove';
 import { SaveBar } from './components/SaveBar';
 import { Tokens } from './components/Tokens';
@@ -19,13 +20,14 @@ import { useProjectDraft, type ProjectField } from './hooks/useProjectDraft';
 import cssClasses from './ProjectSettings.scss';
 
 /** The groups of the page, in their order. Each is also an address within it. */
-const SECTIONS = ['general', 'manual', 'merging', 'checks', 'access', 'tokens', 'remove'] as const;
+const SECTIONS = ['general', 'manual', 'merging', 'pushing', 'checks', 'access', 'tokens', 'remove'] as const;
 
 /** How the save bar names what changed. */
 const FIELDS: Record<ProjectField, string> = {
   name: 'projectSettings.general.name',
   turns: 'projectSettings.general.turns',
   policy: 'projectSettings.merge.title',
+  push: 'projectSettings.push.title',
 };
 
 function ProjectSettings({ data }: { data: ProjectData }) {
@@ -81,6 +83,7 @@ function ProjectSettings({ data }: { data: ProjectData }) {
           onPolicy={draft.setPolicy}
           onReview={leadReviews => update({ leadReviews })}
         />
+        <Pushing titleId="pushing" project={project} policy={draft.pushPolicy} isLocal={isLocal} onPolicy={draft.setPushPolicy} />
         <Checks titleId="checks" project={project} />
         <Access titleId="access" project={project} isLocal={isLocal} busy={busy} onCopyFiles={setCopyFiles} />
         <Tokens titleId="tokens" data={data} />

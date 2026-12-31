@@ -21,6 +21,11 @@ export class TasksService extends HttpClient {
     await this.call('updateTask', { params: { id: taskId }, body: { leadReviews } });
   }
 
+  /** Whether the Manager may push the work of this task once without asking. */
+  async setMayPush(taskId: Id, allowed: boolean): Promise<void> {
+    await this.call('taskAction', { params: { id: taskId }, body: { action: 'allow_push', allowed } });
+  }
+
   /** `files` is always complete; `patch` is one page. Every page belongs to the same commit, or the call fails with `stale`. */
   diff(taskId: Id, query: { path?: string; cursor?: string }): Promise<TasksService.Diff> {
     return this.call('taskDiff', { params: { id: taskId }, query });

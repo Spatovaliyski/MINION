@@ -1,5 +1,5 @@
 import { mergeApprover } from '@orc/core';
-import { MAX_CORRECTIVE_PASSES, OrcError, REVIEW_KEY, taskAddress, type ApprovalRecord, type Id, type Ms, type ProjectConfig, type Sha, type TaskRecord, type Writer } from '@orc/contracts';
+import { MAX_CORRECTIVE_PASSES, OrcError, REVIEW_KEY, taskAddress, type ApprovalRecord, type Id, type Ms, type ProjectConfig, type PushChoice, type Sha, type TaskRecord, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
 import { need, needProject } from '../emit.ts';
 import type { Handler } from '../http/routes.ts';
@@ -27,8 +27,8 @@ export interface Review {
   pass(w: Writer, task: TaskRecord, at: Ms): void;
   /** The owner has just chosen who reviews it, the Manager or the owner. `task` as it is now, in any state. */
   chosen(w: Writer, task: TaskRecord, at: Ms): void;
-  /** The owner's yes for exactly this commit. */
-  approve(w: Writer, taskId: Id, headSha: Sha, at: Ms): void;
+  /** The owner's yes for exactly this commit. `push`: with "Approve and push", what they saw waiting. It is kept with the approval. */
+  approve(w: Writer, taskId: Id, headSha: Sha, at: Ms, push?: PushChoice): void;
   /** While it is being merged: the owner has to agree after all. */
   ask(w: Writer, task: TaskRecord, headSha: Sha, at: Ms): void;
   /**
@@ -104,8 +104,9 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
     step(w, taskId, { t: 'merge_approved' }, at, { patch: { mergeSha: null, mergeBaseSha: null, lastError: null } });
   };
 
-  const allow = (w: Writer, task: TaskRecord, approval: ApprovalRecord, at: Ms): void => {
+  const allow = (w: Writer, task: TaskRecord, approval: ApprovalRecord, at: Ms, push?: PushChoice): void => {
     resolve(w, approval, 'allowed', at);
+    if (push) w.setPushWish(approval.id, push);
     // One that already merges waited for exactly this answer.
     if (task.state === 'review') startMerge(w, task.id, at);
   };
@@ -233,17 +234,19 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
     },
     pass: (w, task, at) => pass(w, task, 'its role reports to you now, and no longer to the owner', at),
     chosen,
-    approve: (w, taskId, headSha, at) => {
+    approve: (w, taskId, headSha, at, push) => {
       const task = needTask(w, taskId);
       if (task.state === 'merging') {
         requireHead(task, headSha);
         const [asked] = pending(w, taskId);
-        if (asked) return allow(w, task, asked, at);
+        if (asked) return allow(w, task, asked, at, push);
         // Pressed twice, or on two devices.
-        if (w.mergeApproval(taskId, headSha)) return;
+        const given = w.mergeApproval(taskId, headSha);
+        if (given && push) w.setPushWish(given.id, push);
+        if (given) return;
       }
       requireReview(task, headSha);
-      allow(w, task, requestFor(w, task, headSha, null, at), at);
+      allow(w, task, requestFor(w, task, headSha, null, at), at, push);
     },
     ask: (w, task, headSha, at) => void requestFor(w, task, headSha, null, at),
     sendBack,
@@ -261,6 +264,7 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
       const approval = need(store.read.approval(params.id), 'approval');
       const { detail, taskId } = approval;
       if (detail.kind !== 'merge' || taskId === null) {
+        if (body.push) throw new OrcError('invalid', 'Only an approved merge can be pushed');
         if (!turnApproval) throw new OrcError('expired', NO_LONGER);
         return turnApproval(request, visitor);
       }
@@ -272,7 +276,7 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
         const at = clock();
         const task = needTask(w, taskId);
         requireHead(task, detail.headSha);
-        if (body.decision === 'allow') allow(w, task, approval, at);
+        if (body.decision === 'allow') allow(w, task, approval, at, body.push);
         else decline(w, task, approval, detail.headSha, at);
       });
       return { ok: true };

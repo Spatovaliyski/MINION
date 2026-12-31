@@ -142,7 +142,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
   const isManagers = !task && role === LEAD_ROLE && !hasEnded;
   const workers = isManagers && !isAway ? awaitedBy(data) : null;
   // A merge belongs to a task and to no turn, so no transcript has it. The Manager's chat is where the owner looks.
-  const merges = isManagers ? data.approvals.filter(({ detail }) => detail.kind === 'merge') : [];
+  const merges = isManagers ? data.approvals.filter(({ detail }) => detail.kind === 'merge' || detail.kind === 'push') : [];
   // All of the project: this is where the owner looks. In the other chats a question stands where it was asked.
   const questions = isManagers ? data.questions.filter(({ audience }) => audience === 'owner') : [];
   const dock = useQuestionDock(questions);

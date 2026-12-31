@@ -1,11 +1,14 @@
-import type { ApprovalDetail, ApprovalStatus, ApprovalView } from '@orc/contracts';
+import type { ApprovalDetail, ApprovalStatus, ApprovalView, PushView } from '@orc/contracts';
 import classnames from 'classnames';
+import { PushCommits } from 'components/PushCommits';
+import { PushDialog } from 'components/PushDialog';
 import { Badge } from 'components/ui/Badge';
 import { Button } from 'components/ui/Button';
 import { Card } from 'components/ui/Card';
 import { useDecisions } from 'hooks/useDecisions';
 import { useEnvironment } from 'hooks/useEnvironment';
 import { useProject } from 'hooks/useLive';
+import { usePush } from 'hooks/usePush';
 import { useTaskAddress } from 'hooks/useTaskAddress';
 import { useTaskDiff } from 'hooks/useTaskDiff';
 import { useToast } from 'hooks/useToast';
@@ -14,6 +17,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { SHOW_CHANGES } from 'utils/paths';
+import { choiceOf } from 'utils/push';
 import cssClasses from './ApprovalCard.scss';
 
 const DECIDED_TONE: Record<Exclude<ApprovalStatus, 'pending'>, Badge.Tone> = { allowed: 'ok', denied: 'danger', expired: 'neutral' };
@@ -24,7 +28,8 @@ const SHORT_SHA = 7;
 const toText = (input: unknown): string => (typeof input === 'string' ? input : (JSON.stringify(input, null, 2) ?? ''));
 
 type MergeDetail = Extract<ApprovalDetail, { kind: 'merge' }>;
-type AgentDetail = Exclude<ApprovalDetail, MergeDetail>;
+type PushDetail = Extract<ApprovalDetail, { kind: 'push' }>;
+type AgentDetail = Exclude<ApprovalDetail, MergeDetail | PushDetail>;
 
 // Everything below was written by an agent, so it is shown as plain text and never as markup.
 function Detail({ detail, isWhole }: { detail: AgentDetail; isWhole: boolean }) {
@@ -129,6 +134,8 @@ function Merge({ approval, detail }: { approval: ApprovalView; detail: MergeDeta
   const { t } = useTranslation();
   const { addToast } = useToast();
   const { busy, decide } = useDecisions();
+  const { push } = usePush(approval.projectId);
+  const [shown, setShown] = React.useState<PushView | null>(null);
   const { linkTo } = useTaskAddress();
   // A merge always belongs to a task.
   const taskId = approval.taskId!;
@@ -139,6 +146,15 @@ function Merge({ approval, detail }: { approval: ApprovalView; detail: MergeDeta
   const passed = new Set(project?.gateRuns.filter(run => run.taskId === taskId && run.sha === detail.headSha && run.status === 'passed').map(run => run.gate)).size;
   const added = files?.reduce((sum, file) => sum + (file.added ?? 0), 0) ?? 0;
   const removed = files?.reduce((sum, file) => sum + (file.removed ?? 0), 0) ?? 0;
+
+  // Where work goes online by itself, the merge alone does it.
+  const canPush = push !== null && push.remote !== null && project?.project.pushPolicy === 'ask';
+  const approveAndPush = async (view: PushView) => {
+    const name = view.remote?.name;
+    const isDone = await decide(approval, 'allow', choiceOf(view) ?? undefined);
+    setShown(null);
+    if (isDone) addToast({ kind: 'success', message: t('push.approved', { name }) });
+  };
 
   const reject = async () => {
     // A rejected merge is not over, and nothing on the page would say what comes next.
@@ -157,6 +173,12 @@ function Merge({ approval, detail }: { approval: ApprovalView; detail: MergeDeta
           <Button kind="decision" loading={busy} onClick={() => void decide(approval, 'allow')}>
             {t('needs.approve_merge')}
           </Button>
+          {canPush && (
+            // What waits already goes along, so it is shown first.
+            <Button disabled={busy} onClick={() => (push.list.count > 0 ? setShown(push) : void approveAndPush(push))}>
+              {t('push.approve')}
+            </Button>
+          )}
           <Button disabled={busy} onClick={() => void reject()}>
             {t('needs.reject_merge')}
           </Button>
@@ -188,6 +210,38 @@ function Merge({ approval, detail }: { approval: ApprovalView; detail: MergeDeta
           <p className={cssClasses.text}>{detail.recommendation || t('needs.recommended')}</p>
         </div>
       )}
+      <PushDialog push={shown} isApproval busy={busy} onConfirm={view => void approveAndPush(view)} onClose={() => setShown(null)} />
+    </Frame>
+  );
+}
+
+function Push({ approval, detail }: { approval: ApprovalView; detail: PushDetail }) {
+  const { t } = useTranslation();
+  const { busy, decide } = useDecisions();
+  const { project } = useProject(approval.projectId);
+  const { remote, why, reason } = detail;
+
+  return (
+    <Frame
+      label={approval.title}
+      kind={t('needs.approval.push', { name: remote.name })}
+      heading={project?.project.name ?? approval.title}
+      actions={
+        <>
+          <Button kind="decision" loading={busy} onClick={() => void decide(approval, 'allow')}>
+            {t('push.confirm')}
+          </Button>
+          <Button disabled={busy} onClick={() => void decide(approval, 'deny')}>
+            {t('push.not_now')}
+          </Button>
+        </>
+      }
+    >
+      <div className={cssClasses.body}>
+        <p>{t(`push.why.${why}`)}</p>
+        {reason && <p className={cssClasses.text}>{t('push.reason', { reason })}</p>}
+        <PushCommits list={detail} remote={remote} />
+      </div>
     </Frame>
   );
 }
@@ -207,7 +261,9 @@ export function ApprovalCard({ approval }: ApprovalCard.Props) {
     );
   }
 
-  return detail.kind === 'merge' ? <Merge approval={approval} detail={detail} /> : <Action approval={approval} detail={detail} />;
+  if (detail.kind === 'merge') return <Merge approval={approval} detail={detail} />;
+  if (detail.kind === 'push') return <Push approval={approval} detail={detail} />;
+  return <Action approval={approval} detail={detail} />;
 }
 
 export namespace ApprovalCard {

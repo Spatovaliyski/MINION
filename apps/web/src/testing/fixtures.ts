@@ -12,6 +12,7 @@ import type {
   Overview,
   ProjectSnapshot,
   ProjectView,
+  PushView,
   QuestionView,
   Role,
   RouteResponse,
@@ -40,6 +41,7 @@ export const project = (o: Partial<ProjectView> = {}): ProjectView => ({
   baseBranch: 'main',
   mode: 'team',
   mergePolicy: 'manual',
+  pushPolicy: 'ask',
   leadReviews: true,
   approvalMode: 'ask',
   maxTurnsPerHour: 30,
@@ -103,6 +105,7 @@ export const task = (o: Partial<TaskView> = {}): TaskView => ({
   priority: 0,
   reportsToOwner: false,
   leadReviews: true,
+  mayPush: false,
   model: null,
   dependsOn: [],
   correctivePasses: 0,
@@ -288,3 +291,25 @@ export const textItem = (seq: number, o: Partial<Extract<TimelineItem, { kind: '
   final: true,
   ...o,
 });
+
+/** Two commits that wait: one of the task t1 and one that MINION didn't make. */
+export const push = (o: Partial<PushView> = {}): PushView => ({
+  remote: { name: 'GitHub', address: 'github.com/owner/demo', branch: 'main' },
+  problem: null,
+  headSha: 'd'.repeat(40),
+  list: {
+    fromSha: 'c'.repeat(40),
+    count: 2,
+    others: 1,
+    commits: [
+      { sha: 'd'.repeat(40), title: 'Fix <b>it</b> myself', taskId: null },
+      { sha: 'e'.repeat(40), title: 'Build the login form', taskId: 't1' },
+    ],
+  },
+  taskIds: ['t1'],
+  state: 'idle',
+  failure: null,
+  ...o,
+});
+/** All of it is there already. */
+export const pushed = (o: Partial<PushView> = {}): PushView => push({ list: { fromSha: 'd'.repeat(40), count: 0, others: 0, commits: [] }, taskIds: [], ...o });

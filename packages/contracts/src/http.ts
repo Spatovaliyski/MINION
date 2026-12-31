@@ -8,6 +8,7 @@ import {
   authKindSchema,
   idSchema,
   mergePolicySchema,
+  pushPolicySchema,
   projectModeSchema,
   providerIdSchema,
   roleNameSchema,
@@ -25,6 +26,7 @@ import { homeNetworkSchema, homePairingSchema, typedCodeSchema } from './home.ts
 import { phoneAccessSchema } from './phone.ts';
 import { MAX_PICTURE_BODY_BYTES, newPicturesSchema } from './pictures.ts';
 import { earlierRoleSchema, MAX_GOAL, newTeamSchema, projectScanSchema, proposalAccountSchema, teamProposalSchema } from './proposal.ts';
+import { pushChoiceSchema, pushViewSchema } from './push.ts';
 import { questionAnswerSchema } from './question.ts';
 import { roleInputSchema, roleSchema } from './roles.ts';
 import { generalSettingsPatchSchema, machineSettingsPatchSchema, settingsSchema } from './settings.ts';
@@ -85,7 +87,14 @@ const queryNumber = () => z.coerce.number<number>().int();
 /** Which owner action needs what. `headSha` is the commit the owner saw: another one gives `stale`. */
 export const taskActionSchema = z.discriminatedUnion('action', [
   /** Approve the merge, with or without a recommendation from the lead. */
-  z.strictObject({ action: z.literal('approve_merge'), headSha: shaSchema }),
+  z.strictObject({
+    action: z.literal('approve_merge'),
+    headSha: shaSchema,
+    /** "Approve and push": what the owner saw waiting. It is pushed after the merge has landed, together with this task and nothing else. */
+    push: pushChoiceSchema.optional(),
+  }),
+  /** Whether the Manager may push the work of this task once without asking. `conflict` for one that is over, unless its merge isn't pushed yet. */
+  z.strictObject({ action: z.literal('allow_push'), allowed: z.boolean() }),
   /** The end of a report task. `stale` when a newer one was handed in than the one that was shown. */
   z.strictObject({ action: z.literal('accept_report'), reportId: idSchema }),
   /** `reportId`: the report that the message is about. `stale` when a newer one was handed in. */
@@ -406,7 +415,7 @@ export const routes = {
     params: byId,
     /**
      * The approval mode has its own route, because only the PC may change it. For the same reason another
-     * device can only set the merge policy to `manual`: anything else is `forbidden`. With another policy,
+     * device can only set the merge policy to `manual` and the push policy to `ask`: anything else is `forbidden`. With another merge policy,
      * it can't set `leadReviews` to true either, here and for a task.
      */
     body: atLeastOne(
@@ -415,6 +424,7 @@ export const routes = {
         /** The first change to `direct` makes that agent, with the accounts of the Manager. */
         mode: projectModeSchema.optional(),
         mergePolicy: mergePolicySchema.optional(),
+        pushPolicy: pushPolicySchema.optional(),
         /** Counts at once for all open tasks without a choice of their own, also for those in review. */
         leadReviews: z.boolean().optional(),
         maxTurnsPerHour: z.number().int().min(1).max(1000).optional(),
@@ -481,6 +491,10 @@ export const routes = {
     params: byId,
     response: projectSnapshotSchema,
   }),
+  /** What is merged and not on the remote yet, as far as this computer knows. Doesn't ask the remote. */
+  getPush: route({ method: 'GET', path: '/api/projects/:id/push', access: 'device', params: byId, response: pushViewSchema }),
+  /** Exactly what was shown. Answers before the push has ended, see `push.changed`. */
+  push: route({ method: 'POST', path: '/api/projects/:id/push', access: 'device', params: byId, body: pushChoiceSchema, response: pushViewSchema }),
   listRoles: route({
     method: 'GET',
     path: '/api/projects/:id/roles',
@@ -778,8 +792,15 @@ export const routes = {
     access: 'device',
     params: byId,
     body: z
-      .strictObject({ decision: z.enum(['allow', 'deny']), headSha: shaSchema.optional(), remember: z.literal(true).optional() })
-      .refine(({ decision, remember }) => !remember || decision === 'allow', 'Only an allowed command can be remembered'),
+      .strictObject({
+        decision: z.enum(['allow', 'deny']),
+        headSha: shaSchema.optional(),
+        remember: z.literal(true).optional(),
+        /** Of a merge, as in `approve_merge`. */
+        push: pushChoiceSchema.optional(),
+      })
+      .refine(({ decision, remember }) => !remember || decision === 'allow', 'Only an allowed command can be remembered')
+      .refine(({ decision, push }) => !push || decision === 'allow', 'Only an approved merge can be pushed'),
     response: ok,
   }),
   /** Newest first. New ones come only from `decideApproval`. */
