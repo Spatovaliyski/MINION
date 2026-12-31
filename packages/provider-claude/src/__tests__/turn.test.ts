@@ -93,6 +93,31 @@ describe('a turn', () => {
     expect(bench.seen('pid')).toHaveLength(1);
   });
 
+  describe('what fills the conversation', () => {
+    const categories = [{ id: 'messages', name: 'Messages', tokens: 900, kind: 'used' }];
+    const FAKE_CONTEXT = JSON.stringify({ categories, totalTokens: 900, maxTokens: 400_000 });
+
+    it('is asked for after the result, without counting anything at Anthropic', async () => {
+      bench.fake('ok', { FAKE_CONTEXT });
+      expect(doneOf(await bench.run())).toEqual({ type: 'done', outcome: 'ok', text: 'All done', sessionCostUsd: 0.5, context: { used: 900, window: 400_000, parts: [{ id: 'messages', name: 'Messages', size: 900, kind: 'used' }] } });
+      expect(bench.seen('get_context_usage')).toEqual([{ subtype: 'get_context_usage', detail: 'summary' }]);
+    });
+
+    it.each(['context-hang', 'context-unknown', 'ok'])('changes nothing about the turn without an answer: %s', async mode => {
+      bench.fake(mode, { FAKE_EXIT: '0' });
+      const events = await bench.run();
+      expect(doneOf(events)).toEqual({ type: 'done', outcome: 'ok', text: 'All done', sessionCostUsd: 0.5 });
+      expect(bench.seen('get_context_usage')).toHaveLength(1);
+      expect(bench.logs).toEqual([]);
+    });
+
+    it('is not asked for when the model never answered', async () => {
+      bench.fake('signed-out', { FAKE_CONTEXT });
+      expect(doneOf(await bench.run())).not.toHaveProperty('context');
+      expect(bench.seen('get_context_usage')).toEqual([]);
+    });
+  });
+
   it('shows that it is alive during long thinking, but not more than once per second', async () => {
     bench.fake('thinking');
     let alive = 0;

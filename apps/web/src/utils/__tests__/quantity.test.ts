@@ -1,4 +1,4 @@
-import { formatBytes, formatElapsed, formatGigabytes, formatMinutes, formatTokens, formatTokensShort } from '../quantity';
+import { formatBytes, formatElapsed, formatGigabytes, formatMinutes, formatShare, formatTokens, formatTokensShort } from '../quantity';
 
 it.each([
   [2 * 1024 ** 3, '2.0 GB'],
@@ -51,4 +51,8 @@ it.each([
   [-5_000, '<1 min'],
 ])('should write %d ms in minutes as %s', (ms, text) => {
   expect(formatMinutes(ms)).toBe(text);
+});
+
+it('should give a share with one decimal, so that small parts of a whole differ', () => {
+  expect([formatShare(0.5805), formatShare(0.009), formatShare(0)]).toEqual(['58.1%', '0.9%', '0.0%']);
 });

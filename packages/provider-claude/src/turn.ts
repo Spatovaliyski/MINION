@@ -1,5 +1,6 @@
 import { query, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { OrcError, type AgentEvent, type Approve, type DoneEvent, type Log, type Ms, type Platform, type QuotaWindow, type TurnApprovalDetail, type TurnRequest } from '@orc/contracts';
+import { readContext, type ContextReading } from './context.ts';
 import { Inbox } from './inbox.ts';
 import { Redactor } from './redact.ts';
 import { turnOptions } from './session.ts';
@@ -13,8 +14,10 @@ export interface Timing {
   settleMs: Ms;
   /** For a clean exit after a stop, before the whole tree is ended. */
   stopMs: Ms;
+  /** For saying what fills the conversation, after the result. It takes a few milliseconds, and the next turn waits for it. */
+  contextMs: Ms;
 }
-export const DEFAULT_TIMING: Timing = { startMs: 120_000, settleMs: 10_000, stopMs: 1500 };
+export const DEFAULT_TIMING: Timing = { startMs: 120_000, settleMs: 10_000, stopMs: 1500, contextMs: 1000 };
 
 /** What a start needs, and what can go wrong before one. */
 export interface Prepared {
@@ -24,14 +27,14 @@ export interface Prepared {
 }
 
 /**
- * Pictures can only be given as a message of their own, next to the text. A turn without any sends
- * its prompt as before.
+ * Not a plain text: pictures need a message of their own, and the SDK would close the program's input at the
+ * result. It stays open until `held`, so that the program can still be asked something then.
  */
-const promptOf = ({ prompt, images }: TurnRequest): string | AsyncIterable<SDKUserMessage> => {
-  if (!images?.length) return prompt;
+const promptOf = ({ prompt, images = [] }: TurnRequest, held: Promise<void>): AsyncIterable<SDKUserMessage> => {
   const pictures = images.map(({ type, data }) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: type, data } }));
   return (async function* () {
     yield { type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'text', text: prompt }, ...pictures] } };
+    await held;
   })();
 };
 
@@ -56,7 +59,7 @@ export interface TurnContext {
 /** How much of its limits an account has used changes with every turn, and nobody else may ask while one runs. */
 const USAGE_EVERY_MS = 5 * 60_000;
 
-type Incoming = SDKMessage | { type: 'usage'; windows: QuotaWindow[] };
+type Incoming = SDKMessage | { type: 'usage'; windows: QuotaWindow[] } | { type: 'context'; reading: ContextReading };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -82,6 +85,7 @@ export async function* runTurn(context: TurnContext, request: TurnRequest, appro
   let interrupted = false;
   let crash = '';
   let timer: NodeJS.Timeout | undefined;
+  const input = Promise.withResolvers<void>();
 
   /** Ends the program although it hasn't finished. The events read so far are still delivered. */
   const halt = async (graceMs: Ms) => {
@@ -103,8 +107,19 @@ export async function* runTurn(context: TurnContext, request: TurnRequest, appro
     if (windows && windows.length > 0) inbox.push({ type: 'usage', windows });
   };
 
+  /** From what Claude Code has at hand: `summary` counts nothing at Anthropic. Without an answer the total is still known. */
+  const askContext = async (stream: Query) => {
+    let limit: NodeJS.Timeout | undefined;
+    const late = new Promise<null>(resolve => (limit = setTimeout(() => resolve(null), timing.contextMs)));
+    const answer = await Promise.race([stream.getContextUsage({ detail: 'summary' }).catch(() => null), late]);
+    clearTimeout(limit);
+    const reading = readContext(answer, request.cwd);
+    if (reading) inbox.push({ type: 'context', reading });
+  };
+
   const read = async (stream: Query) => {
     let finished = false;
+    let hasAnswered = false;
     let askedAt = -Infinity;
     try {
       for await (const message of stream) {
@@ -112,6 +127,7 @@ export async function* runTurn(context: TurnContext, request: TurnRequest, appro
         // A result that only comes because of the stop says nothing about the work.
         if (message.type === 'result' && interrupted) continue;
         inbox.push(message);
+        if (message.type === 'assistant' && !message.error && message.parent_tool_use_id === null) hasAnswered = true;
         // Only once the model has answered. Before that the login may not even work.
         if (message.type === 'assistant' && !message.error && performance.now() - askedAt > USAGE_EVERY_MS) {
           askedAt = performance.now();
@@ -121,10 +137,13 @@ export async function* runTurn(context: TurnContext, request: TurnRequest, appro
         finished = true;
         // Not extended by later messages, or a talkative program would never end.
         timer = setTimeout(() => void halt(0), timing.settleMs);
+        // Not awaited, because the answer comes through this same loop.
+        void (hasAnswered ? askContext(stream) : Promise.resolve()).finally(input.resolve);
       }
     } catch (error) {
       crash ||= messageOf(error);
     } finally {
+      input.resolve();
       clearTimeout(timer);
       inbox.close();
     }
@@ -151,13 +170,14 @@ export async function* runTurn(context: TurnContext, request: TurnRequest, appro
         void halt(0);
       }, timing.startMs);
       session = query({
-        prompt: promptOf(request),
+        prompt: promptOf(request, input.promise),
         options: turnOptions({ exe, env, child, request, approve: ask, abort, commandSandbox: context.commandSandbox, dataDir: context.dataDir, tempDir: context.tempDir }),
       });
       void read(session);
 
       for (let message = await inbox.next(); message; message = await inbox.next()) {
         if (message.type === 'usage') yield { type: 'quota', windows: message.windows };
+        else if (message.type === 'context') translator.measured(message.reading);
         else yield* translator.accept(message);
         if (translator.waitsForLimit) await halt(0);
       }

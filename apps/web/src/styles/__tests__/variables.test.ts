@@ -59,7 +59,7 @@ const PAIRS: readonly (readonly [string, string])[] = [
 ];
 
 /** Shapes whose colour says something: a quota, a share of the tasks, a switch. */
-const BARS = ['accent-bar', 'pipe-bar', 'ok', 'warn-bar', 'danger-bar', 'switch-off'];
+const BARS = ['accent-bar', 'pipe-bar', 'ok', 'warn-bar', 'danger-bar', 'switch-off', ...['violet', 'blue', 'teal', 'slate', 'amber', 'green', 'pink', 'brown'].map(name => `chart-${name}`)];
 
 describe.each(['light', 'dark'] as const)('colours of the %s theme', name => {
   const theme = themeOf(name);

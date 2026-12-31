@@ -127,6 +127,25 @@ export const tokenUseSchema = z.object({
 export type TokenUse = z.infer<typeof tokenUseSchema>;
 
 /**
+ * One kind of thing in a conversation. `used` takes room. `buffer` is kept free for summing up and `free` is
+ * what is left. `deferred` is loaded only when it is needed, so it takes no room and is in no total.
+ */
+export const contextPartSchema = z.object({
+  /** The provider's stable name, such as `mcp_tools`. Null when it gave none. */
+  id: z.string().nullable(),
+  kind: z.enum(['used', 'free', 'buffer', 'deferred']),
+  /** What the provider calls it, for an `id` that we don't know. */
+  name: z.string(),
+  /** In tokens, as for `items`. */
+  size: z.number().int().nonnegative(),
+  /** The single tools, skills or files, the largest first. From outside, so the adapter limits them. */
+  items: z.array(z.object({ name: z.string(), size: z.number().int().nonnegative() })).optional(),
+  /** How many there are. More than `items` when that was cut. */
+  itemCount: z.number().int().positive().optional(),
+});
+export type ContextPart = z.infer<typeof contextPartSchema>;
+
+/**
  * How full a conversation is: what the last request told the model and what it answered. The size as
  * it stands, never a sum over requests or turns.
  */
@@ -135,6 +154,14 @@ export const contextUseSchema = z.object({
   used: z.number().int().positive().nullable(),
   /** The room the model has, in the same tokens. Null: the provider did not say. */
   window: z.number().int().positive().nullable(),
+  /** What it is made of. Left out when the provider only named the total. Everything below is, for older sessions, too. */
+  parts: z.array(contextPartSchema).optional(),
+  /** The size at which the provider sums the conversation up by itself. */
+  compactAt: z.number().int().positive().optional(),
+  /** The end of the turn that these numbers are from. */
+  at: msSchema.optional(),
+  /** When it was last summed up. */
+  compactedAt: msSchema.optional(),
 });
 export type ContextUse = z.infer<typeof contextUseSchema>;
 

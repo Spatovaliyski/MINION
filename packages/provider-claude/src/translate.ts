@@ -2,6 +2,7 @@ import { isAbsolute, relative } from 'node:path';
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { skillOfPath, type AgentEvent, type CommandShell, type DoneEvent, type Ms, type QuotaWindow, type SeenPicture, type TurnApprovalDetail, type TurnRequest } from '@orc/contracts';
 import type { Redactor } from './redact.ts';
+import type { ContextReading } from './context.ts';
 import { errorKindOf, reasonOf, type Failure } from './failure.ts';
 import { describeWindow, fromRateLimit, fromUnix } from './quota.ts';
 import { TurnTokens } from './tokens.ts';
@@ -47,6 +48,9 @@ export class Translator {
   #lastError: Failure | null = null;
   #result: SDKResultMessage | null = null;
   readonly #tokens = new TurnTokens();
+  /** What Claude Code said about the conversation after its result. */
+  #measured: ContextReading | null = null;
+  #compactedAt: Ms | null = null;
 
   constructor(options: TranslatorOptions) {
     this.#options = options;
@@ -55,6 +59,11 @@ export class Translator {
 
   /** Claude Code would now wait for hours until the limit resets. The scheduler does that better. */
   waitsForLimit = false;
+
+  /** Holds until the conversation goes on. */
+  measured(reading: ContextReading): void {
+    this.#measured = reading;
+  }
 
   *accept(message: SDKMessage): Generator<AgentEvent> {
     let isSilent = message.type !== 'result';
@@ -87,7 +96,11 @@ export class Translator {
           this.waitsForLimit = true;
         }
         // What the last request read is gone. The next one says what is there now.
-        if (message.subtype === 'compact_boundary') this.#tokens.context = message.compact_metadata.post_tokens || null;
+        if (message.subtype === 'compact_boundary') {
+          this.#tokens.context = message.compact_metadata.post_tokens || null;
+          this.#measured = null;
+          this.#compactedAt = (this.#options.now ?? Date.now)();
+        }
         return;
 
       case 'stream_event':
@@ -106,6 +119,7 @@ export class Translator {
         this.#lastError = null;
         this.#limited = false;
         this.#usedUp.clear();
+        this.#measured = null;
         const messageId = message.message.id ?? message.uuid;
         this.#tokens.request(messageId, message.message.usage);
         this.#answerModel = message.message.model ?? this.#answerModel;
@@ -164,6 +178,7 @@ export class Translator {
       ...(result && result.total_cost_usd > 0 ? { sessionCostUsd: result.total_cost_usd } : {}),
       ...(usage && { usage }),
       ...this.#context(),
+      ...(this.#compactedAt !== null && { compactedAt: this.#compactedAt }),
     };
 
     if (interrupted && !result) return { type: 'done', outcome: 'interrupted', text: 'The turn was stopped.', ...spent };
@@ -195,11 +210,17 @@ export class Translator {
   }
 
   #context(): Pick<DoneEvent, 'context'> {
+    const { windows, request, redact } = this.#options;
+    const key = `${request.account.id} ${this.#sessionModel}`;
+    if (this.#measured) {
+      // Can be less than the model has: Claude Code may keep a conversation smaller. A turn without an answer needs the same number.
+      windows?.set(key, this.#measured.window);
+      const clean = <T extends { name: string }>(named: T): T => ({ ...named, name: redact(named.name) });
+      return { context: { ...this.#measured, parts: this.#measured.parts.map(part => ({ ...clean(part), ...(part.items && { items: part.items.map(clean) }) })) } };
+    }
     const tokens = this.#tokens.context;
     if (tokens === undefined) return {};
     if (tokens === null) return { context: null };
-    const { windows, request } = this.#options;
-    const key = `${request.account.id} ${this.#sessionModel}`;
     const reported = this.#result && windowOf(this.#result.modelUsage, this.#answerModel, this.#sessionModel);
     if (reported) windows?.set(key, reported);
     return { context: { used: tokens, window: reported || windows?.get(key) || null } };
