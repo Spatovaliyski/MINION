@@ -42,7 +42,7 @@
 .jump {
   bottom: $space-md;
   border-radius: $radius-pill;
-  box-shadow: $shadow-overlay;
+  box-shadow: $shadow-pill;
 
   // It lies over the list, so it is never see-through, hovered or not.
   &.jump {

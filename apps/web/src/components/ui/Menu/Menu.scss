@@ -111,6 +111,43 @@
   line-height: $line-sm;
 }
 
+// Its rows are as wide as those of the list itself.
+.group {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+
+  & + & {
+    margin-top: $space-2xs;
+    padding-top: $space-2xs;
+    border-top: $border-width solid $color-border;
+  }
+
+  // A list that scrolls back to the first row of a group brings its heading along.
+  > .heading + .item {
+    scroll-margin-top: $heading-height;
+  }
+}
+
+.heading {
+  display: flex;
+  align-items: flex-end;
+  height: $heading-height;
+  padding: 0 $space-md $space-2xs;
+  color: $color-ink-muted;
+  font-size: $font-xs;
+  font-weight: $weight-medium;
+}
+
+.clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: $line-md;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: $weight-regular;
+}
+
 .danger {
   color: $color-danger-ink;
 

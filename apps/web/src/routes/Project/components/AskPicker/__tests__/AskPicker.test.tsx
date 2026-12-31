@@ -37,12 +37,28 @@ describe('AskPicker', () => {
     await setup();
 
     fireEvent.click(picker());
-    expect(options().map(option => [option.textContent, option.getAttribute('aria-checked')])).toEqual([
-      ['composer.ask.lead', 'true'],
-      ['composer.ask.role', 'false'],
-      ['composer.ask.role', 'false'],
-      ['composer.ask.worker', 'false'],
+    const rowsOf = (group: string) => within(screen.getByRole('group', { name: group })).getAllByRole('menuitemradio');
+    const shown = (row: HTMLElement) => [row.textContent, row.getAttribute('aria-label'), row.getAttribute('aria-checked')];
+    expect(rowsOf('composer.ask.team').map(shown)).toEqual([
+      ['Manager', 'composer.ask.lead', 'true'],
+      ['Frontend', 'composer.ask.role', 'false'],
+      ['Tester', 'composer.ask.role', 'false'],
     ]);
+    // The mark of its state, then the task and whose it is.
+    expect(rowsOf('composer.ask.at_work').map(shown)).toEqual([['task.status.workingBuild the login formFrontend', 'composer.ask.worker', 'false']]);
+    const [atWork] = rowsOf('composer.ask.at_work');
+    expect(atWork!.title).toBe('Build the login form');
+    expect(document.getElementById(atWork!.getAttribute('aria-describedby')!)!.textContent).toBe('task.status.working');
+  });
+
+  it('should have no group for agents at work while nobody works on a task', async () => {
+    await setup('/projects/p1', { 'GET /api/projects/p1/snapshot': snapshot({ ...views, sessions: [session()] }) });
+
+    fireEvent.click(picker());
+
+    expect(screen.getByRole('group', { name: 'composer.ask.team' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'composer.ask.at_work' })).toBeNull();
+    expect(screen.queryByText('composer.ask.at_work')).toBeNull();
   });
 
   it.each([
