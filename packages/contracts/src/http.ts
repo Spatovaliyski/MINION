@@ -135,8 +135,34 @@ const messageShape = z.strictObject({
    * `conflict` for a task that is being merged, or is merged, accepted, closed or cancelled.
    */
   mode: z.enum(['queue', 'interrupt']),
+  /**
+   * An ended chat of the same role. `same`: it goes on, with all that its agent remembers. `summary`: a new
+   * chat starts from its handoff. The chat that is open now ends in the same step as the message is stored.
+   * Refused, and nothing changes: `busy` while that one works, `conflict` when it can't be done, with the
+   * `Continuation` as details. For a chat that is open by now it is a usual message.
+   */
+  goOn: z.strictObject({ sessionId: idSchema, as: z.enum(['same', 'summary']) }).optional(),
 });
 export const sendMessageSchema = messageShape.refine(({ body, pictures }) => body.trim() !== '' || pictures !== undefined, { path: ['body'], message: 'Must not be empty' });
+
+/**
+ * Why nobody can go on with an ended chat. `task`: it belongs to a task. `role_gone`, `role_off`: its role was
+ * deleted or switched off. `unanswered`: the provider never had it. `lost`: the provider no longer has it. `full`:
+ * it became too long. The rest is about its account, which alone has it: removed, no longer one of the role,
+ * signed out, or paused.
+ */
+export const goOnProblemSchema = z.enum(['task', 'role_gone', 'role_off', 'unanswered', 'lost', 'full', 'account_gone', 'other_account', 'signed_out', 'account_off']);
+export type GoOnProblem = z.infer<typeof goOnProblemSchema>;
+
+export const continuationSchema = z.object({
+  /** Null when it can be tried. Only the provider knows whether it still has the conversation. */
+  problem: goOnProblemSchema.nullable(),
+  /** Whether a new chat can start from its summary. */
+  canSummarize: z.boolean(),
+  /** The open chat of its role works. It has to end its turn before another one can take its place. */
+  isBusy: z.boolean(),
+});
+export type Continuation = z.infer<typeof continuationSchema>;
 
 /** What the message is from now on, as a whole. */
 export const editMessageSchema = z
@@ -630,6 +656,14 @@ export const routes = {
       limit: queryNumber().min(1).max(TIMELINE_PAGE_MAX).default(TIMELINE_PAGE_DEFAULT),
     }),
     response: timelinePageSchema,
+  }),
+  /** Whether the owner can go on with an ended session, see `goOn` of a message. */
+  continuation: route({
+    method: 'GET',
+    path: '/api/projects/:id/sessions/:sessionId/continuation',
+    access: 'device',
+    params: z.object({ id: idSchema, sessionId: idSchema }),
+    response: continuationSchema,
   }),
   /** Archiving ends the session. `busy` while a turn runs. */
   updateSession: route({

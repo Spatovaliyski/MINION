@@ -1,4 +1,4 @@
-import { pictureUrl, UPLOAD_TIMEOUT_MS, type AgentAddress, type Id, type MessageView } from '@orc/contracts';
+import { pictureUrl, UPLOAD_TIMEOUT_MS, type AgentAddress, type Continuation, type Id, type MessageView } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
 export class SessionsService extends HttpClient {
@@ -22,6 +22,11 @@ export class SessionsService extends HttpClient {
     await this.call('interruptSession', { params: { id: sessionId } });
   }
 
+  /** Whether the owner can go on with an ended session. */
+  continuation(projectId: Id, sessionId: Id): Promise<Continuation> {
+    return this.call('continuation', { params: { id: projectId, sessionId } });
+  }
+
   /** Archiving also ends the session. */
   async setArchived(sessionId: Id, archived: boolean): Promise<void> {
     await this.call('updateSession', { params: { id: sessionId }, body: { archived } });
@@ -33,5 +38,7 @@ export namespace SessionsService {
   export type Mode = 'queue' | 'interrupt';
   /** `keepPictures`: those of the message that stay. `pictures`: new ones, each file in base64. */
   export type Change = { body: string; keepPictures: Id[]; pictures?: string[] };
-  export type Outgoing = { idempotencyKey: string; to: AgentAddress; body: string; mode: Mode; pictures?: string[] };
+  /** An ended chat to go on with, itself or as a new one with its summary. */
+  export type GoOn = { sessionId: Id; as: 'same' | 'summary' };
+  export type Outgoing = { idempotencyKey: string; to: AgentAddress; body: string; mode: Mode; pictures?: string[]; goOn?: GoOn };
 }

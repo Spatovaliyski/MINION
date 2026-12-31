@@ -30,6 +30,11 @@ const prompt = (patch: Partial<PromptInput>): string => buildPrompt({ role: 'wor
 /** What the app says itself, as a reader of the prompt would see it. */
 const appLines = (text: string) => text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).filter(line => !line.startsWith('>'));
 
+it('shows the board to a Manager that goes on after a long time', () => {
+  const text = prompt({ role: 'lead', board: '{"tasks":[]}', messages: [{ sender: 'owner', body: 'Where are we?', attempts: 0 }] });
+  expect(text).toMatch(/^The board as it is now\.[^\n]*\n> \{"tasks":\[\]\}\n\nThe owner wrote:\n> Where are we\?$/);
+});
+
 describe('buildInstructions', () => {
   const base = { projectName: 'Shop', tools: toolNames, roleName: 'frontend', roleTitle: 'Developer', roleInstructions: '', projectRules: '', repoRules: null } as const;
 

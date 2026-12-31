@@ -212,6 +212,9 @@ export const roleAddress = (role: string): AgentAddress => (role === LEAD_ROLE ?
 /** The role whose conversation this is. Null for everybody else, the Manager included. */
 export const roleOf = (address: Sender): string | null => (address.startsWith('role:') ? address.slice(5) : null);
 
+/** How the app's note to an agent begins when the owner goes on with an ended chat. The page folds what follows its first line. */
+export const WENT_BACK = 'The owner went back to an earlier chat';
+
 const ANSWER = 'answer:';
 /** The key of the message that answers a question. An answer goes on with a goal, any other message of the owner starts one. */
 export const answerKey = (questionId: Id): string => `${ANSWER}${questionId}`;

@@ -1,0 +1,14 @@
+@use 'styles/variables' as *;
+
+.ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: $space-sm $space-md;
+  padding: $space-md;
+  border-radius: $radius-lg;
+  background: $color-surface-tile;
+  color: $color-ink-subtle;
+  text-align: center;
+}

@@ -139,7 +139,7 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
   const openRoleSession = (projectId: Id, role: string): SessionRecord | null =>
     sessionRecord('s.project_id = @projectId AND s.role = @role AND s.task_id IS NULL AND s.ended_at IS NULL', { projectId, role });
   const lastRoleSession = (projectId: Id, role: string): SessionRecord | null =>
-    sessionRecord('s.project_id = @projectId AND s.role = @role AND s.task_id IS NULL ORDER BY s.rowid DESC LIMIT 1', { projectId, role });
+    sessionRecord('s.project_id = @projectId AND s.role = @role AND s.task_id IS NULL ORDER BY s.ended_at IS NOT NULL, s.ended_at DESC, s.rowid DESC LIMIT 1', { projectId, role });
   const sessionRows = (condition: string, params: Record<string, unknown> = {}): SessionRow[] =>
     many(decodeSession, `${SESSION_SELECT} WHERE ${condition} ORDER BY s.created_at, s.rowid`, params);
 
