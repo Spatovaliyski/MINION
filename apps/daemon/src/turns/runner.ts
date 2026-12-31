@@ -1,6 +1,7 @@
 import { startFailure } from '@orc/core';
 import { worktreeEnv } from '@orc/git';
 import {
+  MAX_SKILLS_USED,
   OrcError,
   TURN_SILENCE_MS,
   type AgentEvent,
@@ -105,7 +106,7 @@ export interface RunnerParts {
   providers: Record<ProviderId, ProviderAdapter>;
   texts: TextStream;
   approvals: Approvals;
-  pictures: Pick<Pictures, 'images' | 'turnEnded'>;
+  pictures: Pick<Pictures, 'images' | 'turnEnded' | 'copySeen'>;
   /** Known only once the server listens. */
   mcpUrl(): string;
   /** The number of running turns has changed. */
@@ -113,6 +114,14 @@ export interface RunnerParts {
   /** For tests. */
   silenceMs?: Ms;
 }
+
+const noteSkills = (w: Writer, sessionId: Id, used: readonly string[], at: Ms): void => {
+  const { skills } = need(w.session(sessionId), 'session');
+  const all = [...new Set([...skills, ...used.map(redact)])].slice(0, MAX_SKILLS_USED);
+  if (all.length === skills.length) return;
+  w.updateSession(sessionId, { skills: all });
+  emitSession(w, sessionId, at);
+};
 
 const sentBy = ({ pictures = [], lostPictures = [] }: TurnPlan) => ({ attached: pictures, lost: lostPictures });
 
@@ -238,7 +247,12 @@ export const createRunner = ({ core, providers, texts, approvals, pictures, mcpU
           if (phase === 'end') openTools.get(callId)?.();
           else if (!openTools.has(callId)) openTools.set(callId, silence.hold());
           const summary = redact(event.summary);
-          store.tx(w => emitIn(w, session, at, 'turn.tool', { turnId, callId, name, summary, phase, ...(ok !== undefined && { ok }) }));
+          const picture = event.picture && pictures.copySeen(event.picture, { cwd: plan.cwd, account });
+          store.tx(w => {
+            if (picture) w.saveSeenPicture({ ...picture, projectId: session.projectId, sessionId: session.id, createdAt: at });
+            emitIn(w, session, at, 'turn.tool', { turnId, callId, name, summary, phase, ...(ok !== undefined && { ok }), ...(picture && { picture }) });
+            if (event.skills) noteSkills(w, session.id, event.skills, at);
+          });
           return;
         }
         case 'quota':

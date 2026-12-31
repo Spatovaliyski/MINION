@@ -40,6 +40,12 @@ export default {
   offline: 'Reconnecting. Your text is kept.',
   sending: 'Sending...',
   ended: 'This session has ended.',
+  facts: {
+    skills: 'Skills used: {{names}}',
+    branch: 'Branch: {{name}}',
+    folder: 'Folder: {{path}}',
+    more: '+{{count}}',
+  },
   policy: {
     manual: 'You approve every merge',
     yours: 'You approve merges, unless you chose otherwise for a task',

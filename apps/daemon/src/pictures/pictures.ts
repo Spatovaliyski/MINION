@@ -1,6 +1,7 @@
 /**
- * The files of the pictures that the owner attached. They lie in the data folder, which agents
- * can't read: they get them with their turn. The database says which of them exist.
+ * The files of the pictures that the owner attached, and copies of those that agents looked at, for the
+ * owner to see. They lie in the data folder, which agents can't read: they get the attached ones with
+ * their turn. The database says which of them exist, and a page can only ask for one by its id.
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -9,7 +10,9 @@ import {
   MAX_PICTURE_BYTES,
   MAX_PICTURE_FAILURES,
   MAX_PICTURE_SIDE,
+  MAX_SEEN_PICTURES_BYTES,
   OrcError,
+  SEEN_PICTURES_KEEP_MS,
   type ErrorKind,
   type Id,
   type Ms,
@@ -17,6 +20,7 @@ import {
   type PictureRefusal,
   type PictureType,
   type PictureView,
+  type SeenPicture,
   type SessionRecord,
   type TurnImage,
   type TurnOutcome,
@@ -24,6 +28,7 @@ import {
 } from '@orc/contracts';
 import type { Core } from '../core.ts';
 import { post } from '../tasks/post.ts';
+import { readSeenFile, type SeenPlaces } from './seenFile.ts';
 
 /** What a provider's refusal of a picture names. A lost connection or an unknown model has the same kind of error. */
 const ABOUT_A_PICTURE = /image|picture/i;
@@ -52,17 +57,22 @@ interface TurnEnding {
 export interface Pictures {
   /** Writes the files of one message or task, before its row is stored. `invalid` when one isn't a picture that can be passed on. */
   keep(uploads: readonly string[] | undefined): PictureView[];
+  /**
+   * Copies a picture that an agent looked at, before the row for it is stored with `saveSeenPicture`. Null when
+   * it isn't one that may be shown: the step in the transcript then stays plain text.
+   */
+  copySeen(picture: SeenPicture, places: SeenPlaces): PictureView | null;
   /** For the request of a turn. */
   images(pictures: readonly PictureRecord[]): TurnImage[];
   /** Null when there is no such picture. */
   file(id: Id): { type: PictureType; data: Buffer } | null;
   /** In the transaction that ends a turn: what became of the pictures that went with it, and of the left out ones that it mentioned. */
   turnEnded(w: Writer, session: SessionRecord, sent: SentPictures, end: TurnEnding, at: Ms): void;
-  /** Removes the files that no message or task has any more. */
+  /** Forgets old copies of what agents looked at, and removes the files that nothing has any more. */
   sweep(): void;
 }
 
-export const createPictures = ({ store, newId, dataDir, log }: Pick<Core, 'store' | 'newId' | 'dataDir' | 'log'>): Pictures => {
+export const createPictures = ({ store, clock, newId, dataDir, log }: Pick<Core, 'store' | 'clock' | 'newId' | 'dataDir' | 'log'>): Pictures => {
   const folder = path.join(dataDir, 'pictures');
   const fileOf = (id: Id): string => path.join(folder, id);
   const read = (id: Id): Buffer => readFileSync(fileOf(id));
@@ -74,17 +84,28 @@ export const createPictures = ({ store, newId, dataDir, log }: Pick<Core, 'store
     return { type: found.type, bytes };
   };
 
+  const write = (type: PictureType, bytes: Buffer): PictureView => {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const id = newId();
+    writeFileSync(fileOf(id), bytes, { mode: 0o600 });
+    return { id, type, bytes: bytes.length };
+  };
+
   return {
     keep: (uploads = []) => {
       // All of them first, so that a refused one leaves no files.
-      const checked = uploads.map(check);
-      if (checked.length === 0) return [];
-      mkdirSync(folder, { recursive: true, mode: 0o700 });
-      return checked.map(({ type, bytes }) => {
-        const id = newId();
-        writeFileSync(fileOf(id), bytes, { mode: 0o600 });
-        return { id, type, bytes: bytes.length };
-      });
+      return uploads.map(check).map(({ type, bytes }) => write(type, bytes));
+    },
+    copySeen: (picture, places) => {
+      try {
+        const bytes = 'data' in picture ? Buffer.from(picture.data, 'base64') : readSeenFile(picture.path, places, dataDir);
+        const found = bytes && checkPicture(bytes);
+        return found && 'type' in found ? write(found.type, bytes) : null;
+      } catch (error) {
+        // Such as deleted meanwhile, or a full disk. The turn goes on without it.
+        log('warn', 'A picture that an agent looked at could not be copied', { error: String(error) });
+        return null;
+      }
     },
     images: pictures =>
       pictures.flatMap(({ id, type }) => {
@@ -97,7 +118,7 @@ export const createPictures = ({ store, newId, dataDir, log }: Pick<Core, 'store
         }
       }),
     file: id => {
-      const picture = store.read.picture(id);
+      const picture = store.read.picture(id) ?? store.read.seenPicture(id);
       if (!picture) return null;
       try {
         return { type: picture.type, data: read(picture.id) };
@@ -117,6 +138,7 @@ export const createPictures = ({ store, newId, dataDir, log }: Pick<Core, 'store
       post(w, newId, { key: `pictures-left-out:${last.id}`, projectId, taskId, sessionId, sender: 'system', recipient: 'owner', body: LEFT_OUT, badge: 'failed', wakes: false }, at);
     },
     sweep: () => {
+      store.tx(w => w.dropSeenPictures({ before: clock() - SEEN_PICTURES_KEEP_MS, maxBytes: MAX_SEEN_PICTURES_BYTES }));
       let files: string[];
       try {
         files = readdirSync(folder);

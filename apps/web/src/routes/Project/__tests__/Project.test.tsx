@@ -35,7 +35,7 @@ describe('an archived session', () => {
   });
 });
 
-it('should show how full the Manager chat is, and start a new one from there', async () => {
+it('should show how full the Manager chat is, and start a new one from the menu alone', async () => {
   const sessions = [session({ context: { used: 50_000, window: 200_000 } })];
   const { daemon } = await openApp('/projects/p1', {
     'GET /api/overview': overview({ sessions }),
@@ -44,13 +44,15 @@ it('should show how full the Manager chat is, and start a new one from there', a
   });
   expect(screen.getByTitle('session.context.tokens').textContent).toContain('session.context.full');
 
-  fireEvent.click(screen.getByRole('button', { name: 'session.context.new_chat' }));
+  expect(screen.queryByRole('button', { name: /new_chat/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'session.menu' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'session.new_chat' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'session.new_chat' }));
   await settle();
 
   expect(daemon.changes().map(({ call }) => call)).toEqual(['POST /api/projects/p1/lead/new-session']);
   expect(screen.queryByRole('dialog')).toBeNull();
-  // The meter leaves with the old chat, so the focus must not stay on it.
+  // Ready to write the first message of the new chat.
   act(() => daemon.sendEvents(event(11, 'session.updated', { session: session({ endedAt: T0 }) })));
   await settle();
   expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'composer.label' }));

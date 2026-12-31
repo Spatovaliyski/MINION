@@ -147,7 +147,7 @@ export const readTimeline = (
           : // The turn is over and nobody will report the end of this call any more.
             turns.get(turnId)?.state === 'running' ? 'running' : 'unknown';
         const summary = calls.findLast(call => call.summary !== '')?.summary ?? '';
-        return { seq, at, kind: 'tool', turnId, callId, name, summary, status };
+        return { seq, at, kind: 'tool', turnId, callId, name, summary, status, ...(end?.picture && { picture: end.picture }) };
       }
       default:
         return null;

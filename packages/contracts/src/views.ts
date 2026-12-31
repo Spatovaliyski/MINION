@@ -129,6 +129,8 @@ export const taskViewSchema = z.object({
   dependsOn: z.array(idSchema),
   correctivePasses: z.number().int(),
   branch: z.string().nullable(),
+  /** The folder its agent works in. Null before it has one, after it was removed, and for a task that ends in a report. */
+  worktree: z.string().nullable(),
   /** Null while the task has no commit of its own. In `review` that means: there is nothing to check or merge, only to close. */
   headSha: shaSchema.nullable(),
   mergeSha: shaSchema.nullable(),
@@ -161,6 +163,8 @@ export const sessionViewSchema = z.object({
   runningTurn: z.object({ id: idSchema, startedAt: msSchema }).nullable(),
   /** As of its last turn. Null while no turn could tell. `used` null: the provider does not report it. */
   context: contextUseSchema.nullable(),
+  /** The names of the skills its agent has used, in the order of their first use, as far as the provider reports that. */
+  skills: z.array(z.string()),
   createdAt: msSchema,
   endedAt: msSchema.nullable(),
   archivedAt: msSchema.nullable(),
@@ -326,6 +330,8 @@ export const timelineItemSchema = z.discriminatedUnion('kind', [
     name: z.string(),
     summary: z.string(),
     status: z.enum(['running', 'ok', 'failed', 'unknown']),
+    /** As in `turn.tool`. */
+    picture: pictureViewSchema.optional(),
   }),
   z.object({
     ...row,

@@ -124,7 +124,7 @@ function Step({ step }: { step: ToolStep }) {
   const hasFailed = step.status === 'failed';
   // Offline nothing new arrives, so a turning spinner would claim more than is known.
   const isStale = useConnection().connection === 'offline' && step.status === 'running';
-  return (
+  const line = (
     <div className={classnames(cssClasses.line, hasFailed && cssClasses.failed)}>
       <span className={cssClasses['step-icon']}>
         {step.status === 'running' && !isStale ? <Spinner size="sm" /> : <CornerDownRight size={14} strokeWidth={1.75} aria-hidden />}
@@ -137,6 +137,15 @@ function Step({ step }: { step: ToolStep }) {
       {(hasFailed || step.status === 'unknown') && <span>{t(`session.step_status.${step.status}`)}</span>}
       {isStale && <span>{t('session.step_status.offline')}</span>}
     </div>
+  );
+  if (!step.picture) return line;
+  const picture = step.summary ? { name: step.summary } : {};
+  return (
+    <>
+      {line}
+      {/* The copy is kept for some time only. After that the line alone says what was read. */}
+      <PictureThumbnails className={cssClasses.seen} pictures={storedPictures([step.picture]).map(stored => ({ ...stored, ...picture }))} hidesMissing />
+    </>
   );
 }
 

@@ -1,7 +1,8 @@
 import { basename } from 'node:path';
 import type { FakeContext, FakeScript, FakeStep } from '../script.ts';
-import { look, sawPictures, say, think } from './pace.ts';
+import { learn, look, sawPictures, say, think } from './pace.ts';
 import { readTask } from './results.ts';
+import { SKETCH } from './sketch.ts';
 
 interface Work {
   /** The file of the task, from its brief. */
@@ -39,8 +40,13 @@ Short and friendly. Every line stands on its own.
 ${isSecondPass ? '\n## Changes\n\nLooked at again after the review.\n' : ''}`;
   return [
     say('I will look at what is there first, so that the new part fits in.'),
+    learn('page-design'),
+    learn('plain-words'),
+    learn('accessible-pages'),
     look('Glob', 'src/**/*'),
     ...(readme === null ? [] : [look('Read', 'README.md')]),
+    say('There is a sketch of the page. I will keep to it.'),
+    { type: 'tool', name: 'Read', summary: 'docs/design/sketch.png', ms: 500, picture: { data: SKETCH } },
     think(2500),
     { type: 'write', path: file, content: notes },
     ...(readme === null || readme.includes(link) ? [] : [{ type: 'write', path: 'README.md', content: `${readme.trimEnd()}\n\n${link}\n` } satisfies FakeStep]),

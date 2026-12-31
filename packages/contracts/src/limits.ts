@@ -59,6 +59,10 @@ export const MAX_TURN_PICTURES = 10;
 export const MAX_TURN_PICTURE_BYTES = 20 * 1024 * 1024;
 /** After this many turns that the provider refused because of a picture, it is left out, or it would block its chat for good. */
 export const MAX_PICTURE_FAILURES = 2;
+/** How long the copy of a picture that an agent looked at is kept, for the owner to see it too. */
+export const SEEN_PICTURES_KEEP_MS = 30 * 24 * 3_600_000;
+/** Of all those copies together. Beyond it the oldest go first. */
+export const MAX_SEEN_PICTURES_BYTES = 500 * 1024 * 1024;
 /** For a request with pictures, which a phone may send over a slow network: the page and the daemon wait this long. */
 export const UPLOAD_TIMEOUT_MS = 3 * 60_000;
 

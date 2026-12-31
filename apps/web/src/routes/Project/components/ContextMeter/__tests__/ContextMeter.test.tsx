@@ -1,14 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { ContextMeter } from '..';
 
 // With its number, so that the share that is shown can be told apart.
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, values?: { pct?: number }) => (values?.pct === undefined ? key : `${key} ${values.pct}`) }) }));
 
-const show = (context: ContextMeter.Props['context']) => {
-  const onNewChat = vi.fn();
-  render(<ContextMeter context={context} provider="codex" onNewChat={onNewChat} />);
-  return { onNewChat };
-};
+const show = (context: ContextMeter.Props['context']) => render(<ContextMeter context={context} provider="codex" />);
 
 describe('ContextMeter', () => {
   it('should show how much of the room is used', () => {
@@ -31,13 +27,5 @@ describe('ContextMeter', () => {
 
     expect(screen.getByText(text)).toBeTruthy();
     expect(screen.queryByText(/session\.context\.full/)).toBeNull();
-  });
-
-  it('should ask for a new chat', () => {
-    const { onNewChat } = show({ used: 1, window: 200_000 });
-
-    fireEvent.click(screen.getByRole('button', { name: 'session.context.new_chat' }));
-
-    expect(onNewChat).toHaveBeenCalledOnce();
   });
 });

@@ -390,6 +390,10 @@ $viewer-width: 960px;
 // The composer grows with its text up to this, so the conversation stays visible.
 $composer-max-height: 240px;
 $composer-min-height: 64px;
+// The button for whom the message is for. A longer name of a role is cut off, so that the sentence beside it has room.
+$ask-width: 180px;
+// The least that the facts beside the policy below the composer need. With less they get a row of their own.
+$facts-width: 340px;
 
 // Motion. Hover, press and what leaves are fast; what arrives takes medium; a large surface slow.
 $duration-fast: 120ms;

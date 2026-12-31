@@ -23,6 +23,7 @@ export * from './roleLibrary.ts';
 export * from './roles.ts';
 export * from './scheduler.ts';
 export * from './settings.ts';
+export * from './skills.ts';
 export * from './store.ts';
 export * from './transition.ts';
 export * from './views.ts';

@@ -1,5 +1,5 @@
 import type { TimelineItem } from '@orc/contracts';
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../../../testing/app';
 import { failWith, type Answers } from '../../../../../testing/daemon';
 import { account, approval, event, groupUsage, message, overview, question, role, session, snapshot, T0, task, textItem } from '../../../../../testing/fixtures';
@@ -251,6 +251,21 @@ describe('Transcript', () => {
     fireEvent.click(screen.getByRole('button', { name: 'session.report_more' }));
     expect(screen.getByText(/Its worker says/)).toBeTruthy();
     expect(screen.getByText('session.tool.get_board')).toBeTruthy();
+  });
+
+  it('should open the picture that a step read, and leave the line alone once it is gone', async () => {
+    const step = (callId: string, summary: string, o: object = {}): TimelineItem => ({ kind: 'tool', seq: 5, at: T0, turnId: 'turn1', callId, name: 'Read', summary, status: 'ok', ...o });
+    await setup([step('c1', 'raw/sheet.png', { picture: { id: 'seen', type: 'image/png', bytes: 40 } }), step('c2', 'README.md')]);
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'raw/sheet.png' }));
+    expect(within(screen.getByRole('dialog', { name: 'raw/sheet.png' })).getByRole('img').getAttribute('src')).toBe('/api/pictures/seen');
+
+    fireEvent.error(screen.getAllByRole('img')[0]!);
+    await settle();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getByText('Read · raw/sheet.png')).toBeTruthy();
+    expect(screen.getByText('Read · README.md')).toBeTruthy();
   });
 
   it('should show the pictures of a message, without an empty text beside them', async () => {
