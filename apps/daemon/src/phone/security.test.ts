@@ -71,7 +71,7 @@ describe('the remote port', () => {
 
   it('lets a phone use no route that belongs to the PC', async () => {
     const names = (Object.keys(routes) as RouteName[]).filter(name => routes[name].access === 'local');
-    expect(names).toEqual(expect.arrayContaining(['createPairing', 'turnOnPhoneAccess', 'turnOffPhoneAccess', 'updateMachineSettings', 'revokeDevice']));
+    expect(names).toEqual(expect.arrayContaining(['createPairing', 'turnOnPhoneAccess', 'turnOffPhoneAccess', 'updateMachineSettings', 'revokeDevice', 'getOpening', 'openProject']));
     for (const name of names) {
       const { method, path } = routes[name];
       const answer = await bench.fromOutside({ method, path: path.replace(/:\w+/g, 'x'), cookie: phone, body: method === 'GET' ? undefined : {} });

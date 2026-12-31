@@ -31,6 +31,7 @@ import { createResources } from './machine/resources.ts';
 import { needProgram } from './machine/setup.ts';
 import { createStorage, type StorageOptions } from './machine/storage.ts';
 import { startUpkeep } from './machine/upkeep.ts';
+import { createOpening } from './opening/opening.ts';
 import { createPictures } from './pictures/pictures.ts';
 import { createNotes } from './memory/notes.ts';
 import { createMerging } from './merging/merging.ts';
@@ -259,6 +260,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
         storage.handlers,
         projects.handlers,
         cloning.handlers,
+        createOpening(core, git),
         createFirstCommit(core, git, overrides.appFolder).handlers,
         proposals.handlers,
         brain.handlers,

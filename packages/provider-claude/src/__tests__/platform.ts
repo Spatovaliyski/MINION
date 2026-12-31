@@ -67,6 +67,8 @@ export const createTestPlatform = (env: () => Record<string, string>) => {
     async privateDir(path) {
       await mkdir(path, { recursive: true });
     },
+    findEditors: () => [],
+    openFolder: unused,
     async openTerminal(_exe, args, options) {
       terminals.push({ args, env: options.env });
     },

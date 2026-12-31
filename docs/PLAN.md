@@ -59,6 +59,7 @@ The probes suggested about 50 corrections. These change the design:
 | 14 | When a worker asks to run a command, you can always allow exactly that command, in the same shell and folder, for all tasks of the project. Commands that name `.git` ask every time, and the project settings list the allowed ones, where you can delete them. An allowed command can still run a script that the agent has changed | The only other way to fewer questions was full access |
 | 15 | A task that rightly changed nothing ends as `closed`, without gates and without a merge. New lead tool: `close_task` | It has no commit, so "gates passed" and "merged" would both be untrue |
 | 16 | A task can be a report: it only reads the project, hands in a text and ends as `accepted`. New lead tool: `accept_report` | Finding something out is work too. It counts as done and is passed on, so `closed` would be untrue as well |
+| 17 | An "Open" menu for a project: its folder in the file manager, a terminal or an editor that is found on the PC, its page at the remote, and the app preview. The same for a task's own folder, without the page and the preview. Only on the PC itself. The page names an entry, and the daemon looks up the folder or address. These programs belong to you: they get your environment and go on when MINION ends | Everything else about a project happens outside MINION, and the way there was long |
 
 Minimum Codex version: 0.162.1, which is what you have. Types come from 0.180.0.
 
