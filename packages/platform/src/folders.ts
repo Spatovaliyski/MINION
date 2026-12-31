@@ -52,6 +52,25 @@ export const removeDir = async (target: string, parent: string): Promise<void> =
 const windowsTool = (systemRoot: string, name: string) => path.win32.join(systemRoot, 'System32', `${name}.exe`);
 
 /**
+ * Changes the permissions of a folder. Windows then writes those of everything inside too, which
+ * can take minutes for a big folder. So there is no time limit: it would stop half way.
+ */
+const setAccess = (folder: string, systemRoot: string, change: string[]) => run(windowsTool(systemRoot, 'icacls'), [folder, ...change], { windowsHide: true });
+
+/** Whether the folder takes no permissions from its parent and gives full access to these accounts. Looks at nothing inside. */
+const isPrivateTo = async (folder: string, systemRoot: string, accounts: string[]): Promise<boolean> => {
+  try {
+    // Not icacls: it prints names in the language of Windows, and this one the ids, or SY and BA for the two known to all.
+    const { stdout } = await run(windowsTool(systemRoot, 'cacls'), [folder, '/S'], { windowsHide: true, timeout: 10_000 });
+    const access = /"(D:P[^"]*)"\s*$/.exec(stdout)?.[1];
+    return access !== undefined && accounts.every(account => access.includes(`(A;OICI;FA;;;${account})`));
+  } catch {
+    // Then they are set again, which is slow but right.
+    return false;
+  }
+};
+
+/**
  * A folder inside a private one that every account of this computer may read, and only its owner
  * change. For programs: the sandbox of Codex can run commands as another account of Windows.
  */
@@ -59,7 +78,7 @@ export const sharedDir = async (folder: string, system: Os, systemRoot: string):
   await mkdir(folder, { recursive: true });
   if (system === 'macos') return;
   const USERS = 'S-1-5-32-545';
-  await run(windowsTool(systemRoot, 'icacls'), [folder, '/grant:r', `*${USERS}:(OI)(CI)RX`], { windowsHide: true, timeout: 10_000 });
+  await setAccess(folder, systemRoot, ['/grant:r', `*${USERS}:(OI)(CI)RX`]);
 };
 
 export const privateDir = async (folder: string, system: Os, systemRoot: string): Promise<void> => {
@@ -69,8 +88,10 @@ export const privateDir = async (folder: string, system: Os, systemRoot: string)
   const { stdout } = await run(windowsTool(systemRoot, 'whoami'), ['/user', '/fo', 'csv', '/nh'], { windowsHide: true, timeout: 10_000 });
   const user = /S-1-[\d-]+/.exec(stdout)?.[0];
   if (!user) throw new OrcError('internal', 'Could not find out which Windows account this is');
+  // At every start, and the data folder can hold hundreds of thousands of files.
+  if (await isPrivateTo(folder, systemRoot, [user, 'SY', 'BA'])) return;
   const SYSTEM = 'S-1-5-18';
   const ADMINISTRATORS = 'S-1-5-32-544';
   const grants = [user, SYSTEM, ADMINISTRATORS].map(id => `*${id}:(OI)(CI)F`);
-  await run(windowsTool(systemRoot, 'icacls'), [folder, '/inheritance:r', '/grant:r', ...grants], { windowsHide: true, timeout: 10_000 });
+  await setAccess(folder, systemRoot, ['/inheritance:r', '/grant:r', ...grants]);
 };
