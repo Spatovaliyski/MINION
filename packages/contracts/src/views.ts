@@ -10,6 +10,7 @@ import {
   holdKindSchema,
   idSchema,
   mergePolicySchema,
+  pushPolicySchema,
   messageBadgeSchema,
   msSchema,
   projectModeSchema,
@@ -67,6 +68,7 @@ export const projectViewSchema = z.object({
   /** Who answers in its chat. What the other one has begun goes on. */
   mode: projectModeSchema,
   mergePolicy: mergePolicySchema,
+  pushPolicy: pushPolicySchema,
   /** False: the owner reviews the results, whatever the policy says. A task can differ, see `TaskView.leadReviews`. */
   leadReviews: z.boolean(),
   approvalMode: approvalModeSchema,
@@ -125,6 +127,8 @@ export const taskViewSchema = z.object({
   reportsToOwner: z.boolean(),
   /** False: the owner has chosen to review it, for this task or for the whole project. Says nothing about a role that reports to the owner. */
   leadReviews: z.boolean(),
+  /** The owner lets the Manager push its work once after the merge, without asking. */
+  mayPush: z.boolean(),
   /** Chosen for this task by the Manager or the owner. Counts only where the role says AUTO_MODEL, see `modelFor`. */
   model: z.string().nullable(),
   dependsOn: z.array(idSchema),

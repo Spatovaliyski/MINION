@@ -276,8 +276,8 @@ export class LiveStore {
   }
 
   private data(): LiveData {
-    const { overview, projects, timelines, notes, signIns } = this.state;
-    return { overview, projects, timelines, notes, signIns };
+    const { overview, projects, timelines, notes, signIns, pushNews } = this.state;
+    return { overview, projects, timelines, notes, signIns, pushNews };
   }
 
   // Reads -------------------------------------------------------------------
@@ -320,7 +320,7 @@ export class LiveStore {
     const { seq, epoch, ...value } = overview;
     this.epoch = epoch;
 
-    let next: LiveState = { ...this.state, ...NO_DATA, signIns: this.state.signIns, overview: { seq, value }, errors: {}, loadingOlder: {} };
+    let next: LiveState = { ...this.state, ...NO_DATA, signIns: this.state.signIns, pushNews: this.state.pushNews, overview: { seq, value }, errors: {}, loadingOlder: {} };
     for (const { entry, apply, code } of answers) {
       if (apply) next = { ...next, ...apply({ ...next, timelines: {} }, next) };
       else next = { ...next, errors: { ...next.errors, [errorKey(entry)]: code } };

@@ -1,4 +1,4 @@
-import type { ApprovalView, Id, TaskAction } from '@orc/contracts';
+import type { ApprovalView, Id, PushChoice, TaskAction } from '@orc/contracts';
 import { useAction } from 'hooks/useAction';
 import type { useErrorToast } from 'hooks/useErrorToast';
 import * as React from 'react';
@@ -13,7 +13,8 @@ type Outcome = Promise<boolean>;
  */
 export const useDecisions: () => {
   busy: boolean;
-  decide: (approval: ApprovalView, decision: DecisionsService.Decision) => Outcome;
+  /** `push`: of a merge that is pushed once it has landed, see `choiceOf`. */
+  decide: (approval: ApprovalView, decision: DecisionsService.Decision, push?: PushChoice) => Outcome;
   /** Allows a command and always allows it from now on. */
   remember: (approval: ApprovalView) => Outcome;
   answer: (questionId: Id, answer: DecisionsService.Answer) => Outcome;
@@ -31,7 +32,7 @@ export const useDecisions: () => {
 
   return {
     busy,
-    decide: (approval, decision) => attempt(() => service.decide(approval, decision)),
+    decide: (approval, decision, push) => attempt(() => service.decide(approval, decision, push)),
     remember: approval => attempt(() => service.remember(approval)),
     answer: (questionId, answer) => attempt(() => service.answer(questionId, answer), { conflict: 'needs.answered_elsewhere' }),
     releaseHold: holdId => attempt(() => service.releaseHold(holdId)),

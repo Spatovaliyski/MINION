@@ -47,6 +47,9 @@ export const useOverview = (): OverviewData | null => useLive(state => state.ove
 /** How the latest sign-in of an account went, as far as this page has heard. */
 export const useSignInNews = (accountId: Id): SignInNews | null => useLive(state => state.signIns[accountId] ?? null);
 
+/** Changes whenever something else may wait to be pushed in the project. See `usePush`. */
+export const usePushNews = (projectId: Id): number => useLive(state => state.pushNews[projectId] ?? 0);
+
 /** One project in full. Loaded while a component that asks for it is mounted. */
 export const useProject: (projectId: Id) => { project: ProjectData | null; error: ErrorCode | null } = projectId => {
   const store = React.useContext(LiveContext);

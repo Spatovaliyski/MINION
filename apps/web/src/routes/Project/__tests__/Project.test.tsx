@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../testing/app';
-import { approval, event, overview, project, session, snapshot, T0, task, textItem } from '../../../testing/fixtures';
+import { approval, event, overview, project, push, session, snapshot, T0, task, textItem } from '../../../testing/fixtures';
 import { installLayout } from '../../../testing/layout';
 
 beforeEach(installLayout);
@@ -65,6 +65,13 @@ it('should say that the Manager waits for its workers, without warning that noth
 
   expect(screen.getByText('teamMap.state.workers')).toBeTruthy();
   expect(screen.queryByText('composer.hint.idle_lead')).toBeNull();
+});
+
+it('should have a request to push in the Manager chat', async () => {
+  const { list, headSha, remote } = push();
+  const approvals = [approval({ turnId: null, title: 'Push main to GitHub', detail: { kind: 'push', headSha: headSha!, remote: remote!, why: 'manager', reason: null, ...list } })];
+  await openApp('/projects/p1', { 'GET /api/projects/p1/snapshot': snapshot({ approvals }) });
+  expect(within(screen.getByRole('main')).getByRole('group', { name: 'Push main to GitHub' })).toBeTruthy();
 });
 
 it('should have a merge that waits for the owner in the Manager chat, with the way to its changes', async () => {

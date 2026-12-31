@@ -77,6 +77,7 @@ export default {
     approve_task: 'Approve a task',
     close_task: 'Close a task',
     accept_report: 'Accept a report',
+    request_push: 'Ask to push',
     ask_owner: 'Ask you a question',
     answer_worker: 'Answer a worker',
     get_diff: 'Read the changes of a task',

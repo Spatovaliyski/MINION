@@ -15,6 +15,7 @@ import {
   type MessageRecord,
   type ProcessRecord,
   type ProjectRecord,
+  type PushChoice,
   type QuestionRecord,
   type QuestionView,
   type QuotaReading,
@@ -36,6 +37,7 @@ import {
   accountsTable,
   accountViewOf,
   approvalsTable,
+  pushesTable,
   commandRulesTable,
   decodeMessage,
   decodeProject,
@@ -450,6 +452,20 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
            ORDER BY decided_at DESC, rowid DESC LIMIT 1)`,
         { taskId, headSha },
       ),
+
+    pushWish: (taskId, headSha) => {
+      // The last decision counts here too.
+      const wish = sql.value<string | null>(
+        `SELECT a.push_wish FROM approvals a WHERE a.status = 'allowed' AND a.id = (
+           SELECT id FROM approvals WHERE task_id = @taskId AND head_sha = @headSha AND kind = 'merge' AND status IN ('allowed','denied')
+           ORDER BY decided_at DESC, rowid DESC LIMIT 1)`,
+        { taskId, headSha },
+      );
+      return typeof wish === 'string' ? (JSON.parse(wish) as PushChoice) : null;
+    },
+    push: projectId =>
+      one(pushesTable.decode, `SELECT ${pushesTable.select('p')} FROM pushes p WHERE p.project_id = @projectId`, { projectId }) ??
+      { projectId, due: null, id: null, choice: null, by: null, state: 'idle', attempts: 0, notBefore: null, failure: null },
 
     commandRules: projectId =>
       many(commandRulesTable.decode, `${COMMAND_RULES} WHERE r.project_id = @projectId ORDER BY r.created_at DESC, r.rowid DESC`, { projectId }),

@@ -11,6 +11,7 @@ const data = (o: { overview?: Parameters<typeof overview>[0]; project?: Partial<
     timelines: { s1: { seq: 10, value: { sessionId: 's1', items: [textItem(5)], nextBefore: null, incomplete: false } } },
     notes: {},
     signIns: {},
+    pushNews: {},
   };
 };
 const run = (events: StoredEvent[], from = data()) => events.reduce(applyEvent, from);

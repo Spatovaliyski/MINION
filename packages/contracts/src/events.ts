@@ -169,6 +169,8 @@ export const eventSchemas = {
   'gate.started': z.object({ run: gateRunViewSchema }),
   'gate.finished': z.object({ run: gateRunViewSchema }),
   'merge.finished': z.object({ taskId: idSchema, sha: shaSchema, baseSha: shaSchema }),
+  /** A push was asked for, has ended or waits for another try. `getPush` says how things stand. */
+  'push.changed': z.object({ projectId: idSchema }),
   'merge.blocked': z.object({ taskId: idSchema, files: z.array(z.string()), checkout: z.string() }),
 
   'lead.paused': z.object({ projectId: idSchema, reason: z.string() }),

@@ -4,6 +4,7 @@ import { canMerge, clockTime } from '@orc/core';
 import { OrcError, type Id, type Ms, type ProjectRecord, type Sha, type TaskPatch, type TaskRecord, type Writer } from '@orc/contracts';
 import { commitSubject, worktreeDir } from '@orc/git';
 import { need, needProject } from '../emit.ts';
+import { afterMerge } from '../pushing/pushing.ts';
 import { openHold } from '../tasks/holds.ts';
 import { emitTask, isOver, isReviewedByOwner, step, tellEnded } from '../tasks/steps.ts';
 import { isBusy, patiently } from './checkRun.ts';
@@ -233,6 +234,7 @@ export const createMerge = (parts: MergeParts) => {
     const sha = task.mergeSha as Sha;
     step(w, taskId, { t: 'merged' }, at, { patch: { lastError: null }, endSession: true });
     w.emit({ type: 'merge.finished', payload: { taskId, sha, baseSha: task.mergeBaseSha as Sha }, projectId, at });
+    afterMerge(w, newId, task);
     tellEnded(w, newId, { key: `merged:${taskId}`, task, body: `Task ${taskId} was merged into ${project.baseBranch} as commit ${sha}. ${titled(task)}` }, at);
   };
 

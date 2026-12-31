@@ -3,7 +3,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../testing/app';
 import { failWith } from '../../../testing/daemon';
 import { installDialog } from '../../../testing/dialog';
-import { groupUsage, overview, project, role, snapshot, task } from '../../../testing/fixtures';
+import { groupUsage, overview, project, push, role, snapshot, task } from '../../../testing/fixtures';
 
 const gate = { name: 'test', run: 'npm test', timeoutSec: 900, exclusive: false };
 const config = { found: true, config: { baseBranch: 'main', setup: null, setupTimeoutSec: 900, gates: [gate], protectedPaths: [], hash: 'h' }, error: null };
@@ -131,6 +131,25 @@ describe('ProjectSettings', () => {
     expect(merge.queryByText('projectSettings.merge.yours')).toBeNull();
   });
 
+  it('should say what pushing by itself means, and save it with the rest', async () => {
+    const { daemon } = await open({ answers: { 'GET /api/projects/p1/push': push(), 'PATCH /api/projects/p1': project({ pushPolicy: 'auto' }) } });
+    const part = region('projectSettings.push.title');
+    expect(part.getByRole<HTMLInputElement>('radio', { name: /push.ask/ }).checked).toBe(true);
+    expect(part.getByText('projectSettings.push.auto_hint')).toBeTruthy();
+    expect(part.getByText('projectSettings.push.target')).toBeTruthy();
+
+    fireEvent.click(part.getByRole('radio', { name: /push.auto/ }));
+    expect(daemon.changes()).toEqual([]);
+    await click(save());
+
+    expect(daemon.changes()).toEqual([{ call: 'PATCH /api/projects/p1', body: { pushPolicy: 'auto' } }]);
+  });
+
+  it('should say why there is nothing to push to', async () => {
+    await open({ answers: { 'GET /api/projects/p1/push': push({ remote: null, problem: 'no_upstream' }) } });
+    expect(region('projectSettings.push.title').getByText('push.problem.no_upstream')).toBeTruthy();
+  });
+
   it('should save at once whether the Manager reviews first', async () => {
     const { daemon } = await open({ answers: { 'PATCH /api/projects/p1': project({ leadReviews: false }) } });
     const merge = region('projectSettings.merge.title');
@@ -173,6 +192,8 @@ describe('ProjectSettings', () => {
     expect(isDisabled(screen.getByRole('button', { name: 'projectSettings.copy.choose' }))).toBe(true);
     expect(isDisabled(screen.getByRole('radio', { name: /merge.auto/ }))).toBe(true);
     expect(isDisabled(screen.getByRole('radio', { name: /merge.manual/ }))).toBe(false);
+    expect(isDisabled(screen.getByRole('radio', { name: /push.auto/ }))).toBe(true);
+    expect(isDisabled(screen.getByRole('radio', { name: /push.ask/ }))).toBe(false);
     expect(part('approvals.title').getByText('projectSettings.only_pc')).toBeTruthy();
     expect(part('projectSettings.copy.title').getByText('projectSettings.only_pc')).toBeTruthy();
     expect(daemon.calls.map(call => call.call)).not.toContain('GET /api/projects/p1/copy-files/candidates');

@@ -1,4 +1,5 @@
-import type { Id, Sha, TaskAction, TaskKind, TaskView } from '@orc/contracts';
+import type { Id, PushView, Sha, TaskAction, TaskKind, TaskView } from '@orc/contracts';
+import { PushCommits } from 'components/PushCommits';
 import { Button } from 'components/ui/Button';
 import { IconButton } from 'components/ui/IconButton';
 import { TextArea } from 'components/ui/TextArea';
@@ -8,6 +9,7 @@ import { X } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { feedbackMessage, placeKey, type CommentPlace, type LineComment } from 'utils/lineComments';
+import { choiceOf } from 'utils/push';
 import { shortSha } from 'utils/shortSha';
 import type { Action } from './actions';
 import cssClasses from './ActionBar.scss';
@@ -16,7 +18,7 @@ import cssClasses from './ActionBar.scss';
 const MESSAGE_MAX = 20_000;
 
 /** Which question the bar asks before it does something. */
-type Step = 'approve' | 'changes' | 'retry' | 'cancel' | 'discard';
+type Step = 'approve' | 'approve_push' | 'changes' | 'retry' | 'cancel' | 'discard';
 
 /** Only changes leave a branch behind. */
 const CANCEL_QUESTIONS: Record<TaskKind, string> = { change: 'taskPanel.action.cancel_question', report: 'taskPanel.action.cancel_report_question' };
@@ -46,17 +48,19 @@ function Comments({ comments, shownSha, onRemove }: { comments: readonly LineCom
  * The owner's decisions about a task. What can't be undone, and what needs words, asks first in
  * the same place, so that a second dialog never covers the changes it is about.
  */
-export function ActionBar({ task, actions, shownSha, isOutdated, reportId, dependents, comments, onRemoveComment, onCommentsDone, onStale }: ActionBar.Props) {
+export function ActionBar({ task, actions, push, shownSha, isOutdated, reportId, dependents, comments, onRemoveComment, onCommentsDone, onStale }: ActionBar.Props) {
   const { t } = useTranslation();
   const { addToast } = useToast();
   const { busy, act } = useTaskActions();
   const [step, setStep] = React.useState<Step | null>(null);
   const [text, setText] = React.useState('');
+  // What the question about a push shows. It must not change while it is read.
+  const [shownPush, setShownPush] = React.useState(push);
   const bar = React.useRef<HTMLDivElement>(null);
   // The question is about the comments. Without them it must not come back with the next one.
   if (step === 'approve' && comments.length === 0) setStep(null);
   // The state can change while a question is open, and then it no longer applies.
-  const asked = step !== null && actions.includes(step) ? step : null;
+  const asked = step !== null && actions.includes(step === 'approve_push' ? 'approve' : step) ? step : null;
 
   const wasAsking = React.useRef(false);
   React.useEffect(() => {
@@ -68,7 +72,7 @@ export function ActionBar({ task, actions, shownSha, isOutdated, reportId, depen
   // Every decision about a report is about the one on screen, also one in words.
   const isOldReport = reportId !== null && isOutdated;
 
-  const send = async (action: TaskAction, done: string) => {
+  const send = async (action: TaskAction, done: string, values: Record<string, unknown> = {}) => {
     const outcome = await act(task.id, action);
     if (outcome === 'stale') {
       onStale();
@@ -78,7 +82,7 @@ export function ActionBar({ task, actions, shownSha, isOutdated, reportId, depen
     if (outcome === 'changed') addToast({ kind: 'error', message: t('taskPanel.action.close_refused') });
     if (outcome !== 'done') return;
     if (action.action !== 'cancel') onCommentsDone();
-    addToast({ kind: 'success', message: t(done) });
+    addToast({ kind: 'success', message: t(done, values) });
     setStep(null);
     setText('');
   };
@@ -123,8 +127,26 @@ export function ActionBar({ task, actions, shownSha, isOutdated, reportId, depen
   }
 
   const approve = () => void send({ action: 'approve_merge', headSha: shownSha! }, 'taskPanel.action.approved');
+  const approveAndPush = (view: PushView) =>
+    void send({ action: 'approve_merge', headSha: shownSha!, push: choiceOf(view) ?? undefined }, 'push.approved', { name: view.remote?.name });
   // Approving is about what is on screen, never about something that arrived since.
   const cantApprove = shownSha === null || isOutdated;
+
+  if (asked === 'approve_push' && shownPush?.remote) {
+    const { list, remote } = shownPush;
+    return (
+      <div className={cssClasses.ask} role="group" aria-label={t('push.title', { name: remote.name })}>
+        {comments.length > 0 && <p>{t('taskPanel.action.approve_question', { count: comments.length })}</p>}
+        {list.count > 0 && <PushCommits list={list} remote={remote} intro={t('push.approve_note', { count: list.count, name: remote.name })} />}
+        <div className={cssClasses.buttons}>
+          {back('taskPanel.action.back', true)}
+          <Button kind="decision" loading={busy} disabled={cantApprove} onClick={() => approveAndPush(shownPush)}>
+            {t('push.approve')}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (asked === 'approve') {
     const question = t('taskPanel.action.approve_question', { count: comments.length });
@@ -174,15 +196,23 @@ export function ActionBar({ task, actions, shownSha, isOutdated, reportId, depen
         switch (action) {
           case 'approve':
             return (
-              <Button
-                key={action}
-                kind="decision"
-                loading={busy}
-                disabled={cantApprove}
-                onClick={comments.length > 0 ? () => setStep('approve') : approve}
-              >
-                {t('taskPanel.action.approve')}
-              </Button>
+              <React.Fragment key={action}>
+                {push && (
+                  <Button
+                    disabled={busy || cantApprove}
+                    onClick={() => {
+                      if (comments.length === 0 && push.list.count === 0) return approveAndPush(push);
+                      setShownPush(push);
+                      setStep('approve_push');
+                    }}
+                  >
+                    {t('push.approve')}
+                  </Button>
+                )}
+                <Button kind="decision" loading={busy} disabled={cantApprove} onClick={comments.length > 0 ? () => setStep('approve') : approve}>
+                  {t('taskPanel.action.approve')}
+                </Button>
+              </React.Fragment>
             );
           case 'close':
             return (
@@ -227,6 +257,8 @@ export namespace ActionBar {
     task: TaskView;
     /** From `actionsFor`. */
     actions: readonly Action[];
+    /** What waits to be pushed, if a merge can be approved together with a push. */
+    push: PushView | null;
     /** The commit whose changes are on screen: approving counts for this one only. */
     shownSha: Sha | null;
     /** The task has a newer commit than that. */

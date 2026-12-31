@@ -38,6 +38,8 @@ export interface Session {
 
 export interface SafeSession extends Session {
   config: ScopedEntry[];
+  /** For a command that `start` runs in the same place. `run` has them already. */
+  overrides: ConfigEntry[];
 }
 
 export interface RunnerOptions {
@@ -87,8 +89,8 @@ export const createRunner = ({ platform, gitPath, identity }: RunnerOptions) => 
    * For a command that takes as long as it takes and reports while it runs, on behalf of the owner,
    * who signs in with it. The caller ends it. Recorded, so that it doesn't outlive a crash.
    */
-  const start = async (cwd: string, args: string[], env: Record<string, string>): Promise<Managed> =>
-    platform.spawn(await findGit(), args, { cwd, env: envFor({ env }, true), owner: { kind: 'setup' } });
+  const start = async (cwd: string, args: string[], env: Record<string, string>, config: readonly ConfigEntry[] = []): Promise<Managed> =>
+    platform.spawn(await findGit(), args, { cwd, env: envFor({ env, config }, true), owner: { kind: 'setup' } });
 
   const once = async (cwd: string, args: readonly string[], options: RunOptions): Promise<RunResult> => {
     const exe = await findGit();
@@ -173,6 +175,7 @@ export const createRunner = ({ platform, gitPath, identity }: RunnerOptions) => 
     return {
       ...session,
       config,
+      overrides,
       run: (args, options = {}) => session.run(args, { ...options, config: [...overrides, ...(options.config ?? [])] }),
     };
   };

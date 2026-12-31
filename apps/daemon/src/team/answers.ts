@@ -44,6 +44,7 @@ const taskLine = (read: Reader, task: TaskView): Record<string, unknown> => {
       reportsTo: isOwnersTask(read, task) ? 'owner' : null,
       reviewedBy: !task.leadReviews && !isOver(task) ? 'the owner' : null,
       endsIn: kind === 'report' ? 'a report' : null,
+      pushAllowed: task.mayPush || null,
       priority: priority === 0 ? null : priority,
       // What an earlier turn ran with isn't stored, so nothing is claimed about a task that is over.
       ...(!isOver(task) && modelFacts(read, task)),

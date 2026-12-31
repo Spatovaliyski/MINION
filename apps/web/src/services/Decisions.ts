@@ -1,12 +1,15 @@
-import type { ApprovalView, Id, QuestionAnswer, TaskAction } from '@orc/contracts';
+import type { ApprovalView, Id, PushChoice, QuestionAnswer, TaskAction } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
 /** What only the owner can decide. The results arrive through the event stream. */
 export class DecisionsService extends HttpClient {
-  /** A merge is decided for the commit that was on screen, so a newer one fails with `stale`. */
-  async decide(approval: ApprovalView, decision: DecisionsService.Decision): Promise<void> {
-    const headSha = approval.detail.kind === 'merge' ? approval.detail.headSha : undefined;
-    await this.call('decideApproval', { params: { id: approval.id }, body: { decision, headSha } });
+  /**
+   * A merge or a push is decided for the commit that was on screen, so a newer one fails with `stale`.
+   * `push`: of a merge, what was shown to go online after it.
+   */
+  async decide({ id, detail }: ApprovalView, decision: DecisionsService.Decision, push?: PushChoice): Promise<void> {
+    const headSha = detail.kind === 'merge' || detail.kind === 'push' ? detail.headSha : undefined;
+    await this.call('decideApproval', { params: { id }, body: { decision, headSha, push } });
   }
 
   /** Allows it, and the same command from now on in this project. The PC only. */
