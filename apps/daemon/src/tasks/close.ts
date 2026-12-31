@@ -51,7 +51,7 @@ export const createClosing = ({ store, newId }: Pick<Core, 'store' | 'newId'>, g
   /** The end of a task without a merge. `told`: what the Manager hears when the owner decided. */
   const end = (w: Writer, task: TaskRecord, event: Extract<TaskEvent, { t: 'closed' | 'report_accepted' }>, reason: string, told: string, at: Ms): void => {
     const { id } = task;
-    const effects = step(w, id, event, at, { patch: { lastError: null }, endSession: true });
+    const effects = step(w, id, event, at, { patch: { lastError: null, mayPush: false }, endSession: true });
     review.expire(w, id, at);
     questions.close(w, id, reason, at);
     if (wakesLead(effects)) tellEnded(w, newId, { key: `closed:${id}`, task, body: `${told} ${titled(task)}` }, at);

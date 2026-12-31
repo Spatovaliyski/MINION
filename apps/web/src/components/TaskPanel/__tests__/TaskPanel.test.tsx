@@ -3,7 +3,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { failWith, type Answers } from '../../../testing/daemon';
 import { openApp, settle } from '../../../testing/app';
 import { setViewport } from '../../../testing/viewport';
-import { account, approval, event, message, model, overview, question, session, snapshot, T0, task } from '../../../testing/fixtures';
+import { account, approval, event, message, model, overview, project, push, pushed, question, session, snapshot, T0, task } from '../../../testing/fixtures';
 
 const OLD = 'a'.repeat(40);
 const NEW = 'b'.repeat(40);
@@ -224,6 +224,61 @@ describe('TaskPanel', () => {
     await settle();
 
     expect(daemon.changes()).toEqual([{ call: ACTION, body: { action: 'approve_merge', headSha: OLD } }]);
+  });
+
+  describe('with a remote', () => {
+    const PUSH = 'GET /api/projects/p1/push';
+
+    it('should approve and push at once when nothing else waits', async () => {
+      const { daemon } = await open(review, { [ACTION]: review, [PUSH]: pushed() });
+      fireEvent.click(button('push.approve'));
+      await settle();
+
+      const { headSha, remote } = pushed();
+      expect(daemon.changes()).toEqual([{ call: ACTION, body: { action: 'approve_merge', headSha: OLD, push: { headSha, fromSha: headSha, remote } } }]);
+      expect(screen.getByText('push.approved')).toBeTruthy();
+    });
+
+    it('should show what goes along before it approves and pushes', async () => {
+      const { daemon } = await open(review, { [ACTION]: review, [PUSH]: push() });
+      fireEvent.click(button('push.approve'));
+      expect(panel().getByText('push.not_made')).toBeTruthy();
+      expect(daemon.changes()).toEqual([]);
+      fireEvent.click(button('push.approve'));
+      await settle();
+
+      expect(daemon.changes()).toMatchObject([{ body: { action: 'approve_merge', push: { headSha: push().headSha, fromSha: push().list.fromSha } } }]);
+    });
+
+    it('should let the Manager push this task, and take that back', async () => {
+      const { daemon } = await open(review, { [ACTION]: review, [PUSH]: push() });
+      const control = () => panel().getByRole<HTMLInputElement>('switch', { name: 'push.allow' });
+      fireEvent.click(control());
+      await settle();
+      act(() => daemon.sendEvents(event(11, 'task.updated', { task: { ...review, mayPush: true } })));
+      await settle();
+      expect(control().checked).toBe(true);
+      fireEvent.click(control());
+      await settle();
+
+      expect(daemon.changes().map(({ body }) => body)).toEqual([{ action: 'allow_push', allowed: true }, { action: 'allow_push', allowed: false }]);
+    });
+
+    it.each([
+      ['merged and waits', task({ state: 'merged' }), push(), 'push.place.waits', true],
+      ['merged and pushed', task({ state: 'merged' }), pushed(), 'push.place.pushed', false],
+      ['cancelled', task({ state: 'cancelled' }), push(), null, false],
+    ])('should say where the work of a task is that is %s', async (_, row, view, place, canAllow) => {
+      await open(row, { [PUSH]: view });
+      expect(place === null || panel().getByText(place)).toBeTruthy();
+      expect(panel().queryByRole('switch', { name: 'push.allow' }) !== null).toBe(canAllow);
+    });
+
+    it('should ask for nothing where work goes online by itself', async () => {
+      await open(review, { [PUSH]: push() }, { project: project({ pushPolicy: 'auto' }) });
+      expect(panel().queryByRole('button', { name: 'push.approve' })).toBeNull();
+      expect(panel().queryByRole('switch', { name: 'push.allow' })).toBeNull();
+    });
   });
 
   it('should not approve work that arrived while the older one was on screen', async () => {

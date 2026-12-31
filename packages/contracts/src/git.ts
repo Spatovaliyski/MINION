@@ -29,8 +29,9 @@ export type FfResult =
   | { ok: false; why: 'dirty_checkout'; files: string[]; checkout: string };
 
 /**
- * Writes are serialized per repository. Nothing here stashes, resets, forces or pushes,
- * and nothing touches uncommitted work in the owner's checkout.
+ * Writes are serialized per repository. Nothing here stashes, resets or forces, and nothing touches
+ * uncommitted work in the owner's checkout. Nothing here pushes either: only `Git.push` of packages/git
+ * does, with the owner's permission.
  */
 export interface GitPort {
   /** Null when the path isn't inside a repository. */

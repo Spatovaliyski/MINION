@@ -1,9 +1,11 @@
-import { isTaskDone, LEAD_ROLE, type Id, type Ms, type TaskView } from '@orc/contracts';
+import { isTaskDone, LEAD_ROLE, type Id, type Ms, type PushView, type TaskView } from '@orc/contracts';
 import { EmptyPlaceholder } from 'components/EmptyPlaceholder';
+import { PushLine } from 'components/PushLine';
 import { TaskCard } from 'components/TaskCard';
 import { Button } from 'components/ui/Button';
 import { useOverview, useProject } from 'hooks/useLive';
 import { useNow } from 'hooks/useNow';
+import { usePush } from 'hooks/usePush';
 import { useLiveSystem } from 'hooks/useSystem';
 import { useTaskAddress } from 'hooks/useTaskAddress';
 import { AppFrame } from 'layouts/AppFrame';
@@ -14,6 +16,7 @@ import { useLocation, useNavigate, useParams } from 'react-router';
 import type { ProjectData } from 'utils/liveViews';
 import { ownerNeed, type OwnerNeed } from 'utils/ownerNeed';
 import { filledDraftOf, FOCUS_COMPOSER, paths, wantsNewTask } from 'utils/paths';
+import { placeLine } from 'utils/push';
 import { cardLines, taskLine, workingSince } from 'utils/taskLine';
 import { isOver, taskStatus } from 'utils/taskStatus';
 import { COLUMN_GROUPS, toBoard } from './board';
@@ -44,7 +47,7 @@ const sinceOf = (task: TaskView, need: OwnerNeed | null, data: ProjectData): Ms 
   return data.gateRuns.find(run => run.taskId === task.id && run.status === 'running')?.startedAt ?? null;
 };
 
-function Columns({ data }: { data: ProjectData }) {
+function Columns({ data, push }: { data: ProjectData; push: PushView | null }) {
   const { t } = useTranslation();
   const accounts = useOverview()?.accounts ?? [];
   const { linkTo } = useTaskAddress();
@@ -64,6 +67,7 @@ function Columns({ data }: { data: ProjectData }) {
 
   const card = (task: TaskView) => {
     const need = ownerNeed(task, data);
+    const place = placeLine(task, push);
     return (
       <TaskCard
         task={task}
@@ -71,7 +75,7 @@ function Columns({ data }: { data: ProjectData }) {
         status={need ? 'needs_you' : taskStatus(task)}
         roleTitle={data.roles.find(role => role.name === task.role)?.title ?? task.role}
         accountName={isOver(task) ? undefined : accounts.find(account => account.id === task.accountId)?.alias}
-        lines={cardLines(taskLine(task, need, data, system, now))}
+        lines={[...cardLines(taskLine(task, need, data, system, now)), ...(place ? [place] : [])]}
         dependsOn={isOver(task) ? [] : dependencies(task)}
         since={sinceOf(task, need, data)}
         action={need ? t(need.kind === 'close' && task.kind === 'report' ? 'board.action.report' : ACTIONS[need.kind]) : undefined}
@@ -103,6 +107,7 @@ function Columns({ data }: { data: ProjectData }) {
 function BoardPage({ projectId }: { projectId: Id }) {
   const { t } = useTranslation();
   const { project: data, error } = useProject(projectId);
+  const { push, current, busy: isStarting, send } = usePush(projectId);
   const location = useLocation();
   const navigate = useNavigate();
   const worker = useLiveSystem()?.slots.worker;
@@ -152,6 +157,7 @@ function BoardPage({ projectId }: { projectId: Id }) {
   return (
     <AppFrame title={t('board.title')} description={isEmpty ? undefined : description} actions={newTask} projectId={projectId} isFullWidth>
       <div className={cssClasses.page}>
+        <PushLine project={data.project} push={push} busy={isStarting} onPush={send} />
         {isEmpty ? (
           <EmptyPlaceholder
             icon={SquareKanban}
@@ -161,7 +167,7 @@ function BoardPage({ projectId }: { projectId: Id }) {
             className={cssClasses.fill}
           />
         ) : (
-          <Columns data={data} />
+          <Columns data={data} push={current} />
         )}
       </div>
       {isAdding && (

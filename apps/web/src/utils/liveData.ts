@@ -26,9 +26,14 @@ export interface LiveData {
   notes: Readonly<Record<Id, Slice<NotesData>>>;
   /** By account id. No snapshot holds them, so they are only known while the page is open. */
   signIns: Readonly<Record<Id, SignInNews>>;
+  /** By project id: the last event after which something else may wait to be pushed. */
+  pushNews: Readonly<Record<Id, number>>;
 }
 
-export const NO_DATA: LiveData = { overview: null, projects: {}, timelines: {}, notes: {}, signIns: {} };
+/** What a push takes along changes with these. The commits themselves are read from the daemon. */
+const changesPush = (event: StoredEvent): boolean => event.type === 'push.changed' || event.type === 'merge.finished' || (event.type === 'task.state' && event.payload.task.state === 'merged');
+
+export const NO_DATA: LiveData = { overview: null, projects: {}, timelines: {}, notes: {}, signIns: {}, pushNews: {} };
 
 /** Whether an event continues the stream. After a gap the client has to connect again. */
 export const follows = (cursor: number, seq: number): 'next' | 'duplicate' | 'gap' =>
@@ -69,5 +74,6 @@ export const applyEvent = (data: LiveData, event: StoredEvent): LiveData => {
     timelines: advanceAll(data.timelines, event, value => reduceTimeline(value, event, known)),
     notes,
     signIns,
+    pushNews: event.projectId !== null && changesPush(event) ? { ...data.pushNews, [event.projectId]: event.seq } : data.pushNews,
   };
 };

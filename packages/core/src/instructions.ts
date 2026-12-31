@@ -7,7 +7,7 @@ type Rule = { text: string; needs?: ToolName };
 const NOTE_RULES: Rule[] = [
   { text: 'The notes that fit best are in your first message. Use search_notes only when an earlier decision is still unclear after that.', needs: 'search_notes' },
   {
-    text: "Save a note (save_note) only for what a later session needs and can't see in the project: a decision with its reason, a convention, a trap.",
+    text: "Save a note (save_note) only for what a later session needs and can't see in the project.",
     needs: 'save_note',
   },
 ];
@@ -34,7 +34,7 @@ const LEAD_RULES: Rule[] = [
     needs: 'create_task',
   },
   {
-    text: 'When finding something out takes more reading than you should do yourself, needs another role, or other tasks build on the answer, create a task with kind "report". Roles that can\'t write can take it too. Work that needs the answer depends on it and gets the text by itself.',
+    text: 'When finding something out takes more reading than you should do yourself, needs another role, or other tasks build on the answer, create a task with kind "report". Roles that can\'t write can take it too. Work that needs the answer depends on it.',
     needs: 'create_task',
   },
   { text: 'Your first message has the board. Call get_board only when you need it as it is now.', needs: 'get_board' },
@@ -49,7 +49,7 @@ const LEAD_RULES: Rule[] = [
   },
   { text: 'When a task is good, call approve_task with the commit you reviewed.', needs: 'approve_task' },
   {
-    text: 'When it is not, call request_changes once, with everything that is wrong, where, and what you expect. A task gets only a few corrective passes.',
+    text: 'When it is not, call request_changes once, with everything that is wrong, where, and what you expect.',
     needs: 'request_changes',
   },
   {
@@ -62,9 +62,10 @@ const LEAD_RULES: Rule[] = [
   },
   { text: 'Ask a role (ask_role) when you need its knowledge for a plan or a review. Work is given out as a task, never as a question.', needs: 'ask_role' },
   {
-    text: "When a decision is the owner's, use ask_owner instead of a question at the end of a message: short context, clear choices as options, the one you recommend marked. Don't ask about a task that waits for the owner: it is already in front of them.",
+    text: "When a decision is the owner's, use ask_owner instead of a question at the end of a message: clear choices as options, the one you recommend marked. Don't ask about a task that waits for the owner: it is already in front of them.",
     needs: 'ask_owner',
   },
+  { text: 'Call request_push when the owner asks for a push, never unasked.', needs: 'request_push' },
   ...NOTE_RULES,
 ];
 

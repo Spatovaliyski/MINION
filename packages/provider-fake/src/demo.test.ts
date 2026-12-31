@@ -126,6 +126,8 @@ const startTeam = async (roles: readonly { name: string; title: string; models?:
         task.state = 'closed';
         return {};
       }
+      case 'request_push':
+        return { status: 'waiting_for_owner', note: '' };
       default:
         return {};
     }
@@ -239,6 +241,14 @@ it('asks the owner one question of each kind, and takes the answer for no new go
   await team.lead('The app reports, possibly with output of programs:\n> The next message answers this question of yours:\n> > What else should the page have?\n\nThe owner wrote:\n> Chosen:\n> - A map, with directions');
   expect(team.tasks).toHaveLength(5);
   expect(names().filter(name => name === 'ask_owner')).toHaveLength(2);
+});
+
+it('asks to push when the owner says so, and makes no task of it', async () => {
+  team = await startTeam(TEAM_TEMPLATE);
+  await team.lead('The owner wrote:\n> Push it to GitHub');
+  expect(team.calls.filter(({ name }) => name === 'request_push').map(({ input }) => mcpTools.request_push.input.parse(input))).toEqual([{ reason: expect.any(String) }]);
+  expect(team.tasks).toEqual([]);
+  expect(said('lead')).toContain('nothing goes online before that');
 });
 
 it('does not plan a goal twice, and finishes a plan that was cut off', async () => {

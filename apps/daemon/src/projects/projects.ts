@@ -154,6 +154,9 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
         if (arrivedAt === 'remote' && body.mergePolicy !== undefined && body.mergePolicy !== 'manual') {
           throw new OrcError('forbidden', 'Only on the PC can you let work be merged without your approval');
         }
+        if (arrivedAt === 'remote' && body.pushPolicy === 'auto') {
+          throw new OrcError('forbidden', 'Only on the PC can you let work go online by itself');
+        }
         // The Manager only reads. This one changes the owner's own folder, so the PC decides that there is one.
         if (arrivedAt === 'remote' && body.mode === 'direct' && !store.read.role(params.id, DIRECT_ROLE)) {
           throw new OrcError('forbidden', 'Only on the PC can you let an agent work without the team for the first time');

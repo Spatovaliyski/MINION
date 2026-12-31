@@ -52,6 +52,8 @@ export const readBoard = (result: unknown): Board => {
   };
 };
 
+export const readStatus = (result: unknown): string | null => text(record(result), 'status');
+
 export const readCreatedId = (result: unknown): string | null =>
   typeof result === 'string' ? result : (text(record(result), 'id', 'taskId') ?? text(record(record(result).task), 'id'));
 

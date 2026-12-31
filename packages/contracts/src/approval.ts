@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { commandShellSchema } from './commands.ts';
 import { approvalStatusSchema, idSchema, msSchema, shaSchema } from './common.ts';
+import { pushListSchema, pushRemoteSchema, pushWhySchema } from './push.ts';
 
 const command = z.object({
   kind: z.literal('command'),
@@ -35,6 +36,15 @@ export const approvalDetailSchema = z.discriminatedUnion('kind', [
     /** Null when the lead didn't recommend the merge, empty when it did without a note. */
     recommendation: z.string().nullable(),
   }),
+  /** Allowed, exactly these commits go online. */
+  pushListSchema.extend({
+    kind: z.literal('push'),
+    headSha: shaSchema,
+    remote: pushRemoteSchema,
+    why: pushWhySchema,
+    /** In the Manager's words. */
+    reason: z.string().nullable(),
+  }),
 ]);
 export type ApprovalDetail = z.infer<typeof approvalDetailSchema>;
 export type ApprovalKind = ApprovalDetail['kind'];
@@ -51,7 +61,7 @@ export const approvalViewSchema = z
     createdAt: msSchema,
     decidedAt: msSchema.nullable(),
   })
-  .refine(a => (a.detail.kind === 'merge' ? a.turnId === null && a.taskId !== null : a.turnId !== null), {
-    message: 'Merge approvals belong to a task, all others to a turn',
+  .refine(a => (a.detail.kind === 'push' ? a.turnId === null && a.taskId === null : a.detail.kind === 'merge' ? a.turnId === null && a.taskId !== null : a.turnId !== null), {
+    message: 'Merge approvals belong to a task, those of a push to neither task nor turn, all others to a turn',
   });
 export type ApprovalView = z.infer<typeof approvalViewSchema>;

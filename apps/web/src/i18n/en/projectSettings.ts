@@ -2,7 +2,7 @@ export default {
   title: 'Project settings',
   description: 'How {{name}} is run: merging, checks and access.',
   sections: 'On this page',
-  nav: { general: 'General', manual: 'Manual', merging: 'Merging', checks: 'Checks', access: 'Access', tokens: 'Tokens', remove: 'Remove' },
+  nav: { general: 'General', manual: 'Manual', merging: 'Merging', pushing: 'Pushing', checks: 'Checks', access: 'Access', tokens: 'Tokens', remove: 'Remove' },
   save: 'Save',
   saved: 'Saved.',
   cancel: 'Cancel',
@@ -33,6 +33,17 @@ export default {
     yours: 'You review results yourself at the moment, so this counts only for tasks where you chose otherwise. You can switch that on above.',
     protected: 'Changes to protected files, such as test scripts, always need you.',
     only_pc: 'From this device you can only choose that you approve every merge. The others are only on your PC.',
+  },
+  push: {
+    title: 'Pushing merged work',
+    intro: 'A merge happens on this computer. Others see the work once the branch {{branch}} is pushed.',
+    target: 'It goes to {{address}}.',
+    ask: 'I approve and push',
+    ask_hint: 'Nothing goes online without you: you press "Push", answer when the Manager asks, or allow it for one task.',
+    auto: 'Push by itself',
+    auto_hint:
+      "After each merge, all merged work goes online at once, also what nobody has tried out yet. In a public repository everybody can see it. If commits that MINION didn't make are waiting too, it asks you first.",
+    only_pc: 'You can switch on "Push by itself" only on your PC.',
   },
   checks: {
     title: 'Checks',

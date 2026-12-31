@@ -60,6 +60,9 @@ it('starts filled and answers a message', async () => {
   expect((await browser.call('listAccounts')).accounts.map(one => one.models.length)).toEqual([8, 5, 8]);
   const small = await browser.call('listRoles', { params: { id: other } });
   expect(small.roles.map(role => [role.name, role.bindings.length]).sort()).toEqual([['analyst', 1], ['backend', 1], ['frontend', 2], ['lead', 2]]);
+  // One can be pushed, to a folder that goes with the sample. The other shows what is said without a remote.
+  expect(await browser.call('getPush', { params: { id } })).toMatchObject({ problem: null, remote: { name: 'origin', branch: 'main' }, list: { count: 0 } });
+  expect(await browser.call('getPush', { params: { id: other } })).toMatchObject({ problem: 'no_remote', remote: null });
   const setup = await browser.call('setup');
   expect(setup).toMatchObject({ demo: true, ready: true });
   // Pretended, whatever this computer has: one to update and one to install.

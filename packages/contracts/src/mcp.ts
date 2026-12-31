@@ -83,7 +83,7 @@ export const mcpTools = {
   }),
   update_task: tool({
     roles: ['lead'],
-    description: 'Change the priority, brief, acceptance criteria, model or dependencies of a task, or cancel it. Dependencies can only change while it is ready.',
+    description: 'Change or cancel a task. Dependencies can only change while it is ready.',
     input: z
       .strictObject({
         taskId,
@@ -98,7 +98,7 @@ export const mcpTools = {
   }),
   request_changes: tool({
     roles: ['lead'],
-    description: 'Send a task in review back to its worker. Uses one corrective pass.',
+    description: 'Send a task in review back to its worker. Uses one of few corrective passes.',
     input: z.strictObject({ taskId, feedback: textSchema(8000) }),
   }),
   approve_task: tool({
@@ -106,7 +106,7 @@ export const mcpTools = {
     description: 'Approve a task in review. Depending on the project, this queues the merge or recommends it to the owner.',
     input: z.strictObject({
       taskId,
-      headSha: shaSchema.describe('The commit you reviewed, as returned by get_diff'),
+      headSha: shaSchema.describe('As returned by get_diff'),
       note: z.string().max(2000).optional().describe('What you checked'),
     }),
   }),
@@ -117,12 +117,12 @@ export const mcpTools = {
   }),
   accept_report: tool({
     roles: ['lead'],
-    description: 'Accept the report of a task in review. That ends the task, and the tasks that depend on it start with its text.',
-    input: z.strictObject({ taskId, reportId: idSchema.describe('The report you read, as returned by get_task') }),
+    description: 'Accept the report of a task in review. That ends the task.',
+    input: z.strictObject({ taskId, reportId: idSchema.describe('As returned by get_task') }),
   }),
   ask_owner: tool({
     roles: ['lead'],
-    description: 'Ask the owner for a decision. Holds only the tasks you name. End your turn afterwards.',
+    description: 'Ask the owner for a decision. End your turn afterwards.',
     input: z
       .strictObject({
         context: textSchema(1000).optional().describe('Background, one or two sentences'),
@@ -134,9 +134,14 @@ export const mcpTools = {
       .refine(({ options = [] }) => new Set(options.map(({ label }) => label)).size === options.length, 'Two options have the same label')
       .refine(({ options = [], multiple }) => multiple || options.filter(({ recommended }) => recommended).length <= 1, 'Recommend only one option, or set multiple'),
   }),
+  request_push: tool({
+    roles: ['lead'],
+    description: 'Ask to push all merged work to the remote. The owner decides, unless they allowed it before.',
+    input: z.strictObject({ reason: textSchema(300).optional() }),
+  }),
   answer_worker: tool({
     roles: ['lead'],
-    description: "Answer a worker's question. The answer releases its task.",
+    description: "Answer a worker's question.",
     input: z.strictObject({ questionId: idSchema, answer: textSchema(8000) }),
   }),
   get_diff: tool({

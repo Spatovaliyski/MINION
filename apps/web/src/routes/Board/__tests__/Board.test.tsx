@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { failWith, type Answers } from '../../../testing/daemon';
 import { openApp, settle } from '../../../testing/app';
-import { account, approval, event, hold, model, note, overview, project, question, session, snapshot, T0, task } from '../../../testing/fixtures';
+import { account, approval, event, hold, model, note, overview, project, push, pushed, question, session, snapshot, T0, task } from '../../../testing/fixtures';
 import { modelsIn, pickModel } from '../../../testing/modelMenu';
 import { pngFile } from '../../../testing/pictures';
 import { setViewport } from '../../../testing/viewport';
@@ -58,6 +58,70 @@ describe('Board', () => {
     await settle();
 
     expect(router.state.location.search).toBe('?task=t1');
+  });
+
+  describe('what waits to be pushed', () => {
+    const PUSH = 'GET /api/projects/p1/push';
+    const SEND = 'POST /api/projects/p1/push';
+    const merged = [task({ state: 'merged' }), task({ id: 't2', title: 'Older', state: 'merged' })];
+    const cardOf = (title: string) => screen.getByRole('link', { name: title }).closest('article')!.textContent;
+    const press = async (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name }));
+      await settle();
+    };
+
+    it('should say where merged work is, and push exactly what it has shown', async () => {
+      const { daemon } = await open({ tasks: merged }, { [PUSH]: push(), [SEND]: push({ state: 'pushing' }) });
+      expect(cardOf('Build the login form')).toContain('push.place.waits');
+      expect(cardOf('Older')).toContain('push.place.pushed');
+      expect(screen.getByText('push.waits')).toBeTruthy();
+
+      await press('push.open');
+      const dialog = within(screen.getByRole('dialog'));
+      expect(dialog.getByText('Fix <b>it</b> myself')).toBeTruthy();
+      expect(dialog.getByText('push.others')).toBeTruthy();
+      expect(daemon.changes()).toEqual([]);
+      fireEvent.click(dialog.getByRole('button', { name: 'push.confirm' }));
+      await settle();
+
+      const { headSha, list, remote } = push();
+      expect(daemon.changes()).toEqual([{ call: SEND, body: { headSha, fromSha: list.fromSha, remote } }]);
+      expect(screen.getByText('push.pushing')).toBeTruthy();
+
+      daemon.answers[PUSH] = pushed();
+      act(() => daemon.sendEvents(event(11, 'push.changed', { projectId: 'p1' })));
+      await settle();
+      expect(cardOf('Build the login form')).toContain('push.place.pushed');
+      expect(screen.queryByText('push.waits')).toBeNull();
+    });
+
+    it('should not call work pushed before it is known where it is', async () => {
+      const { daemon } = await open({ tasks: [task({ state: 'merging' })] }, { [PUSH]: pushed() });
+      let answer = (_: unknown) => {};
+      daemon.answers[PUSH] = () => new Promise(resolve => (answer = resolve));
+      act(() => daemon.sendEvents(event(11, 'task.state', { task: task({ state: 'merged' }), from: 'merging' } as never)));
+      await settle();
+      expect(cardOf('Build the login form')).not.toContain('push.place');
+
+      answer(push());
+      await settle();
+      expect(cardOf('Build the login form')).toContain('push.place.waits');
+    });
+
+    it('should say why a push did not work, with a way to try again', async () => {
+      await open({ tasks: merged }, { [PUSH]: push({ state: 'failed', failure: { problem: 'refused', detail: 'remote: <b>protected</b>', at: T0 } }) });
+      expect(screen.getByText('push.problem.refused')).toBeTruthy();
+      expect(screen.getByText('remote: <b>protected</b>')).toBeTruthy();
+      await press('push.try_again');
+      expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+
+    it('should say why there is nothing to push to', async () => {
+      await open({ tasks: merged }, { [PUSH]: push({ remote: null, problem: 'no_remote' }) });
+      expect(screen.getByText('push.problem.no_remote')).toBeTruthy();
+      expect(cardOf('Older')).toContain('push.place.here');
+      expect(screen.queryByRole('button', { name: 'push.open' })).toBeNull();
+    });
   });
 
   it('should name no account once a task is over', async () => {

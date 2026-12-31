@@ -1,0 +1,56 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: 0;
+}
+
+.text {
+  color: $color-ink;
+}
+
+.list {
+  max-height: $code-max-height;
+  margin: 0;
+  padding: 0 $space-md;
+  overflow-y: auto;
+  border: $border-width solid $color-border;
+  border-radius: $radius-md;
+  list-style: none;
+
+  > li {
+    display: flex;
+    align-items: center;
+    gap: $space-sm;
+    padding: $space-xs 0;
+  }
+
+  > li + li {
+    border-top: $border-width solid $color-border;
+  }
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  color: $color-ink;
+  overflow-wrap: anywhere;
+}
+
+.sha {
+  color: $color-ink-muted;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+}
+
+.warning {
+  color: $color-warn-ink;
+}
+
+.note {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+  overflow-wrap: anywhere;
+}

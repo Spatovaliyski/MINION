@@ -42,6 +42,7 @@ import { createProjects } from './projects/projects.ts';
 import { readRepoRules } from './projects/repoRules.ts';
 import { createRoles } from './projects/roles.ts';
 import { createPhone, remotePortFor, type PhoneOptions } from './phone/phone.ts';
+import { createPushing } from './pushing/pushing.ts';
 import { createProposals } from './proposal/propose.ts';
 import { recover } from './recovery.ts';
 import { createTasks } from './tasks/tasks.ts';
@@ -184,7 +185,8 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     const readConfig = createConfigReader(git, gates);
     const notes = createNotes(core);
     const merging = createMerging({ core, git, committed, gates, readConfig, limits: resources.limits });
-    const tasks = createTasks({ core, runner, git, gates, notes, brain, pictures, readConfig, merging });
+    const pushing = createPushing(core, git);
+    const tasks = createTasks({ core, runner, git, gates, notes, brain, pictures, readConfig, merging, pushing });
     const lead = createLead({ core, runner, tasks, notes, pictures, brain, readRules: project => readRepoRules(git, project), kick: () => dispatcher.kick() });
     /** Leaves a slot for a check that waits for one, or the next agent would always be faster. */
     const agentLimits = () => {
@@ -266,13 +268,14 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
         notes.handlers,
         tasks.handlers,
         merging.handlers,
-        { ...approvals.handlers, decideApproval: tasks.decideApproval(approvals.handlers.decideApproval) },
+        pushing.handlers,
+        { ...approvals.handlers, decideApproval: tasks.decideApproval(pushing.decide(approvals.handlers.decideApproval)) },
       ),
     };
     const server = await createServer({
       ...serverParts,
       door: 'pc',
-      mcp: app => void app.register(mcpRoute, { team: createTeam(core, tasks, notes, brain) }),
+      mcp: app => void app.register(mcpRoute, { team: createTeam(core, tasks, notes, brain, pushing) }),
     });
     undo.push(() => server.close());
     // Before it: closing waits for the requests that are still answered.
@@ -301,7 +304,8 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     accounts.start();
     undo.push(() => tasks.stop(() => runner.stopAll(`${APP_NAME} was closed`)));
     tasks.start();
-    undo.push(merging.stop);
+    undo.push(pushing.stop, merging.stop);
+    pushing.start();
     merging.start();
     brain.start();
     dispatcher.start();

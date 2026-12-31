@@ -49,6 +49,8 @@ interface Sample {
   team: readonly RoleTemplate[];
   /** By role, the one to use first in front. */
   accounts: Record<string, string[]>;
+  /** It has a remote in a folder beside it, for trying out a push without the internet. */
+  hasRemote: boolean;
 }
 
 /** Both providers work at once in each project, and some roles have a second account to fall back on. */
@@ -59,6 +61,7 @@ const SAMPLES: readonly Sample[] = [
     files: TEA_SHOP,
     team: TEAM_TEMPLATE,
     accounts: { [LEAD_ROLE]: ['demo-claude', 'demo-codex'], designer: ['demo-claude'], developer: ['demo-codex', 'demo-key'], tester: ['demo-codex', 'demo-claude'] },
+    hasRemote: true,
   },
   {
     folder: 'bike-rental',
@@ -66,6 +69,7 @@ const SAMPLES: readonly Sample[] = [
     files: BIKE_RENTAL,
     team: SMALL_TEAM,
     accounts: { [LEAD_ROLE]: ['demo-codex', 'demo-claude'], analyst: ['demo-claude'], backend: ['demo-codex'], frontend: ['demo-claude', 'demo-key'] },
+    hasRemote: false,
   },
 ];
 
@@ -74,7 +78,7 @@ const FOLDER_PREFIX = `${APP_SLUG}-demo-`;
 const sampleAt = (rootPath: string): Sample | undefined =>
   path.basename(path.dirname(rootPath)).startsWith(FOLDER_PREFIX) ? SAMPLES.find(({ folder }) => folder === path.basename(rootPath)) : undefined;
 
-const makeRepository = async (core: Core, folder: string, files: Sample['files']): Promise<void> => {
+const makeRepository = async (core: Core, folder: string, files: Sample['files'], remote: string | null): Promise<void> => {
   for (const [name, content] of Object.entries(files)) {
     const file = path.join(folder, name);
     await mkdir(path.dirname(file), { recursive: true });
@@ -84,7 +88,8 @@ const makeRepository = async (core: Core, folder: string, files: Sample['files']
   // Nothing of the owner's own Git settings: no signing key, hook or template. Git for Windows knows /dev/null too, but not NUL.
   const env = core.platform.minimalEnv({ GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' });
   const who = ['-c', `user.name=${APP_NAME}`, '-c', `user.email=${APP_SLUG}@localhost`];
-  for (const args of [['init', '--quiet', '-b', 'main'], ['add', '--all'], [...who, 'commit', '--quiet', '-m', 'Sample project']]) {
+  const toRemote = remote === null ? [] : [['init', '--quiet', '--bare', '-b', 'main', remote], ['remote', 'add', 'origin', remote], ['push', '--quiet', '-u', 'origin', 'main']];
+  for (const args of [['init', '--quiet', '-b', 'main'], ['add', '--all'], [...who, 'commit', '--quiet', '-m', 'Sample project'], ...toRemote]) {
     const { code, stderr, error } = await core.platform.exec(exe, args, { cwd: folder, env, timeoutMs: 30_000 });
     if (code !== 0) throw new OrcError('unavailable', `The sample project could not be made: ${error ?? stderr}`);
   }
@@ -124,9 +129,9 @@ export const createDemo = (core: Core): Demo => {
     return folder;
   };
 
-  const addSample = async (projects: Pick<Projects, 'add'>, parent: string, { folder, name, files, team, accounts }: Sample): Promise<void> => {
+  const addSample = async (projects: Pick<Projects, 'add'>, parent: string, { folder, name, files, team, accounts, hasRemote }: Sample): Promise<void> => {
     const rootPath = path.join(parent, folder);
-    await makeRepository(core, rootPath, files);
+    await makeRepository(core, rootPath, files, hasRemote ? path.join(parent, 'remotes', `${folder}.git`) : null);
     const { id: projectId } = await projects.add({ rootPath, name });
     store.tx(w => {
       for (const role of w.roles(projectId)) if (!team.some(({ name: kept }) => kept === role.name)) w.deleteRole(projectId, role.name);

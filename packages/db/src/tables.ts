@@ -17,6 +17,7 @@ import {
   type Note,
   type ProjectRecord,
   type ProjectView,
+  type PushRecord,
   type QuestionRecord,
   type QuestionView,
   type RoleChatView,
@@ -33,7 +34,7 @@ import { defineTable } from './sql.ts';
 export const projectsTable = defineTable<ProjectRecord>(
   'projects',
   [
-    'id', 'name', 'rootPath', 'baseBranch', 'mode', 'mergePolicy', 'leadReviews', 'approvalMode', 'maxTurnsPerHour', 'leadPausedReason',
+    'id', 'name', 'rootPath', 'baseBranch', 'mode', 'mergePolicy', 'pushPolicy', 'leadReviews', 'approvalMode', 'maxTurnsPerHour', 'leadPausedReason',
     'leadWait', 'leadNotBefore', 'config', 'rules', 'copyFiles', 'createdAt', 'archivedAt',
   ],
   { json: ['leadWait', 'config', 'copyFiles'], bool: ['leadReviews'] },
@@ -53,11 +54,11 @@ export const accountsTable = defineTable<AccountRecord>(
 export const tasksTable = defineTable<Omit<TaskRecord, 'dependsOn'>>(
   'tasks',
   [
-    'id', 'projectId', 'role', 'kind', 'title', 'brief', 'acceptance', 'state', 'priority', 'model', 'planAfter', 'leadReviews', 'correctivePasses',
+    'id', 'projectId', 'role', 'kind', 'title', 'brief', 'acceptance', 'state', 'priority', 'model', 'planAfter', 'leadReviews', 'mayPush', 'correctivePasses',
     'errorCount', 'nudges', 'interruptions', 'mergeRecorded', 'notBefore', 'branch', 'worktree', 'baseSha', 'headSha', 'submission', 'mergeSha',
     'mergeBaseSha', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'createdAt', 'updatedAt',
   ],
-  { json: ['submission', 'flags', 'handoff', 'wait'], bool: ['mergeRecorded', 'planAfter', 'leadReviews'] },
+  { json: ['submission', 'flags', 'handoff', 'wait'], bool: ['mergeRecorded', 'planAfter', 'leadReviews', 'mayPush'] },
 );
 
 export const sessionsTable = defineTable<SessionRecord>(
@@ -111,6 +112,12 @@ export const approvalsTable = defineTable<ApprovalRecord>(
   'approvals',
   ['id', 'projectId', 'turnId', 'taskId', 'title', 'detail', 'status', 'createdAt', 'decidedAt'],
   { json: ['detail'] },
+);
+
+export const pushesTable = defineTable<PushRecord>(
+  'pushes',
+  ['projectId', 'due', 'id', 'choice', 'by', 'state', 'attempts', 'notBefore', 'failure'],
+  { json: ['choice', 'failure'] },
 );
 
 export const commandRulesTable = defineTable<CommandRule>('command_rules', ['id', 'projectId', 'shell', 'folder', 'command', 'createdAt']);
@@ -192,6 +199,7 @@ export const projectViewOf = (p: ProjectRow): ProjectView => ({
   baseBranch: p.baseBranch,
   mode: p.mode,
   mergePolicy: p.mergePolicy,
+  pushPolicy: p.pushPolicy,
   leadReviews: p.leadReviews,
   approvalMode: p.approvalMode,
   maxTurnsPerHour: p.maxTurnsPerHour,
@@ -238,6 +246,7 @@ export const taskViewOf = (t: TaskRow): TaskView => ({
   priority: t.priority,
   reportsToOwner: t.reportsToOwner,
   leadReviews: t.isLeadsReview,
+  mayPush: t.mayPush,
   model: t.model,
   dependsOn: t.dependsOn,
   correctivePasses: t.correctivePasses,

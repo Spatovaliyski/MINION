@@ -14,6 +14,7 @@ export {
   type Recovery,
 } from './prompt.ts';
 export { takePictures, type PictureCounts, type TurnPictures } from './pictures.ts';
+export { createRanges, tasksOfCommits, type CommitRange, type GraphCommit } from './push.ts';
 export { clip, oneLine, quote } from './quote.ts';
 export { rememberable } from './remember.ts';
 export { schedule } from './schedule.ts';

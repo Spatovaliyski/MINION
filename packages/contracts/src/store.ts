@@ -10,6 +10,7 @@ import type {
   HoldKind,
   Id,
   MergePolicy,
+  PushPolicy,
   ProjectMode,
   Ms,
   ProviderId,
@@ -34,6 +35,7 @@ import type { ProcOwner, ProcRef } from './platform.ts';
 import type { QuotaReading } from './quota.ts';
 import type { ModelInfo } from './models.ts';
 import type { PictureView } from './pictures.ts';
+import type { PushChoice, PushFailure } from './push.ts';
 import type { Role, RoleInput } from './roles.ts';
 import type { SchedulerInput, WaitReason } from './scheduler.ts';
 import type { Settings, SettingsPatch } from './settings.ts';
@@ -68,6 +70,7 @@ export interface ProjectRecord {
   /** Who answers in its chat. */
   mode: ProjectMode;
   mergePolicy: MergePolicy;
+  pushPolicy: PushPolicy;
   /** False: the owner reviews the results, whatever the policy says. For every task without a choice of its own. */
   leadReviews: boolean;
   approvalMode: ApprovalMode;
@@ -132,6 +135,8 @@ export interface TaskRecord extends TaskCore {
   planAfter: boolean;
   /** The owner's choice for this task alone, see `ProjectRecord.leadReviews`. Null: as in the project. */
   leadReviews: boolean | null;
+  /** See `TaskView.mayPush`. Only the owner gives it. Used up by one push, and over with a cancelled or closed task. */
+  mayPush: boolean;
   /** Back-off after an overload. */
   notBefore: Ms | null;
   branch: string | null;
@@ -228,6 +233,26 @@ export interface ApprovalRecord {
   decidedAt: Ms | null;
 }
 
+/**
+ * What a project still has to push, one row each. `choice` is a permission that isn't used up yet: null when
+ * there is none, set while `state` is `wanted` or `failed`.
+ */
+export interface PushRecord {
+  projectId: Id;
+  /** Set when a merge has landed after which something may have to be pushed, and nobody has looked yet. Another one each time. */
+  due: Id | null;
+  /** Of the current push. Another one each time. */
+  id: Id | null;
+  choice: PushChoice | null;
+  /** button: the owner. request: the owner, on the Manager's request. merge: approved with a merge. auto: "Push by itself". lead: the Manager, for tasks with that permission. */
+  by: 'button' | 'request' | 'merge' | 'auto' | 'lead' | null;
+  state: 'idle' | 'wanted' | 'failed';
+  /** Tries that didn't reach the remote. */
+  attempts: number;
+  notBefore: Ms | null;
+  failure: PushFailure | null;
+}
+
 export interface GateRunRecord extends GateRunView {
   logPath: string;
 }
@@ -275,7 +300,7 @@ export interface Inbox {
 export type NewProject = Pick<ProjectRecord, 'id' | 'name' | 'rootPath' | 'baseBranch' | 'config' | 'createdAt'> &
   Partial<Pick<ProjectRecord, 'mergePolicy' | 'maxTurnsPerHour'>>;
 export type ProjectPatch = Partial<
-  Pick<ProjectRecord, 'name' | 'baseBranch' | 'mode' | 'mergePolicy' | 'leadReviews' | 'approvalMode' | 'maxTurnsPerHour' | 'leadPausedReason' | 'leadNotBefore' | 'config' | 'rules' | 'copyFiles'>
+  Pick<ProjectRecord, 'name' | 'baseBranch' | 'mode' | 'mergePolicy' | 'pushPolicy' | 'leadReviews' | 'approvalMode' | 'maxTurnsPerHour' | 'leadPausedReason' | 'leadNotBefore' | 'config' | 'rules' | 'copyFiles'>
 >;
 
 export type NewAccount = Pick<AccountRecord, 'id' | 'alias' | 'provider' | 'auth' | 'homeDir' | 'sandbox' | 'createdAt'> &
@@ -296,6 +321,7 @@ export type TaskPatch = Partial<
     | 'title'
     | 'model'
     | 'leadReviews'
+    | 'mayPush'
     | 'brief'
     | 'acceptance'
     | 'priority'
@@ -468,6 +494,10 @@ export interface Reader {
   pendingApprovals(filter: { projectId?: Id; turnId?: Id; taskId?: Id }): ApprovalRecord[];
   /** An allowed merge approval for exactly this commit. */
   mergeApproval(taskId: Id, headSha: Sha): ApprovalRecord | null;
+  /** What the owner saw when they approved this commit with "Approve and push". Null without that wish, and when the approval doesn't count any more. */
+  pushWish(taskId: Id, headSha: Sha): PushChoice | null;
+  /** Never null: a project without a row has nothing to push. */
+  push(projectId: Id): PushRecord;
 
   /** Newest first. */
   commandRules(projectId: Id): CommandRule[];
@@ -614,6 +644,9 @@ export interface Writer extends Reader {
   createApproval(approval: NewApproval): void;
   /** False when it is no longer pending. The first decision stands. */
   resolveApproval(id: Id, status: Exclude<ApprovalStatus, 'pending'>, at: Ms): boolean;
+  /** For an allowed merge approval. Null: the wish was fulfilled or replaced by a request of its own. */
+  setPushWish(approvalId: Id, choice: PushChoice | null): void;
+  savePush(projectId: Id, patch: Partial<Omit<PushRecord, 'projectId'>>): void;
 
   /** Changes nothing when the project has the same one already. */
   addCommandRule(rule: CommandRule): void;

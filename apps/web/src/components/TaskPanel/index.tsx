@@ -15,6 +15,7 @@ import { useDecisions } from 'hooks/useDecisions';
 import { useLineComments } from 'hooks/useLineComments';
 import { useConnection, useOverview, useProject } from 'hooks/useLive';
 import { useNow } from 'hooks/useNow';
+import { usePush } from 'hooks/usePush';
 import { useReviewChoice } from 'hooks/useReviewChoice';
 import { useLiveSystem } from 'hooks/useSystem';
 import { useTaskAddress } from 'hooks/useTaskAddress';
@@ -27,6 +28,7 @@ import type { ProjectData } from 'utils/liveViews';
 import { modelName } from 'utils/models';
 import { ownerNeed } from 'utils/ownerNeed';
 import { paths, wantsChanges } from 'utils/paths';
+import { placeLine } from 'utils/push';
 import { lineText, taskLine, waitOf, workingSince } from 'utils/taskLine';
 import { isOver, isUnchanged, taskStatus, type TaskStatus } from 'utils/taskStatus';
 import { formatUntil } from 'utils/waitText';
@@ -36,6 +38,7 @@ import { Changes } from './components/Changes';
 import { Checks } from './components/Checks';
 import { History } from './components/History';
 import { Overview } from './components/Overview';
+import { PushSwitch } from './components/PushSwitch';
 import { merge, taskHistory } from './history';
 import cssClasses from './TaskPanel.scss';
 
@@ -142,6 +145,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
   useFollow(data, task, refetch);
   const { connection } = useConnection();
   const { busy: isChoosing, chooseForTask } = useReviewChoice();
+  const { push, current } = usePush(task.projectId);
 
   // What is on screen stays until the owner asks for the newer one: an approval must never
   // count for changes that slipped in while the older ones were being read.
@@ -181,8 +185,13 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
   const reviewHint = isReport ? `review_hint_report${reviewer}` : !hasGates ? 'review_hint_unchecked' : `review_hint${reviewer}`;
   const over = isOver(task);
   // A question is on its card below, so the line would only repeat it.
+  const place = placeLine(task, current);
   const lines = need?.kind === 'question' || need?.kind === 'approval' || need?.kind === 'merge' ? [] : task.state === 'review' ? waitOf(task, data, system, now) : taskLine(task, need, data, system, now);
   const actions = actionsFor(task, need, data.holds.some(hold => hold.kind === 'base_blocked' && hold.taskId === task.id));
+  // Where work goes online by itself, there is nothing to allow or to add to a merge.
+  const asksToPush = !isReport && push !== null && push.remote !== null && data.project.pushPolicy === 'ask';
+  // A permission that is there can always be taken back.
+  const canAllowPush = task.mayPush || (asksToPush && (!over || (task.state === 'merged' && push.taskIds.includes(task.id))));
   const dependents = data.tasks.filter(row => row.dependsOn.includes(task.id) && !isOver(row)).map(row => row.title);
 
   return (
@@ -197,6 +206,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
           <ActionBar
             task={task}
             actions={actions}
+            push={asksToPush ? push : null}
             shownSha={shownSha}
             isOutdated={isOutdated}
             reportId={report?.id ?? null}
@@ -237,6 +247,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
             </p>
           );
         })}
+        {place && <p className={cssClasses.line}>{lineText(place, t)}</p>}
         {task.state === 'review' && unchanged && <p className={cssClasses.line}>{t('taskPanel.unchanged_hint')}</p>}
         {task.state === 'review' && !unchanged && task.lastError === null && (
           <p className={cssClasses.line}>
@@ -265,6 +276,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
             onChange={next => void chooseForTask(task.id, next)}
           />
         )}
+        {canAllowPush && <PushSwitch task={task} disabled={connection !== 'online'} />}
         {/* Always present, so a screen reader notices what appears in it. */}
         <div role="status">
           {isOutdated ? (
