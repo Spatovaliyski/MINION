@@ -7,7 +7,7 @@ import { useLiveSystem } from 'hooks/useSystem';
 import { Monitor } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { accountStatus } from 'utils/accounts';
-import { formatDateTime } from 'utils/dateFormat';
+import { formatReset } from 'utils/resetTime';
 import cssClasses from './WorkstationSummary.scss';
 
 const AGE_TICK_MS = 30_000;
@@ -43,7 +43,7 @@ function AccountLine({ account, now }: { account: AccountView; now: Ms }) {
       <AccountBar account={account} pct={pct} />
       <span className={cssClasses.value}>
         {/* Also a paused or signed-out account, whose bar would read as ready to work. */}
-        {status.tone !== 'ok' && <StatusMark tone={status.tone} label={t(status.key, { time: status.time && formatDateTime(status.time) })} isIconOnly />}
+        {status.tone !== 'ok' && <StatusMark tone={status.tone} label={t(status.key, { time: status.time && formatReset(status.time, now, t) })} isIconOnly />}
         {pct === null ? '?' : t('rail.percent', { pct })}
       </span>
     </span>
@@ -69,7 +69,7 @@ export function WorkstationSummary({ isSmall = false, onOpen }: WorkstationSumma
   if (isSmall) {
     const rows = accounts.map(account => {
       const { pct, tone, status } = leftOf(account, now);
-      const word = t(status.key, { time: status.time && formatDateTime(status.time) });
+      const word = t(status.key, { time: status.time && formatReset(status.time, now, t) });
       const left = pct === null ? t('usage.unknown') : t('rail.percent', { pct });
       return { account, pct, tone, status, word, line: `${account.alias}: ${status.tone === 'ok' ? left : `${left}, ${word}`}` };
     });

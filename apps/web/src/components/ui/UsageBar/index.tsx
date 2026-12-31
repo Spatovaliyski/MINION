@@ -1,7 +1,8 @@
 import { isStale, quotaLevel, type Ms, type QuotaLevel } from '@orc/contracts';
 import classnames from 'classnames';
 import { useTranslation } from 'react-i18next';
-import { formatAge, formatDateTime } from 'utils/dateFormat';
+import { formatAge } from 'utils/dateFormat';
+import { formatReset } from 'utils/resetTime';
 import cssClasses from './UsageBar.scss';
 
 // The thresholds come from the contracts, so the bar and the scheduler can't disagree.
@@ -19,7 +20,7 @@ export function UsageBar({ label, usedPct, resetsAt, observedAt, now = Date.now(
   // After its reset time a reading says nothing about a limit any more.
   const hasReset = resetsAt !== null && resetsAt <= now;
   const { tone, text } = LEVELS[hasReset ? 'normal' : quotaLevel(usedPct)];
-  const time = resetsAt === null ? null : formatDateTime(resetsAt);
+  const time = resetsAt === null ? null : formatReset(resetsAt, now, t);
   const levelText = text === 'usage.level.stop' && time === null ? 'usage.level.stop_no_reset' : text;
   const isJoined = isOneLine && tone === 'warn' && time !== null;
 
@@ -57,7 +58,7 @@ export namespace UsageBar {
     usedPct: number | null;
     resetsAt: Ms | null;
     observedAt: Ms | null;
-    /** Pass a ticking value to keep the staleness note current without a new reading. */
+    /** Pass a ticking value to keep the time left and the staleness note current without a new reading. */
     now?: Ms;
     /** Says when it resets in the line of the warning, where there is room for one. */
     isOneLine?: boolean;

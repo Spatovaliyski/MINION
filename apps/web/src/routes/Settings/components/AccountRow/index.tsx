@@ -17,7 +17,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccountsService } from 'services/Accounts';
 import { accountStatus } from 'utils/accounts';
-import { formatDateTime } from 'utils/dateFormat';
+import { formatReset } from 'utils/resetTime';
 import { SandboxDialog } from '../SandboxDialog';
 import cssClasses from './AccountRow.scss';
 
@@ -129,7 +129,7 @@ export function AccountRow({ account, now, isLocal, localNoteId }: AccountRow.Pr
   const close = () => setOpen(null);
 
   const status = accountStatus(account, now);
-  const statusText = t(SHORT_STATUS[status.key] ?? status.key, { time: status.time && formatDateTime(status.time) });
+  const statusText = t(SHORT_STATUS[status.key] ?? status.key, { time: status.time && formatReset(status.time, now, t) });
   const provider = t(`rail.provider.${account.provider}`);
   const kind = account.auth === 'api_key' ? 'accounts.row.api_key' : account.plan ? 'accounts.row.plan' : 'accounts.row.subscription';
   const save: Save = async change => (await run(() => service.update(account.id, change))) !== null;
@@ -166,7 +166,9 @@ export function AccountRow({ account, now, isLocal, localNoteId }: AccountRow.Pr
             {account.running > 0 && <span>{t('accounts.turns', { count: account.running })}</span>}
           </p>
         </div>
-        <StatusMark tone={status.tone} label={statusText} />
+        <div className={cssClasses.status}>
+          <StatusMark tone={status.tone} label={statusText} />
+        </div>
         <div className={cssClasses.actions}>
           {isSigningIn && (
             <Button size="sm" {...local} onClick={() => void signIn.cancel()}>
