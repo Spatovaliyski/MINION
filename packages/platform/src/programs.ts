@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSyn
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { APP_SLUG, type CommandResult, type ProgramInfo, type ProgramName, type ProviderId } from '@orc/contracts';
+import { APP_SLUG, type CommandResult, type InstallableName, type ProgramInfo, type ProgramName } from '@orc/contracts';
 import { envValue, type Os } from './environment.ts';
 
 /** The first run of a freshly installed program took 17.5 s here, probably because of the virus scanner. */
@@ -69,6 +69,9 @@ const scriptInShim = (shim: string): string | null => {
   return path.resolve(path.dirname(shim), script.replace(/^%~?dp0%?[\\/]?/i, ''));
 };
 
+/** The real Git inside an unpacked Git for Windows. Its makers moved it from `mingw64` to `ucrt64`. */
+const gitIn = (root: string): string | null => ['ucrt64', 'mingw64', 'clangarm64', 'mingw32'].map(kind => path.join(root, kind, 'bin', 'git.exe')).find(isFile) ?? null;
+
 /**
  * What Git for Windows puts into PATH only starts the real Git, which makes every command take
  * about half as long again. Git finds its own helpers without it.
@@ -76,7 +79,7 @@ const scriptInShim = (shim: string): string | null => {
 const nativeGit = (launcher: string): string | null => {
   const [folder, root] = [path.dirname(launcher), path.dirname(path.dirname(launcher))];
   if (!/^(cmd|bin)$/i.test(path.basename(folder))) return null;
-  return ['mingw64', 'clangarm64', 'mingw32'].map(kind => path.join(root, kind, 'bin', 'git.exe')).find(isFile) ?? null;
+  return gitIn(root);
 };
 
 /** The real program behind a file the owner chose or PATH led to, or null if it can't be started directly. */
@@ -113,13 +116,17 @@ const appCopies = (localAppData: string): string[] =>
     .filter(isFile);
 
 /** The program inside an unpacked package of its maker. */
-export const ownExe = (folder: string, name: ProviderId, system: Os): string => {
+export const ownExe = (folder: string, name: InstallableName, system: Os): string => {
+  if (name === 'git') return gitIn(folder) ?? path.join(ownGitFolder(folder), 'git.exe');
   const file = system === 'windows' ? `${name}.exe` : name;
   return name === 'claude' ? path.join(folder, file) : path.join(folder, 'vendor', CODEX_TARGETS[`${system}-${process.arch}`]?.triple ?? '', 'bin', file);
 };
 
-/** The versions of an agent's program that this app installed, newest first. */
-export const ownVersions = (programsDir: string, name: ProviderId): { folder: string; version: string }[] =>
+/** What Git's own package has for PATH: the `git` command and nothing that hides a program of the system. */
+export const ownGitFolder = (folder: string): string => path.join(folder, 'cmd');
+
+/** The versions of a program that this app installed, newest first. */
+export const ownVersions = (programsDir: string, name: InstallableName): { folder: string; version: string }[] =>
   foldersIn(path.join(programsDir, name))
     .map(folder => ({ folder, version: path.basename(folder) }))
     .filter(({ version }) => /^\d+\.\d+\.\d+$/.test(version))
@@ -167,9 +174,16 @@ const listCandidates = (name: ProgramName, { env, system, home, programsDir }: F
     .map(file => realProgram(name, file, system))
     .filter(file => file !== null)
     .map((file): Candidate => ({ path: file, source: 'system' }));
-  // First: the owner asked for it, perhaps because the one on the computer is too old.
-  const own = programsDir !== undefined && (name === 'claude' || name === 'codex') ? ownVersions(programsDir, name).map(({ folder }) => ownExe(folder, name, system)) : [];
-  const found = [...own.filter(isFile).map((file): Candidate => ({ path: file, source: 'own' })), ...installed];
+  const own =
+    programsDir === undefined || name === 'tailscale'
+      ? []
+      : ownVersions(programsDir, name)
+          .map(({ folder }) => ownExe(folder, name, system))
+          .filter(isFile)
+          .map((file): Candidate => ({ path: file, source: 'own' }));
+  // An agent's own copy comes first: the owner asked for it, perhaps because the one on the computer
+  // is too old. Git's is there because there was none, and one installed later knows the owner's logins.
+  const found = name === 'git' ? [...installed, ...own] : [...own, ...installed];
   if (name === 'claude' && windows && localAppData) {
     found.push(...appCopies(localAppData).map((file): Candidate => ({ path: file, source: 'app' })));
   }
@@ -182,7 +196,7 @@ const listCandidates = (name: ProgramName, { env, system, home, programsDir }: F
 
 /** On a Mac without the developer tools, /usr/bin/git only opens an installation dialog. */
 const isMacPlaceholder = (file: string) =>
-  file === '/usr/bin/git' && !['/Library/Developer/CommandLineTools', '/Applications/Xcode.app'].some(folder => existsSync(folder));
+  file === '/usr/bin/git' && !['/Library/Developer/CommandLineTools/usr/bin/git', '/Applications/Xcode.app'].some(place => existsSync(place));
 
 export interface FinderDeps {
   system: Os;

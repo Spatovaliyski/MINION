@@ -5,7 +5,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import type { InstallPhase, ProviderId } from '@orc/contracts';
+import type { InstallableName, InstallPhase, ProviderId } from '@orc/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAgentInstaller } from './agentInstaller.ts';
 import { AGENT_PACKAGES, type AgentDownload, type AgentPackages } from './agentPackages.ts';
@@ -22,17 +22,19 @@ let base: string;
 /** How the pretend registry answers. */
 let answer: (response: http.ServerResponse) => void;
 
-/** A package as npm makes them, with a "program" that is only a text with its version. */
-const pack = async (name: ProviderId, says: string): Promise<Buffer> => {
+/** A package as its maker packs it, with a "program" that is only a text with its version. */
+const pack = async (name: InstallableName, says: string): Promise<Buffer> => {
   const source = mkdtempSync(path.join(root, 'source-'));
-  const exe = ownExe(path.join(source, 'package'), name, system);
+  // Git comes as a zip file without a folder around it.
+  const isGit = name === 'git';
+  const exe = isGit ? path.join(source, 'cmd', 'git.exe') : ownExe(path.join(source, 'package'), name, system);
   mkdirSync(path.dirname(exe), { recursive: true });
   writeFileSync(exe, says);
-  const file = path.join(source, 'made.tgz');
+  const made = isGit ? 'made.zip' : 'made.tgz';
   const tar = system === 'windows' ? 'C:\\Windows\\System32\\tar.exe' : '/usr/bin/tar';
-  const { code, stderr } = await platform.exec(tar, ['-czf', 'made.tgz', 'package'], { cwd: source, env: platform.minimalEnv(), timeoutMs: 30_000 });
+  const { code, stderr } = await platform.exec(tar, isGit ? ['-acf', made, 'cmd'] : ['-czf', made, 'package'], { cwd: source, env: platform.minimalEnv(), timeoutMs: 30_000 });
   if (code !== 0) throw new Error(stderr);
-  return readFileSync(file);
+  return readFileSync(path.join(source, made));
 };
 
 const listed = (content: Buffer, more: Partial<AgentDownload> = {}): AgentDownload => ({
@@ -49,16 +51,16 @@ const installer = (download: AgentDownload | null, version = '2.0.0') => {
     system,
     systemRoot: process.env.SystemRoot ?? 'C:\\Windows',
     dir,
-    packages: { claude: entry, codex: entry },
+    packages: { claude: entry, codex: entry, git: entry },
     exec: platform.exec,
     minimalEnv: platform.minimalEnv,
     findProgram: async (_name, file) => (file && existsSync(file) ? { path: file, version: readFileSync(file, 'utf8'), source: 'setting' } : null),
     silenceMs: 300,
   });
 };
-const run = (made: ReturnType<typeof installer>, name: ProviderId = 'claude', signal = new AbortController().signal, onProgress: (phase: InstallPhase, bytes: number) => void = () => {}) =>
-  made.installAgent(name, { signal, onProgress });
-const installed = (name: ProviderId = 'claude', version = '2.0.0') => ownExe(path.join(dir, name, version), name, system);
+const run = (made: ReturnType<typeof installer>, name: InstallableName = 'claude', signal = new AbortController().signal, onProgress: (phase: InstallPhase, bytes: number) => void = () => {}) =>
+  made.installProgram(name, { signal, onProgress });
+const installed = (name: InstallableName = 'claude', version = '2.0.0') => ownExe(path.join(dir, name, version), name, system);
 const unfinished = () => readdirSync(dir).filter(name => name.startsWith('.'));
 
 beforeEach(async () => {
@@ -75,18 +77,24 @@ afterEach(async () => {
 });
 
 describe('the pinned packages', () => {
-  it('are all from the npm registry, with a checksum, and there for this computer', () => {
-    for (const { systems } of Object.values(AGENT_PACKAGES)) {
+  it('are all from their makers, with a checksum, and there for this computer', () => {
+    const { git, ...agents } = AGENT_PACKAGES;
+    for (const { systems } of Object.values(agents)) {
       expect(Object.keys(systems)).toContain(`${system}-${process.arch}`);
       for (const { url, integrity } of Object.values(systems)) {
         expect(url).toMatch(/^https:\/\/registry\.npmjs\.org\//);
         expect(integrity).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/);
       }
     }
+    expect(Object.keys(git.systems)).toEqual(['windows-x64', 'windows-arm64']);
+    for (const { url, integrity } of Object.values(git.systems)) {
+      expect(url).toMatch(/^https:\/\/github\.com\/git-for-windows\/git\/releases\/download\//);
+      expect(integrity).toMatch(/^sha256-[A-Za-z0-9+/]{43}=$/);
+    }
   });
 });
 
-describe('installAgent', () => {
+describe('installProgram', () => {
   it.each(['claude', 'codex'] as const)('installs %s and says how far it is', async name => {
     const content = await pack(name, '2.0.0');
     answer = response => response.end(content);
@@ -98,6 +106,16 @@ describe('installAgent', () => {
     expect([...new Set(phases)]).toEqual(['downloading', 'unpacking', 'testing']);
     expect(last).toBe(content.length);
     expect(unfinished()).toEqual([]);
+  });
+
+  it.runIf(system === 'windows')('installs Git, which comes in a zip file with another kind of checksum', async () => {
+    const content = await pack('git', '2.0.0');
+    answer = response => response.end(content);
+    const integrity = `sha256-${createHash('sha256').update(content).digest('base64')}`;
+
+    expect(await run(installer(listed(content, { integrity })), 'git')).toEqual({ ok: true });
+    expect(readFileSync(installed('git'), 'utf8')).toBe('2.0.0');
+    expect(await run(installer(listed(content, { integrity: `sha256-${'A'.repeat(43)}=` })), 'git')).toMatchObject({ ok: false, problem: 'changed' });
   });
 
   it('replaces a copy of the same version that is broken', async () => {
@@ -147,7 +165,7 @@ describe('installAgent', () => {
   });
 });
 
-describe('removeAgent and tidyAgents', () => {
+describe('removeProgram and tidyPrograms', () => {
   const put = (name: ProviderId, version: string) => {
     mkdirSync(path.dirname(installed(name, version)), { recursive: true });
     writeFileSync(installed(name, version), version);
@@ -157,9 +175,9 @@ describe('removeAgent and tidyAgents', () => {
     put('claude', '2.0.0');
     put('claude', '1.9.0');
     put('codex', '2.0.0');
-    await installer(null).removeAgent('claude');
+    await installer(null).removeProgram('claude');
     expect([installed('claude'), installed('claude', '1.9.0'), installed('codex')].map(file => existsSync(file))).toEqual([false, false, true]);
-    await installer(null).removeAgent('claude');
+    await installer(null).removeProgram('claude');
   });
 
   it.runIf(system === 'windows')('keeps all of it while the program is in use', { timeout: 30_000 }, async () => {
@@ -168,7 +186,7 @@ describe('removeAgent and tidyAgents', () => {
     const holder = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 20_000)'], { cwd: path.dirname(installed()) });
     await new Promise(resolve => holder.stdout.once('data', resolve));
     try {
-      await expect(installer(null).removeAgent('claude')).rejects.toMatchObject({ code: 'busy' });
+      await expect(installer(null).removeProgram('claude')).rejects.toMatchObject({ code: 'busy' });
       expect(existsSync(installed())).toBe(true);
     } finally {
       await new Promise(resolve => (holder.once('close', resolve), holder.kill()));
@@ -180,13 +198,13 @@ describe('removeAgent and tidyAgents', () => {
     put('claude', '2.0.9');
     mkdirSync(path.join(dir, '.incoming-1', 'files'), { recursive: true });
     mkdirSync(path.join(dir, '.old-1'));
-    await installer(null).tidyAgents();
+    await installer(null).tidyPrograms();
     expect(readdirSync(dir)).toEqual(['claude']);
     expect(readdirSync(path.join(dir, 'claude'))).toEqual(['2.0.10']);
   });
 
   it('has nothing to do where nothing was installed', async () => {
-    await installer(null).tidyAgents();
+    await installer(null).tidyPrograms();
     expect(existsSync(dir)).toBe(false);
   });
 });

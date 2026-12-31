@@ -1,0 +1,53 @@
+@use 'styles/variables' as *;
+
+.row {
+  padding: 0 $space-lg;
+
+  & + & {
+    border-top: $border-width solid $color-border;
+  }
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm $space-md;
+  min-height: $setup-row-height;
+  padding: $space-sm 0;
+}
+
+// Narrower than this, the buttons go below.
+.words {
+  flex: 1 1 $row-label-short;
+  min-width: 0;
+}
+
+.name {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-medium;
+}
+
+.hint {
+  margin-top: $text-gap;
+  color: $color-ink-muted;
+  overflow-wrap: anywhere;
+}
+
+.end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-xs;
+}
+
+// Below the words, not below the logo.
+.below {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-sm;
+  padding: 0 0 $space-lg ($tile-size-lg + $space-md);
+  line-height: $line-md;
+}

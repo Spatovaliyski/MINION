@@ -41,6 +41,7 @@ function Size() {
 
 afterEach(() => {
   window.localStorage.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -175,6 +176,15 @@ describe('Workspace', () => {
     ];
 
     parts.slice(1).forEach((part, index) => expect(parts[index]!.compareDocumentPosition(part)).toBe(Node.DOCUMENT_POSITION_FOLLOWING));
+  });
+
+  it('should begin with the side bar button on a Mac, where the window buttons come before it', async () => {
+    vi.stubGlobal('minionDesktop', { openPreview: vi.fn(), onMark: vi.fn(), menu: vi.fn(async () => null), act: vi.fn() });
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+    setup(1440);
+    await act(async () => {});
+
+    expect(button('workspace.shrink_sidebar').compareDocumentPosition(button('appMenu.label'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('should show on a phone only the title, which its top bar carries', () => {

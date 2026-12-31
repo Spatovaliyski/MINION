@@ -21,6 +21,12 @@ export const desktopChecks = (): Pick<DesktopBridge, 'onCheck'> | null => {
   return bridge && 'onCheck' in bridge ? bridge : null;
 };
 
+/** The system's own window to choose a folder. Null in a browser, and in an older desktop app. */
+export const desktopFolders = (): Pick<DesktopBridge, 'chooseFolder'> | null => {
+  const bridge = desktopBridge();
+  return bridge && 'chooseFolder' in bridge ? bridge : null;
+};
+
 /**
  * The app's menu, for the page to draw. Null in a browser, on a phone, and in an older desktop app
  * that shows another computer's newer page and still has a menu bar of its own.

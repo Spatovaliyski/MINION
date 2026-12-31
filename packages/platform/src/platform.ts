@@ -11,7 +11,7 @@ import { privateDir, removeDir } from './folders.ts';
 import { neverStarted, startManaged } from './managed.ts';
 import { macosTable, stopTrees, treesIn, windowsTable } from './processTable.ts';
 import { isRootOnly, type TreeRoot } from './processTree.ts';
-import { createProgramFinder } from './programs.ts';
+import { createProgramFinder, ownGitFolder, ownVersions } from './programs.ts';
 import { createCpuMeter, freeDisk, freeMemory } from './resources.ts';
 import { createWindowsHelper, HelperError } from './windowsHelper.ts';
 
@@ -64,7 +64,10 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
   const report = (change: ProcessChange) => {
     for (const subscriber of [...subscribers]) subscriber(change);
   };
-  const minimalEnv: Platform['minimalEnv'] = (extra, options) => buildEnv(system, process.env, extra, options);
+  const programsDir = path.join(dataDir, 'programs');
+  // So that agents and checks find `git` too, on a computer that has no other one.
+  const gitFolders = (): string[] => ownVersions(programsDir, 'git').slice(0, 1).map(({ folder }) => ownGitFolder(folder));
+  const minimalEnv: Platform['minimalEnv'] = (extra, options) => buildEnv(system, process.env, extra, { ...options, folders: gitFolders() });
 
   const killTree = async (ref: ProcRef, exitedMs: () => number | undefined) => {
     try {
@@ -168,7 +171,6 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
     }
   };
 
-  const programsDir = path.join(dataDir, 'programs');
   const findProgram = createProgramFinder({
     system,
     env: process.env,

@@ -118,7 +118,8 @@ describe('a team from an agent', () => {
     for (const [name, title] of [['business-analyst', 'Business Analyst'], ['bee-keeper', 'Bee Keeper'], ['developer', 'Old Developer']] as const) {
       await bench.browser.call('saveRole', { params: { id, name }, body: { ...role, title } });
     }
-    expect((await bench.browser.call('scanFolder', { body: { rootPath } })).earlierRoles).toEqual([]);
+    // Of a project that is in the app too: its team can be replaced as well.
+    expect((await bench.browser.call('scanFolder', { body: { rootPath } })).earlierRoles.filter(({ hasTasks }) => !hasTasks)).toHaveLength(5);
     // In one step, so that no agent starts on them.
     bench.app.store.tx(w => {
       const at = Date.now();

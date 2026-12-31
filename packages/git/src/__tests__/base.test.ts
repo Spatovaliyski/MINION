@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -135,6 +135,82 @@ describe('fastForward with the base not checked out', () => {
     expect(await codeOf(forward())).toBe('conflict');
     f.raw(f.repo, 'worktree', 'unlock', f.tree('m'));
     expect(await forward()).toEqual({ ok: true });
+  });
+});
+
+describe('fastForward beside another detached worktree', () => {
+  const check = () => f.tree('check');
+
+  it('goes on when that folder has lost its link to Git', async () => {
+    await git.addCheckWorktree(f.repo, check(), f.base);
+    rmSync(path.join(check(), '.git'));
+    expect(await forward()).toEqual({ ok: true });
+    expect(await git.head(f.repo, 'main')).toBe(to);
+  });
+  it.runIf(process.platform === 'win32')('goes on when a program in that folder has stopped its deletion half way', async () => {
+    await git.addCheckWorktree(f.repo, check(), f.base);
+    const program = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 30000)'], { cwd: path.join(check(), 'src'), stdio: ['ignore', 'pipe', 'ignore'] });
+    const gone = new Promise(resolve => program.once('exit', resolve));
+    try {
+      await new Promise(resolve => program.stdout.once('data', resolve));
+      // The daemon deletes the files in place, before Git forgets the worktree.
+      expect(() => rmSync(check(), { recursive: true, force: true })).toThrow();
+      expect([existsSync(check()), existsSync(path.join(check(), '.git'))]).toEqual([true, false]);
+      expect(await forward()).toEqual({ ok: true });
+    } finally {
+      program.kill();
+      await gone;
+    }
+  });
+
+  describe('in which the base is being rebased', () => {
+    /** Stops at a conflict. Answers with a merge that would fit if nobody was rebasing. */
+    const rebase = async (option: string): Promise<() => ReturnType<typeof forward>> => {
+      f.raw(f.repo, 'switch', '-q', '-c', 'elsewhere');
+      f.commit(f.repo, { 'a.txt': 'elsewhere\n' });
+      f.raw(f.repo, 'worktree', 'add', '-q', f.tree('m'), 'main');
+      const from = f.commit(f.tree('m'), { 'a.txt': 'main\n' });
+      await git.addWorktree(f.repo, f.tree('n'), 'next', from);
+      const next = f.commit(f.tree('n'), { 'n.txt': 'n' });
+      expect(() => f.raw(f.tree('m'), 'rebase', option, 'elsewhere')).toThrow();
+      return () => git.fastForward(f.repo, 'main', from, next);
+    };
+
+    it.each(['--merge', '--apply'])('stops until that is over, with %s', async option => {
+      const merge = await rebase(option);
+      const result = await merge();
+      expect(result).toMatchObject({ ok: false, why: 'dirty_checkout', files: ['a.txt'] });
+      expect(path.resolve((result as { checkout: string }).checkout)).toBe(f.tree('m'));
+      f.raw(f.tree('m'), 'rebase', '--abort');
+      expect(await merge()).toEqual({ ok: true });
+    });
+    it('stops also when that folder has lost its link to Git, but only for that branch', async () => {
+      const merge = await rebase('--merge');
+      const before = await git.head(f.repo, 'main');
+      rmSync(path.join(f.tree('m'), '.git'));
+      await expect(merge()).rejects.toMatchObject({ code: 'conflict', message: expect.stringContaining('is being rebased') });
+      expect(await git.head(f.repo, 'main')).toBe(before);
+      f.raw(f.repo, 'branch', 'other', f.base);
+      expect(await git.fastForward(f.repo, 'other', f.base, to)).toEqual({ ok: true });
+    });
+  });
+
+  it('reports what it could not find out, instead of going on', async () => {
+    await git.addCheckWorktree(f.repo, check(), f.base);
+    const broken = f.git({
+      platform: {
+        ...f.platform,
+        exec: async (exe, args, options) => {
+          const result = await f.platform.exec(exe, args, options);
+          return args.includes('--git-common-dir') && !args.includes('--show-toplevel') ? { ...result, code: 128, stderr: 'fatal: not a git repository' } : result;
+        },
+      },
+    });
+    expect(await codeOf(broken.fastForward(f.repo, 'main', f.base, to))).toBe('internal');
+    // A folder in place of the file can't be read on any system.
+    mkdirSync(path.join(f.repo, '.git/worktrees/check/rebase-merge/head-name'), { recursive: true });
+    await expect(forward()).rejects.toMatchObject({ code: 'busy', message: expect.stringContaining('head-name') });
+    expect(await git.head(f.repo, 'main')).toBe(f.base);
   });
 });
 

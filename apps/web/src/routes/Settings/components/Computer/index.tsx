@@ -1,9 +1,12 @@
 import { Group } from 'components/Group';
+import { InstallProgress } from 'components/InstallProgress';
 import { ProgramList } from 'components/ProgramList';
 import { Row } from 'components/Row';
 import { Button } from 'components/ui/Button';
 import { Dialog } from 'components/ui/Dialog';
 import { Skeleton } from 'components/ui/Skeleton';
+import { useEnvironment } from 'hooks/useEnvironment';
+import { useInstall } from 'hooks/useInstall';
 import { useSetup } from 'hooks/useSetup';
 import { useSignOut } from 'hooks/useSignOut';
 import { useSystem } from 'hooks/useSystem';
@@ -22,6 +25,8 @@ export function Computer() {
   const navigate = useNavigate();
   const system = useSystem();
   const { setup, loading, error, refetch } = useSetup();
+  const { isLocal } = useEnvironment();
+  const installing = useInstall(isLocal === true, refetch);
   const { signingOut, signOut } = useSignOut();
   const [confirming, setConfirming] = React.useState(false);
 
@@ -48,7 +53,12 @@ export function Computer() {
         {setup && (
           <div className={cssClasses.programs}>
             {/* Those of the agents are under Agents. */}
-            <ProgramList programs={setup.programs.filter(program => program.name === 'git')} />
+            <ProgramList programs={setup.programs.filter(program => program.name === 'git')} installing={isLocal ? installing : undefined} />
+            {installing.install?.name === 'git' && (
+              <div className={cssClasses.install}>
+                <InstallProgress install={installing.install} stopping={installing.stopping} onStop={() => void installing.stop()} />
+              </div>
+            )}
           </div>
         )}
       </Group>

@@ -1,6 +1,7 @@
 /** The menu of the desktop app, behind the name at the start of the title row. */
 export default {
   label: 'MINION menu',
+  label_short: 'Menu',
   connect: 'Connect to another computer…',
   use_this_computer: 'Use this computer',
   open_in_browser: 'Open in the browser',

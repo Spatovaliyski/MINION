@@ -182,6 +182,10 @@ $font-body: 14px;
 $font-lg: 14px;
 $font-brand: 15px;
 $font-title: 20px;
+$font-heading: 22px;
+$line-heading: 28px;
+$font-welcome: 26px;
+$line-welcome: 32px;
 $line-title: 26px;
 $font-dialog: 16px;
 // iOS zooms the page when a focused field's text is smaller than this.
@@ -230,8 +234,6 @@ $rail-width: 288px;
 $header-height: 48px;
 // The top bar of a phone, which has the title, and its bottom bar.
 $header-height-touch: 56px;
-// The name of the app above the steps of the setup.
-$brand-height: 40px;
 // Between the page's panel and the edge of the window.
 $panel-gap: 8px;
 // What the top bar gives up as it gets narrower, so that every tab stays in sight: below the first
@@ -353,14 +355,18 @@ $row-about-width: 280px;
 $row-label-short: 96px;
 // The narrowest that a page's title gets beside its actions.
 $header-about-width: 200px;
-// Setup: the steps beside the one question, its column, the room above it and a step's number.
-$setup-aside-width: 264px;
-$setup-width: 720px;
-$setup-top: 72px;
-$setup-number: 24px;
-// The account and the model of a role, at its end.
-$setup-choice-width: 180px;
+// Opening a project: its column, and the room in each of its cards.
+$setup-project-width: 668px;
+// Above it and the first start. Less in a low window.
+$setup-top: 12vh;
+$setup-card-pad: 20px;
+// The first start: a line of its list, its column, the field that searches the agents, their list, and one that is installed or signed in to.
 $setup-role-height: 52px;
+$setup-start-width: 580px;
+$setup-search-height: 48px;
+$setup-list-height: 280px;
+$setup-row-height: 68px;
+$checkbox-size: 18px;
 // One block per task: a short bar beside its words, or one across a card.
 $progress-width: 72px;
 $progress-block-min: 3px;
@@ -383,6 +389,7 @@ $switch-height: 20px;
 // Icon tile of a computer or an account, and the one in a line of text.
 $tile-size: 28px;
 $tile-size-sm: 20px;
+$tile-size-lg: 36px;
 $badge-height: 20px;
 $strip-height: 48px;
 // The strip that says what waits for the owner.

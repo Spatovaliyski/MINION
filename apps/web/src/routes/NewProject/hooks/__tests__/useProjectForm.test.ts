@@ -1,11 +1,16 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { ToastProvider } from 'components/Toaster';
+import { EnvironmentProvider } from 'hooks/useEnvironment';
+import * as React from 'react';
 import { installDaemon } from '../../../../testing/daemon';
 import { useProjectForm } from '../useProjectForm';
 
-const show = (onStale = vi.fn()) => {
-  installDaemon({ 'GET /api/clone': { clone: null } });
-  return { onStale, ...renderHook(() => useProjectForm(onStale), { wrapper: ToastProvider }) };
+const wrapper = ({ children }: React.PropsWithChildren) => React.createElement(ToastProvider, null, React.createElement(EnvironmentProvider, null, children));
+
+const show = () => {
+  installDaemon({ 'GET /api/clone': { clone: null, parent: 'C:/code' } });
+  const listeners = { onStale: vi.fn(), onCloned: vi.fn() };
+  return { ...listeners, ...renderHook(() => useProjectForm(listeners), { wrapper }) };
 };
 
 afterEach(() => {
@@ -29,5 +34,13 @@ describe('useProjectForm', () => {
     expect(result.current.toClone.name).toBe('tea');
     act(() => result.current.changeClone({ name: 'shop' }));
     expect(result.current.toClone.name).toBe('shop');
+  });
+
+  it('should suggest where a clone goes until the owner says where', async () => {
+    const { result } = show();
+
+    await waitFor(() => expect(result.current.toClone.parent).toBe('C:/code'));
+    act(() => result.current.changeClone({ parent: '' }));
+    expect(result.current.toClone.parent).toBe('');
   });
 });

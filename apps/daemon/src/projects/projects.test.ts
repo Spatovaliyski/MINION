@@ -79,6 +79,44 @@ it('comes back with a new team that has roles it did not have before', async () 
   expect(bench.app.store.read.session(session)?.endedAt).not.toBeNull();
 });
 
+it('says whether a folder can be added, and adds nothing', async () => {
+  bench = await startBench([]);
+  const rootPath = path.join(bench.dir, 'shop');
+  await makeRepo(testPlatform(bench.dir), rootPath);
+  const inside = path.join(rootPath, 'src');
+  mkdirSync(inside, { recursive: true });
+
+  const found = await bench.browser.call('checkFolder', { body: { rootPath: inside } });
+  expect([path.basename(found.rootPath), found.branch]).toEqual(['shop', 'main']);
+  expect((await bench.browser.call('listProjects')).projects).toHaveLength(1);
+
+  const refused = await bench.browser.ask('checkFolder', { body: { rootPath: bench.dir } });
+  expect(refused.json.error.details.reason).toBe('no_repository');
+  expect((await bench.browser.ask('checkFolder', { body: { rootPath: bench.repo } })).json.error.code).toBe('conflict');
+});
+
+it('replaces the team of a project, and keeps the accounts of roles that stay', async () => {
+  bench = await startBench([{ name: 'hello', steps: [{ type: 'text', text: 'Hello' }] }]);
+  const { projectId, accountId } = bench;
+  const input = { access: 'write' as const, instructions: 'Old words.', bindings: [{ accountId, rank: 0, model: null }] };
+  await bench.browser.call('saveRole', { params: { id: projectId, name: 'developer' }, body: { ...input, title: 'Developer' } });
+  await bench.browser.call('saveRole', { params: { id: projectId, name: 'writer' }, body: { ...input, title: 'Writer' } });
+
+  const lead = (await rolesOf(projectId)).find(({ name }) => name === LEAD_ROLE)!;
+  const team = [
+    { name: LEAD_ROLE, title: lead.title, access: lead.access, instructions: lead.instructions },
+    { name: 'developer', title: 'Builder', access: 'write' as const, instructions: 'New words.' },
+    { name: 'tester', title: 'Tester', access: 'write' as const, instructions: 'Tests.' },
+  ];
+  await bench.browser.call('replaceTeam', { params: { id: projectId }, body: { team } });
+
+  const roles = await rolesOf(projectId);
+  expect(roles.map(({ name }) => name).sort()).toEqual(['developer', LEAD_ROLE, 'tester'].sort());
+  expect(roles.find(({ name }) => name === 'developer')).toMatchObject({ title: 'Builder', instructions: 'New words.', bindings: [{ accountId }] });
+  expect(roles.find(({ name }) => name === 'tester')?.bindings).toEqual([]);
+  expect(roles.find(({ name }) => name === LEAD_ROLE)?.bindings).toEqual(lead.bindings);
+});
+
 it('names ignored files that could be copied, and takes only paths inside the project', async () => {
   bench = await startBench([]);
   const params = { id: bench.projectId };

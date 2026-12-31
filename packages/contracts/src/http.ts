@@ -17,7 +17,7 @@ import {
 } from './common.ts';
 import { brainNodeDetailSchema, brainStatusSchema, projectGraphSchema, searchHitSchema } from './brain.ts';
 import { diffPageSchema } from './git.ts';
-import { installSchema } from './installing.ts';
+import { installableSchema, installSchema } from './installing.ts';
 import { projectConfigSchema, reviewFlagSchema } from './gates.ts';
 import { GATE_TAIL_LINES, OWNER_TESTING_DEFAULT_MINUTES, OWNER_TESTING_MAX_MINUTES, TASK_BRIEF_MAX_CHARS, TIMELINE_PAGE_DEFAULT, TIMELINE_PAGE_MAX } from './limits.ts';
 import { noteSchema, noteTextSchema } from './memory.ts';
@@ -189,8 +189,8 @@ export const routes = {
   // Machine -----------------------------------------------------------------
   overview: route({ method: 'GET', path: '/api/overview', access: 'device', response: overviewSchema }),
   setup: route({ method: 'GET', path: '/api/setup', access: 'device', response: setupViewSchema }),
-  /** Starts to install the program of an agent, or its newer version. Refused as `busy` while another install runs. */
-  startInstall: route({ method: 'POST', path: '/api/install', access: 'local', body: z.strictObject({ name: providerIdSchema }), response: installSchema }),
+  /** Starts to install Git or the program of an agent, or its newer version. Refused as `busy` while another install runs. */
+  startInstall: route({ method: 'POST', path: '/api/install', access: 'local', body: z.strictObject({ name: installableSchema }), response: installSchema }),
   /** The one that runs, or how the latest one ended. Null when there is none. */
   getInstall: route({ method: 'GET', path: '/api/install', access: 'local', response: z.object({ install: installSchema.nullable() }) }),
   /** Stops this one and deletes what it had fetched, or forgets it when it has ended. */
@@ -250,6 +250,17 @@ export const routes = {
     response: projectViewSchema,
   }),
   /**
+   * Only looks whether a folder can be added, and on which branch work would start. Refuses what `addProject` refuses,
+   * with the same details, except for `runs_app`, which the owner can agree to.
+   */
+  checkFolder: route({
+    method: 'POST',
+    path: '/api/projects/check',
+    access: 'local',
+    body: z.strictObject(folderShape),
+    response: z.object({ rootPath: z.string(), branch: z.string() }),
+  }),
+  /**
    * Starts to clone into a new folder `name` inside `parent`. Refused at once with a CloneProblem as
    * details for what is wrong with the request, and as `busy` while another clone runs. Git never
    * asks for a password: the owner's own Git setup signs in, or it fails.
@@ -265,8 +276,17 @@ export const routes = {
     }),
     response: cloneSchema,
   }),
-  /** The one that runs, or how the latest one ended. Null when there is none. */
-  getClone: route({ method: 'GET', path: '/api/clone', access: 'local', response: z.object({ clone: cloneSchema.nullable() }) }),
+  getClone: route({
+    method: 'GET',
+    path: '/api/clone',
+    access: 'local',
+    response: z.object({
+      /** The one that runs, or how the latest one ended. Null when there is none. */
+      clone: cloneSchema.nullable(),
+      /** A folder that is there and that a next one could go into. Only a suggestion. */
+      parent: z.string(),
+    }),
+  }),
   /** Stops this one and deletes what it had fetched, or forgets it when it has ended. Another one goes on. */
   stopClone: route({ method: 'DELETE', path: '/api/clone/:id', access: 'local', params: byId, response: ok }),
   /** What a first commit of a folder without a repository, or without a commit, would hold. Changes nothing in the folder. */
@@ -288,7 +308,7 @@ export const routes = {
     body: z.strictObject({ rootPath: z.string().trim().min(1).max(1000), fingerprint: z.string().min(1).max(100), includeLarge: z.boolean() }),
     response: ok,
   }),
-  /** Looks at the committed files of a folder that is no project yet. Uses no agent. Refuses the folders that `addProject` refuses, with the same details, and gives up a scan that takes too long as `unavailable` with a SlowScan. */
+  /** Looks at the committed files of a folder, whether it is a project already or not. Uses no agent. Refuses the folders that hold no usable repository as `addProject` does, and gives up a scan that takes too long as `unavailable` with a SlowScan. */
   scanFolder: route({
     method: 'POST',
     path: '/api/team-proposal/scan',
@@ -298,7 +318,7 @@ export const routes = {
       scan: projectScanSchema,
       /** The base branch, whose last commit was looked at. */
       branch: z.string(),
-      /** Without the Manager. Empty for a folder that was never in the app. */
+      /** Those the project has, or had when it was in the app. Without the Manager. Empty for a folder that was never in the app. */
       earlierRoles: z.array(earlierRoleSchema),
       /** Which one `proposeTeam` would ask now. */
       account: proposalAccountSchema.nullable(),
@@ -325,6 +345,18 @@ export const routes = {
       accountId: idSchema.nullable(),
     }),
     response: teamProposalSchema,
+  }),
+  /**
+   * Gives a project this team. A role that stays keeps its accounts. Roles that aren't in it go, except those that
+   * unfinished tasks use (see `takesOver`).
+   */
+  replaceTeam: route({
+    method: 'PUT',
+    path: '/api/projects/:id/team',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ team: newTeamSchema }),
+    response: ok,
   }),
   /** Also for a question that another page asked. `proposeTeam` answers then with a team from the scan. Harmless when nothing is going on. */
   stopTeamProposal: route({ method: 'DELETE', path: '/api/team-proposal', access: 'local', response: ok }),

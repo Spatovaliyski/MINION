@@ -54,7 +54,7 @@ interface HintInput extends Pick<Composer.Props, 'isWaiting' | 'taskState'> {
 }
 
 /** Writes to one agent. Mount it with a `key` per recipient: each has its own unsent text. */
-export function Composer({ projectId, to, naming, picker, approvals, runningSessionId, isWaiting, hasWorkers = false, hasQuestion = false, taskState, handle, onAnswerKeys }: Composer.Props) {
+export function Composer({ projectId, to, naming, picker, approvals, runningSessionId, isWaiting, hasWorkers = false, hasQuestion = false, isFirst = false, isBlocked = false, taskState, handle, onAnswerKeys }: Composer.Props) {
   const { t } = useTranslation();
   const location = useLocation();
   const { connection } = useConnection();
@@ -85,11 +85,13 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
   const isOnline = connection === 'online';
   const kind = kindOf(to);
   // The daemon refuses a message to a task that is being merged.
-  const canSend = isOnline && !sending && taskState !== 'merging' && (text.trim() !== '' || pictures.length > 0);
+  const canSend = isOnline && !isBlocked && !sending && taskState !== 'merging' && (text.trim() !== '' || pictures.length > 0);
   // Pictures can take long on a slow network, in which nothing else would show that they are on their way.
   const isSendingPictures = sending && pictures.length > 0;
   const usualHint = isSendingPictures ? 'composer.sending' : hintOf({ kind, isRunning: runningSessionId !== null, isWaiting, hasWorkers, hasQuestion, mode, taskState });
-  const hint = isOnline ? usualHint : 'composer.offline';
+  // Before the first goal there is nothing to be warned of.
+  const isObvious = isFirst && usualHint === 'composer.hint.idle_lead';
+  const hint = !isOnline ? 'composer.offline' : isObvious ? null : usualHint;
 
   const submit = async () => {
     if (!canSend || !(await send(text, mode, pictures.map(uploadOf)))) return;
@@ -204,6 +206,10 @@ export namespace Composer {
     handle?: React.Ref<Handle>;
     /** Ctrl+Enter while there is no message to send: answers the question in view. */
     onAnswerKeys?: (() => void) | undefined;
+    /** Nothing has happened in the project yet. */
+    isFirst?: boolean;
+    /** Nobody could read a message. The page says why. */
+    isBlocked?: boolean;
     /** Of the worker's task. Null for the lead. */
     taskState: TaskState | null;
   }

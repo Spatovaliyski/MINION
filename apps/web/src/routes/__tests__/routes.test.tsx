@@ -1,8 +1,7 @@
-import type { SetupView } from '@orc/contracts';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { openApp, settle } from '../../testing/app';
 import { failWith } from '../../testing/daemon';
-import { account, event, hold, overview, project, question, role, scanned, setup, snapshot, system, task } from '../../testing/fixtures';
+import { account, event, hold, overview, project, question, role, snapshot, system, task } from '../../testing/fixtures';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -15,7 +14,7 @@ describe('routes', () => {
     const { router } = await openApp('/');
 
     expect(router.state.location.pathname).toBe('/projects/p1');
-    expect(screen.getByText('session.empty_lead')).toBeTruthy();
+    expect(screen.getByText('session.first.title')).toBeTruthy();
   });
 
   it('should say when a page does not exist, without asking the PC', async () => {
@@ -46,7 +45,7 @@ describe('routes', () => {
     fireEvent.click(button('connection.try_again'));
     await settle();
 
-    expect(screen.getByText('session.empty_lead')).toBeTruthy();
+    expect(screen.getByText('session.first.title')).toBeTruthy();
   });
 
   it('should keep the page and say so when the PC goes away', async () => {
@@ -57,7 +56,7 @@ describe('routes', () => {
     await settle();
 
     expect(screen.getByText('connection.offline_banner')).toBeTruthy();
-    expect(screen.getByText('session.empty_lead')).toBeTruthy();
+    expect(screen.getByText('session.first.title')).toBeTruthy();
     expect(screen.getByText('composer.offline')).toBeTruthy();
   });
 });
@@ -117,102 +116,56 @@ describe('needs you', () => {
 });
 
 describe('first run', () => {
-  const program = (name: string, status: string) => ({ name, path: null, version: '2.51.0', source: 'system', minVersion: null, status, installUrl: `https://example.com/${name}`, offer: null });
   const empty = {
     'GET /api/overview': overview({ projects: [], sessions: [], accounts: [account()] }),
-    'GET /api/setup': setup({ programs: [program('git', 'ok'), program('claude', 'missing'), program('codex', 'ok')] as SetupView['programs'] }),
-    'GET /api/auth/me': { device: {}, local: true },
-    'POST /api/team-proposal/scan': scanned(),
+    'GET /api/clone': { clone: null, parent: 'C:/code' },
+    'POST /api/projects/check': { rootPath: 'C:/code/demo', branch: 'main' },
     'GET /api/projects/p1/roles': { roles: [role()] },
     'PUT /api/projects/p1/roles/lead': {},
   };
-  const next = async (name = 'setup.next') => {
-    fireEvent.click(button(name));
-    await settle();
-  };
-  const toTeam = async (folder: string) => {
-    await next();
-    await next();
+  const choose = async (folder: string) => {
     fireEvent.change(screen.getByLabelText('setup.folder'), { target: { value: folder } });
-    await next();
+    // Longer than the page waits after the last key.
+    await settle(600);
   };
 
-  it('should lead through the four steps and add the first project with its accounts', async () => {
+  it('should open the first project and give its team the accounts', async () => {
     const { daemon, router } = await openApp('/', { ...empty, 'POST /api/projects': project() });
-    expect(screen.getByRole('heading', { level: 1, name: 'setup.steps.computer.title' })).toBeTruthy();
-    // The agents come with the account.
-    expect(screen.queryByRole('link', { name: 'setup.get' })).toBeNull();
-
-    await toTeam(' C:/code/demo ');
-    expect(screen.getByRole('heading', { level: 1, name: 'setup.steps.team.title' })).toBeTruthy();
-    await next('setup.add');
+    await choose(' C:/code/demo ');
+    fireEvent.click(button('setup.open'));
+    await settle();
 
     expect(daemon.changes()).toEqual([
-      { call: 'POST /api/team-proposal/scan', body: { rootPath: 'C:/code/demo' } },
+      { call: 'POST /api/projects/check', body: { rootPath: 'C:/code/demo' } },
       { call: 'POST /api/projects', body: { rootPath: 'C:/code/demo' } },
       { call: 'PUT /api/projects/p1/roles/lead', body: { title: 'Manager', access: 'read', instructions: '', bindings: [{ accountId: 'a1', rank: 0, model: null }] } },
     ]);
     expect(router.state.location.pathname).toBe('/projects/p1');
   });
 
-  it('should stay where Back led when the folder is read only afterwards', async () => {
-    let finish: (value: unknown) => void = () => {};
-    await openApp('/', { ...empty, 'POST /api/team-proposal/scan': () => new Promise(resolve => (finish = resolve)) });
-    await toTeam('C:/code/demo');
-    await next('setup.back');
-
-    await act(async () => finish(scanned()));
-    await settle();
-    expect(screen.getByRole('heading', { level: 1, name: 'setup.steps.account.title_done' })).toBeTruthy();
-  });
-
-  it('should not come back to the list of a first commit that was made after Back', async () => {
-    let finish: (value: unknown) => void = () => {};
-    await openApp('/', {
-      ...empty,
-      'POST /api/team-proposal/scan': failWith('rule_broken', { reason: 'no_repository', repositories: [] }),
-      'POST /api/first-commit/preview': { folder: 'C:/code/demo', fingerprint: 'abc', files: { count: 1, bytes: 1, paths: ['app.js'] }, leftOut: [] },
-      'POST /api/first-commit': () => new Promise(resolve => (finish = resolve)),
-    });
-    await toTeam('C:/code/demo');
-    await next('setup.make_repository');
-    await next('setup.commit.confirm');
-    await next('setup.back');
-    await act(async () => finish({ ok: true }));
-    await settle();
-    await next();
-
-    expect(screen.queryByRole('group', { name: 'setup.commit.title' })).toBeNull();
-    expect(button('setup.next')).toBeTruthy();
-  });
-
   it('should stay until the accounts are saved, also when the new project is listed before', async () => {
     let finish: (value: unknown) => void = () => {};
     const { daemon, router } = await openApp('/', { ...empty, 'POST /api/projects': project(), 'PUT /api/projects/p1/roles/lead': () => new Promise(resolve => (finish = resolve)) });
-    await toTeam('C:/code/demo');
-    await next('setup.add');
+    await choose('C:/code/demo');
+    fireEvent.click(button('setup.open'));
+    await settle();
 
     act(() => daemon.sendEvents(event(11, 'project.created', { project: project() })));
     await settle();
     expect(router.state.location.pathname).toBe('/');
-    // The project being added is no team to copy, and there is nothing to go back from.
-    expect(screen.queryByRole('radio', { name: /^setup\.team_of/ })).toBeNull();
-    expect((button('setup.back') as HTMLButtonElement).disabled).toBe(true);
+    // The project being added is no team to copy.
+    expect(screen.queryByLabelText('setup.team')).toBeNull();
 
     await act(async () => finish({}));
     await settle();
     expect(router.state.location.pathname).toBe('/projects/p1');
   });
 
-  it.each([
-    ['invalid', 'setup.problem.folder'],
-    ['not_found', 'setup.problem.folder'],
-  ] as const)('should explain a %s folder beside the field', async (code, message) => {
-    await openApp('/', { ...empty, 'POST /api/team-proposal/scan': failWith(code) });
+  it.each(['invalid', 'not_found'] as const)('should explain a %s folder beside the field', async code => {
+    await openApp('/', { ...empty, 'POST /api/projects/check': failWith(code) });
+    await choose('C:/nope');
 
-    await toTeam('C:/nope');
-
-    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.getByText('setup.problem.folder')).toBeTruthy();
     expect(screen.queryByText('secret detail')).toBeNull();
   });
 });
@@ -225,7 +178,7 @@ describe('projects over the stream', () => {
     await settle();
 
     expect(screen.queryByText('session.not_found')).toBeNull();
-    expect(screen.getByText('session.empty_lead')).toBeTruthy();
+    expect(screen.getByText('session.first.title')).toBeTruthy();
   });
 
   it('should say that the open project was removed', async () => {

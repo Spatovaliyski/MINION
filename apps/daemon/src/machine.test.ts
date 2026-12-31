@@ -28,13 +28,13 @@ beforeAll(async () => {
         if (name === 'claude' || name === 'codex') return name === 'claude' && pretend.own ? { path: 'claude', version: pretend.own, source: 'own' } : null;
         return chosen && found.has(chosen) ? { path: chosen, version: '1.0.0', source: 'setting' } : real.findProgram(name, chosen);
       },
-      agentPackage: () => ({ version: '3.0.0', downloadBytes: 100 }),
-      installAgent: (_name, { signal, onProgress }) =>
+      programPackage: () => ({ version: '3.0.0', downloadBytes: 100 }),
+      installProgram: (_name, { signal, onProgress }) =>
         new Promise(resolve => {
           Object.assign(pretend, { report: onProgress, end: resolve });
           signal.addEventListener('abort', () => resolve({ ok: false, problem: 'failed', detail: null }));
         }),
-      removeAgent: async () => void (pretend.own = null),
+      removeProgram: async () => void (pretend.own = null),
       keepAwake: () => {
         awake++;
         return () => void awake--;
@@ -164,4 +164,10 @@ it('installs the program of an agent, one at a time, and removes it again', asyn
 
   await browser.call('removeProgram', { params: { name: 'claude' } });
   expect(await agent()).toMatchObject({ status: 'missing' });
+
+  // Git too, which only counts as wanted where there is none.
+  expect((await browser.call('setup')).programs.find(({ name }) => name === 'git')).toMatchObject({ status: 'ok', offer: null });
+  await browser.call('startInstall', { body: { name: 'git' } });
+  pretend.end({ ok: true });
+  expect(await until('done')).toMatchObject({ name: 'git' });
 });

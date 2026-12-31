@@ -16,14 +16,14 @@ afterEach(() => {
 
 describe('useClone', () => {
   it('should ask how it goes until it is done, say so once and forget it', async () => {
-    const daemon = installDaemon({ [GET]: { clone: null }, 'POST /api/clone': view(), 'DELETE /api/clone/c1': { ok: true } });
+    const daemon = installDaemon({ [GET]: { clone: null, parent: 'C:/code' }, 'POST /api/clone': view(), 'DELETE /api/clone/c1': { ok: true } });
     const { result, onDone } = show();
 
     await act(() => result.current.start(wanted));
     expect(result.current.isCloning).toBe(true);
     daemon.answers[GET] = { clone: view({ state: 'done', percent: null }) };
 
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith('C:/code/shop'), { timeout: 5000 });
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('C:/code/shop', true), { timeout: 5000 });
     // The callback comes a moment before the page is drawn again.
     await waitFor(() => expect(result.current.clone).toBeNull());
     expect(onDone).toHaveBeenCalledTimes(1);
@@ -41,7 +41,7 @@ describe('useClone', () => {
   });
 
   it('should keep why it was refused until the owner changes something', async () => {
-    installDaemon({ [GET]: { clone: null }, 'POST /api/clone': failWith('invalid', { reason: 'credentials', detail: null }) });
+    installDaemon({ [GET]: { clone: null, parent: 'C:/code' }, 'POST /api/clone': failWith('invalid', { reason: 'credentials', detail: null }) });
     const { result } = show();
 
     await act(() => result.current.start(wanted));

@@ -1,6 +1,7 @@
 import type { AccountView, ProviderId, SetupView } from '@orc/contracts';
 import { Group } from 'components/Group';
 import { InstallProgress } from 'components/InstallProgress';
+import { ProviderTile } from 'components/ProviderTile';
 import { Row } from 'components/Row';
 import { StatusMark } from 'components/StatusMark';
 import { Button, ButtonLink } from 'components/ui/Button';
@@ -45,7 +46,7 @@ function Agent({ name, program, accounts, installing, isLocal, localNoteId, onCh
   const models = [...new Set(accounts.flatMap(account => splitModels(account.models).latest.map(model => model.name)))];
 
   const about = (): string => {
-    const size = offer && formatBytes(offer.downloadBytes);
+    const size = offer?.downloadBytes != null && formatBytes(offer.downloadBytes);
     if (status === 'missing') return size ? t('agents.not_installed', { size }) : t('agents.not_installed_no_offer');
     const now =
       status === 'too_old'
@@ -53,11 +54,18 @@ function Agent({ name, program, accounts, installing, isLocal, localNoteId, onCh
         : status === 'broken'
           ? t('setup.program_detail.broken')
           : t(`agents.source.${source ?? 'system'}`, { version });
-    return offer ? `${now} ${t('agents.newer', { version: offer.version, size })}` : now;
+    return offer && size ? `${now} ${t('agents.newer', { version: offer.version, size })}` : now;
   };
 
   return (
-    <Group title={title}>
+    <Group
+      title={
+        <span className={cssClasses.title}>
+          <ProviderTile provider={name} />
+          {title}
+        </span>
+      }
+    >
       <Row label={t('agents.program')} hint={about()}>
         <StatusMark tone={TONES[status]} label={t(`setup.program_status.${status}`)} />
         {offer && !(own && isInstalling) && (

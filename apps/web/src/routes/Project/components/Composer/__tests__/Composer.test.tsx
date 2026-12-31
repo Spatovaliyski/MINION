@@ -34,7 +34,7 @@ describe('Composer', () => {
   });
 
   it('should warn that nothing is running, which only the owner can change', async () => {
-    await setup();
+    await setup({ 'GET /api/projects/p1/snapshot': snapshot({ tasks: [task({ state: 'merged' })] }) });
 
     expect(screen.getByText('composer.hint.idle_lead').closest('p')!.className).toContain('warn');
   });

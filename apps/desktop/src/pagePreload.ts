@@ -39,6 +39,7 @@ const bridge: DesktopBridge = {
     checkTakers.add(taker);
     return () => void checkTakers.delete(taker);
   },
+  chooseFolder: start => ipcRenderer.invoke('page:folder', start),
 };
 
 contextBridge.exposeInMainWorld('minionDesktop', bridge);

@@ -10,18 +10,16 @@ The two command line programs stay necessary. They read files, run commands and 
 
 **Not part of this:**
 
-- Git. Its installer changes the whole computer, so it stays a link for now.
 - OpenCode. It can use the same button later, see `docs/opencode.md`.
 - Changing or removing a program that the owner installed.
 
 ## 2. What the owner sees
 
-Before, the first start stopped at "This computer" until Claude Code or Codex was there, and offered a link. Now:
+The first start is one page:
 
-1. **This computer** asks only for Git.
-2. **Account** offers both providers, installed or not. The one that is missing says how large the download is.
-3. The main button reads "Install and sign in". It shows the progress in MB and can be stopped.
-4. The browser opens for the sign-in, as today. With an API key, the field for the key appears instead.
+1. A list of the agents, with nothing ticked. Below it one line says whether Git is there or will be installed.
+2. "Install" gets Git first if it is missing, then the picked agents, one after another. It shows how far each is and can be stopped. What is installed stays.
+3. A row for each picked agent has "Sign in", which opens the browser, and "Use an API key". Both can wait.
 
 Later, the programs are in Settings under "Agents".
 
@@ -36,7 +34,7 @@ One page per computer with one block for each agent, Claude Code and Codex first
 | Models | Which models the accounts offer. Only to look at. OpenCode later needs a choice here, see `docs/opencode.md` |
 
 - A program that is missing, too old or doesn't start says so in the first line of its block.
-- "This computer" keeps Git and the storage.
+- "This computer" keeps Git, with a button to install it, and the storage.
 - Adding an account whose program is missing leads to this page.
 - Blocks below each other are enough for two or three agents. The list with a search that Orchestrator has pays off with many more.
 
@@ -61,6 +59,18 @@ The sizes on Windows with an Intel or AMD processor:
 
 The version of Claude Code should be the one that belongs to the Agent SDK in MINION. Today that is 0.3.358 and 2.1.358. Both move together.
 
+### Git
+
+| System | What the button does |
+| --- | --- |
+| Windows | Downloads MinGit, the Git for Windows project's own package for programs, from its GitHub releases. Same way as the agents: a fixed version with its checksum, into `programs/git/<version>`. It brings no installer, no windows and no Git Bash |
+| Mac | Asks macOS for it (`xcode-select --install`). Apple's window opens, the owner agrees there, and MINION waits until Git answers |
+| Linux | A link. Each system has its own way |
+
+Other than with an agent, MINION's copy of Git counts only while no other Git works on the computer. The owner's Git has their sign-ins and settings.
+
+The download of MinGit and Apple's window have not been tried on a real computer yet.
+
 ## 4. How an install runs
 
 1. MINION picks the package for the system and processor. If there is none, it shows the link.
@@ -77,7 +87,7 @@ A stop, a lost connection or an ended MINION leaves at most the temporary folder
 ### Updates
 
 - MINION already tells Claude Code not to update itself. A new version of either program comes with a new MINION, which knows its checksum.
-- After such an update the older copy keeps working if it is new enough for MINION. Settings then offers "Update". If it is too old, the account step and Settings say that it is needed.
+- After such an update the older copy keeps working if it is new enough for MINION. Settings then offers "Update". If it is too old, the first start and Settings say that it is needed.
 - An update goes into its own folder. Turns that run finish with the old one, and the next start of MINION deletes what nobody uses.
 - A copy the owner installed is never updated by MINION.
 
@@ -87,9 +97,9 @@ A stop, a lost connection or an ended MINION leaves at most the temporary folder
 | --- | --- |
 | `contracts` | A source "installed by MINION" for programs. An address to remove such a copy. Whether a program can be installed here, its download size and whether an update is there, in `SetupView`. Three local routes to start, read and stop an install, like the ones for a clone |
 | `platform` | The list of versions, packages, sizes and checksums. Download, check, unpack, move. `programs` as a place to search |
-| `daemon` | The three routes. `setup.ts`: a computer is ready as soon as Git works, and the account step takes care of the agent program. Cleaning up old versions. The programs as their own line in the storage view, outside the limit that cleanup works towards |
-| `web` | The page "Agents" next to "Accounts", the account step, the program list, both ways to add an account, and the texts |
-| `scripts` | `pnpm pin-agents <Claude Code> <Codex>` reads the sizes and checksums of two versions from the registry into the list. A person looks at the change before it is committed |
+| `daemon` | The three routes. `setup.ts`: a computer is ready as soon as Git works, and the first start takes care of the agent programs. Cleaning up old versions. The programs as their own line in the storage view, outside the limit that cleanup works towards |
+| `web` | The page "Agents" next to "Accounts", the first start, the program list, both ways to add an account, and the texts |
+| `scripts` | `pnpm pin-agents <Claude Code> <Codex> <Git for Windows>` reads the sizes and checksums of these versions from the registry and from GitHub into the list. A person looks at the change before it is committed |
 | `minion.json` | The list of checksums becomes a protected path |
 
 The database doesn't change. `minion.json` and `scripts` are protected, so the owner approves those merges.
@@ -137,7 +147,7 @@ The plan fits those conditions: the program is unchanged, comes from Anthropic's
 | **1. Contracts** | Types and routes, alone | Built |
 | **2. Platform** | The list, download and unpacking | Built |
 | **3. Daemon** | Routes, setup, cleaning up | Built |
-| **4. Page** | "Agents" in Settings, then the account step, texts | Built |
+| **4. Page** | "Agents" in Settings, then the first start, texts | Built |
 | **5. Real try** | A Windows without Claude and Codex, then a Mac | From the installer to a finished first task without a terminal, with both kinds of Codex's sandbox |
 
 ## 8. What can go wrong
@@ -149,6 +159,7 @@ The plan fits those conditions: the program is unchanged, comes from Anthropic's
 
 ## 9. Decisions of the owner
 
+- **Git with the button too**, decided on 31 December 2026. Before, it stayed a link.
 - **"Agents" stands next to "Accounts"**, decided on 31 December 2026.
 - **Anthropic's terms:** decided, see "Are we allowed to?" above.
 - Updates have a button and don't come by themselves: each one is a large download, and a team at work shouldn't change its tools unasked.

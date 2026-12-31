@@ -151,15 +151,6 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
     return refs.stdout.trim() === '';
   };
 
-  /** A rebase moves its branch only at the end, and fails there when the branch has moved in between. */
-  const isRebasing = async (checkout: string, branch: string): Promise<boolean> => {
-    const names = await runner.run(checkout, ['rev-parse', '--path-format=absolute', '--git-path', 'rebase-merge/head-name', '--git-path', 'rebase-apply/head-name']);
-    for (const file of names.stdout.trimEnd().split(/\r?\n/)) {
-      if ((await readFile(file, 'utf8').catch(() => '')).trim() === `refs/heads/${branch}`) return true;
-    }
-    return false;
-  };
-
   /** An index entry can be marked so that Git no longer reports changes to its file. */
   const revealHiddenFiles = async (session: SafeSession) => {
     const sparse = session.config.some(({ scope, key, value }) => scope !== 'command' && key === 'core.sparsecheckout' && value === 'true');
@@ -442,9 +433,11 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
         if (!isForward) throw new OrcError('invalid', `This is not a fast-forward of ${branch}`);
 
         const all = await worktrees.list(session);
-        for (const entry of all) {
-          if (!entry.detached || (await folderKey(entry.path)) === null || !(await isRebasing(entry.path, branch))) continue;
-          return { ok: false, why: 'dirty_checkout', files: await dirtyFiles(runner, await runner.openSafely(entry.path)), checkout: entry.path };
+        const rebasing = await worktrees.rebasing(session, all, branch);
+        if (rebasing) {
+          const inside = await runner.openSafely(rebasing.path).catch(ifNotFound);
+          if (!inside) throw new OrcError('conflict', `${branch} is being rebased in a folder that is not usable now: ${rebasing.path}`);
+          return { ok: false, why: 'dirty_checkout', files: await dirtyFiles(runner, inside), checkout: rebasing.path };
         }
         const holders = all.filter(entry => entry.branch === branch);
         const present: WorktreeEntry[] = [];

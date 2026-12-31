@@ -2,6 +2,7 @@ export default {
   new_goal: 'New goal',
   search: 'Search sessions',
   projects: 'Projects',
+  no_projects: 'None yet',
   add_project: 'Add project',
   show_earlier: 'Show earlier sessions',
   hide_earlier: 'Hide earlier sessions',

@@ -32,10 +32,10 @@ export function InstallProgress({ install, stopping, onStop }: InstallProgress.P
       {/* The numbers stay outside, or a screen reader would read them out twice a second. */}
       <p>
         <span role="status">{t(`agents.phase.${install.phase}`, { name })}</span>
-        {isDownloading && <span className={cssClasses.amount}>{t('agents.amount', { received: formatBytes(install.receivedBytes), total: formatBytes(install.totalBytes) })}</span>}
+        {isDownloading && install.totalBytes !== null && <span className={cssClasses.amount}>{t('agents.amount', { received: formatBytes(install.receivedBytes), total: formatBytes(install.totalBytes) })}</span>}
       </p>
       {/* Without a value it only shows that something is going on. */}
-      <progress className={cssClasses.bar} aria-label={t('agents.progress', { name })} max={install.totalBytes} value={isDownloading ? install.receivedBytes : undefined} />
+      <progress className={cssClasses.bar} aria-label={t('agents.progress', { name })} max={install.totalBytes ?? undefined} value={isDownloading && install.totalBytes !== null ? install.receivedBytes : undefined} />
       <Button ref={stopRef} size="sm" loading={stopping} onClick={onStop}>
         {t('agents.stop')}
       </Button>
