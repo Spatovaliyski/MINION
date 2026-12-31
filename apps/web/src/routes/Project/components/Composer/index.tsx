@@ -54,13 +54,15 @@ interface HintInput extends Pick<Composer.Props, 'isWaiting' | 'taskState'> {
 }
 
 /** Writes to one agent. Mount it with a `key` per recipient: each has its own unsent text. */
-export function Composer({ projectId, to, naming, picker, approvals, runningSessionId, isWaiting, hasWorkers = false, hasQuestion = false, isFirst = false, isBlocked = false, taskState, handle, onAnswerKeys }: Composer.Props) {
+export function Composer({ projectId, to, naming, picker, approvals, runningSessionId, isWaiting, hasWorkers = false, hasQuestion = false, isFirst = false, isBlocked = false, taskState, goOn, note, handle, onAnswerKeys, onSent }: Composer.Props) {
   const { t } = useTranslation();
   const location = useLocation();
   const { connection } = useConnection();
-  const { text, setDraft } = useDraft(`${projectId}/${to}`);
-  const { pictures, add, remove, target } = usePictures(`${projectId}/${to}`);
-  const { sending, send } = useSendMessage(projectId, to);
+  // What is written to an ended chat isn't meant for the one that is open now.
+  const draftKey = goOn ? `${projectId}/${to}/${goOn.sessionId}` : `${projectId}/${to}`;
+  const { text, setDraft } = useDraft(draftKey);
+  const { pictures, add, remove, target } = usePictures(draftKey);
+  const { sending, send } = useSendMessage(projectId, to, goOn);
   const { busy: stopping, interrupt } = useSessionControls();
   // A phone's Enter key is the only way to start a new line there.
   const isTouch = useMediaQuery('(pointer: coarse)');
@@ -92,13 +94,16 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
   // Before the first goal there is nothing to be warned of.
   const isObvious = isFirst && usualHint === 'composer.hint.idle_lead';
   const hint = !isOnline ? 'composer.offline' : isObvious ? null : usualHint;
+  const isNoted = note !== undefined && isOnline && !isSendingPictures;
 
   const submit = async () => {
-    if (!canSend || !(await send(text, mode, pictures.map(uploadOf)))) return;
+    if (!canSend) return;
+    if (!(await send(text, mode, pictures.map(uploadOf)))) return onSent?.(false);
     // What was typed or attached while it was being sent is the next message.
     if (latest.current === text) setDraft('');
     remove(...pictures);
     setMode('queue');
+    onSent?.(true);
   };
 
   return (
@@ -107,11 +112,11 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
       <div className={cssClasses.above}>
         {picker?.(sending)}
         {/* Always there, so that a screen reader hears what appears in it. */}
-        <p className={hint === null ? cssClasses.quiet : classnames(cssClasses.notice, { [cssClasses.warn as string]: WARNINGS.has(hint) })} role="status">
+        <p className={hint === null ? cssClasses.quiet : classnames(cssClasses.notice, { [cssClasses.warn as string]: !isNoted && WARNINGS.has(hint) })} role="status">
           {hint !== null && (
             <>
               <Info size={14} strokeWidth={1.75} aria-hidden />
-              <span>{t(hint, naming)}</span>
+              <span>{isNoted ? note : t(hint, naming)}</span>
             </>
           )}
         </p>
@@ -151,19 +156,22 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
         }}
       />
       <div className={cssClasses.footer}>
-        <SegmentedControl
-          label={t('composer.mode')}
-          options={[
-            { value: 'queue', label: t('composer.queue') },
-            { value: 'interrupt', label: t('composer.interrupt') },
-          ]}
-          value={mode}
-          onChange={setMode}
-        />
+        {/* In a chat that has ended nothing can be interrupted. */}
+        {!goOn && (
+          <SegmentedControl
+            label={t('composer.mode')}
+            options={[
+              { value: 'queue', label: t('composer.queue') },
+              { value: 'interrupt', label: t('composer.interrupt') },
+            ]}
+            value={mode}
+            onChange={setMode}
+          />
+        )}
         <div className={cssClasses.buttons}>
           {approvals}
           <PictureButton onPick={add} />
-          {kind !== 'worker' && <PreviewButton projectId={projectId} to={to} />}
+          {kind !== 'worker' && !goOn && <PreviewButton projectId={projectId} to={to} />}
           {runningSessionId !== null && (
             <IconButton
               kind="stop"
@@ -212,5 +220,11 @@ export namespace Composer {
     isBlocked?: boolean;
     /** Of the worker's task. Null for the lead. */
     taskState: TaskState | null;
+    /** Sending goes on with this ended chat. */
+    goOn?: SessionsService.GoOn;
+    /** What sending does, instead of the usual hint. Translated. */
+    note?: string;
+    /** After a try to send, also one that failed. */
+    onSent?: (isSent: boolean) => void;
   }
 }

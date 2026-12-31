@@ -8,7 +8,7 @@ import { newSession, NOW, open, seeded, tempDir } from './fixture.ts';
 it('names the levels in the lists of models, and says nothing about a turn from before', () => {
   const path = join(tempDir(), 'old.db');
   const db = new Database(path);
-  migrate(db, migrations.slice(0, 19));
+  migrate(db, migrations.slice(0, 20));
   const models = [
     { id: 'opus', name: 'Opus', description: '', isDefault: true, isOlder: false, efforts: ['low', 'xhigh'] },
     { id: 'haiku', name: 'Haiku', description: '', isDefault: false, efforts: [] },

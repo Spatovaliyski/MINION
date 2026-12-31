@@ -49,6 +49,11 @@ export class ProjectsService extends HttpClient {
       .sort((a, b) => b.createdAt - a.createdAt);
   }
 
+  /** Only those the owner has archived. The others come with the project's snapshot. */
+  async archivedSessions(projectId: Id): Promise<SessionView[]> {
+    return (await this.call('listSessions', { params: { id: projectId }, query: { archived: true } })).sessions;
+  }
+
   /** Who answers in its chat. What the other side has begun goes on. */
   async setMode(projectId: Id, mode: ProjectMode): Promise<void> {
     await this.call('updateProject', { params: { id: projectId }, body: { mode } });

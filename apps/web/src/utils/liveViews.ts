@@ -226,7 +226,7 @@ export const reduceProject = (state: ProjectData, event: StoredEvent): ProjectDa
     case 'gate.finished': {
       const { run } = event.payload;
       const task = state.tasks.find(row => row.id === run.taskId);
-      const isCurrent = task !== undefined && (run.sha === task.headSha || run.sha === task.mergeSha);
+      const isCurrent = task !== undefined && (run.sha === task.headSha || run.sha === task.mergeSha || run.sha === task.stackSha);
       return assign(state, { gateRuns: put(state.gateRuns, run, isCurrent) });
     }
     case 'message.created': {
@@ -258,7 +258,7 @@ export const reduceProject = (state: ProjectData, event: StoredEvent): ProjectDa
       });
       if (next.tasks !== state.tasks) {
         // Runs on an earlier commit say nothing about the current one.
-        const shas = new Set(next.tasks.flatMap(task => [task.headSha, task.mergeSha]));
+        const shas = new Set(next.tasks.flatMap(task => [task.headSha, task.mergeSha, task.stackSha]));
         return { ...next, gateRuns: next.gateRuns.filter(run => shas.has(run.sha)) };
       }
       if (next.sessions !== state.sessions) {

@@ -749,6 +749,13 @@ CREATE TABLE pushes (
 ) STRICT;
 `;
 
+/** Tasks that are merged on top of each other and checked together. All three are set or none. */
+const MERGE_STACKS = `
+ALTER TABLE tasks ADD COLUMN stack_sha TEXT;
+ALTER TABLE tasks ADD COLUMN stack_base_sha TEXT CHECK ((stack_base_sha IS NULL) = (stack_sha IS NULL));
+ALTER TABLE tasks ADD COLUMN stack_top_sha TEXT CHECK ((stack_top_sha IS NULL) = (stack_sha IS NULL));
+`;
+
 /**
  * What each turn was started with, as JSON (`TurnSetup`), and the effort of a task. The levels in the lists of
  * models were only ids. They get a name to be shown by until the provider is asked again, which is soon after the start.
@@ -785,7 +792,8 @@ export const migrations: readonly Migration[] = [
   { version: 17, name: 'seen by agents', sql: SEEN_BY_AGENTS },
   { version: 18, name: 'question choices', sql: QUESTION_CHOICES },
   { version: 19, name: 'pushes', sql: PUSHES },
-  { version: 20, name: 'turn setup', sql: TURN_SETUP },
+  { version: 20, name: 'merge stacks', sql: MERGE_STACKS },
+  { version: 21, name: 'turn setup', sql: TURN_SETUP },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

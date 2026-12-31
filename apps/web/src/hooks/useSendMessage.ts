@@ -6,15 +6,19 @@ import { randomKey } from 'utils/randomKey';
 
 const samePictures = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((data, at) => data === b[at]);
 
-/** Sends the owner's messages to one agent. `send` resolves false when it failed, after telling the user. */
+/** The usual texts would not say that nothing was moved. */
+const GO_ON_REFUSED = { busy: 'composer.past.refused_busy', conflict: 'composer.past.refused' };
+
+/** Sends the owner's messages to one agent. `goOn`: with an ended chat, which the first message opens again. `send` resolves false when it failed, after telling the user. */
 export const useSendMessage: (
   projectId: Id,
   to: AgentAddress,
+  goOn?: SessionsService.GoOn,
 ) => {
   sending: boolean;
   /** `pictures`: each file in base64. */
   send: (body: string, mode: SessionsService.Mode, pictures?: string[]) => Promise<boolean>;
-} = (projectId, to) => {
+} = (projectId, to, goOn) => {
   const { busy, run } = useAction();
   const [service] = React.useState(() => new SessionsService());
   // A failed attempt may have arrived all the same, so trying it again must use its key. A
@@ -23,12 +27,12 @@ export const useSendMessage: (
 
   const send = async (body: string, mode: SessionsService.Mode, pictures: string[] = []) => {
     const last = unconfirmed.current;
-    const isRepeat = last !== null && last.body === body && last.mode === mode && last.to === to && samePictures(last.pictures ?? [], pictures);
-    const message = isRepeat ? last : { idempotencyKey: randomKey(), to, body, mode, ...(pictures.length > 0 && { pictures }) };
+    const isRepeat = last !== null && last.body === body && last.mode === mode && last.to === to && last.goOn?.sessionId === goOn?.sessionId && last.goOn?.as === goOn?.as && samePictures(last.pictures ?? [], pictures);
+    const message = isRepeat ? last : { idempotencyKey: randomKey(), to, body, mode, ...(pictures.length > 0 && { pictures }), ...(goOn && { goOn }) };
     const sent = await run(() => {
       unconfirmed.current = message;
       return service.send(projectId, message);
-    });
+    }, goOn && GO_ON_REFUSED);
     if (sent) unconfirmed.current = null;
     return sent !== null;
   };

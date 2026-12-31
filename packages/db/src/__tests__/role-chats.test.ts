@@ -37,6 +37,12 @@ describe('the conversation with a role', () => {
       w.createSession(newSession('later', null, { role: 'coder' }));
     });
     expect(store.read.lastRoleSession('p1', 'coder')?.id).toBe('later');
+    // An older one that went on after it ended last.
+    store.tx(w => {
+      w.updateSession('later', { endedAt: NOW + 1 });
+      w.updateSession('s-role', { endedAt: NOW + 2 });
+    });
+    expect(store.read.lastRoleSession('p1', 'coder')?.id).toBe('s-role');
   });
 
   it('runs beside the Manager, and counts its own turns', () => {

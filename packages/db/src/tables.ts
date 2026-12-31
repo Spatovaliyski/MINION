@@ -57,7 +57,7 @@ export const tasksTable = defineTable<Omit<TaskRecord, 'dependsOn'>>(
   [
     'id', 'projectId', 'role', 'kind', 'title', 'brief', 'acceptance', 'state', 'priority', 'model', 'effort', 'planAfter', 'leadReviews', 'mayPush', 'correctivePasses',
     'errorCount', 'nudges', 'interruptions', 'mergeRecorded', 'notBefore', 'branch', 'worktree', 'baseSha', 'headSha', 'submission', 'mergeSha',
-    'mergeBaseSha', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'createdAt', 'updatedAt',
+    'mergeBaseSha', 'stackSha', 'stackBaseSha', 'stackTopSha', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'createdAt', 'updatedAt',
   ],
   { json: ['submission', 'flags', 'handoff', 'wait'], bool: ['mergeRecorded', 'planAfter', 'leadReviews', 'mayPush'] },
 );
@@ -268,6 +268,9 @@ export const taskViewOf = (t: TaskRow): TaskView => ({
   worktree: t.worktree,
   headSha: t.headSha,
   mergeSha: t.mergeSha,
+  stackSha: t.stackSha,
+  stackBaseSha: t.stackBaseSha,
+  stackTopSha: t.stackTopSha,
   flags: t.flags,
   wait: t.wait,
   waitUntil: t.waitUntil,

@@ -17,6 +17,7 @@ import { createMerge } from './merge.ts';
 import { createOutcomes } from './outcomes.ts';
 import { createReview, type Review } from './review.ts';
 import { createSlots } from './slots.ts';
+import { createStacks } from './stacks.ts';
 import { createVerify } from './verify.ts';
 
 const TICK_MS: Ms = 5_000;
@@ -58,6 +59,10 @@ export interface MergingParts {
 
 interface Job {
   projectId: Id;
+  /** One for a check, several for a merge. */
+  taskIds: ReadonlySet<Id>;
+  /** The merge can't go on without any of them. Until then, it leaves out by itself what can't merge. */
+  isFixed: boolean;
   isMerge: boolean;
   stop: AbortController;
 }
@@ -83,7 +88,8 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits 
     review,
   };
   const verify = createVerify(parts);
-  const merge = createMerge({ ...parts, folders, watch, closing: closing.signal });
+  const mergeParts = { ...parts, folders, watch, closing: closing.signal };
+  const mergeSome = createStacks(mergeParts, createMerge(mergeParts));
 
   const jobs = new Map<Id, Job>();
   const running = new Set<Promise<void>>();
@@ -96,19 +102,51 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits 
   let logsCleanedAt = -Infinity;
   let unsubscribe = () => {};
 
-  const begin = ({ id, projectId, state }: TaskRecord): void => {
+  /** `tasks`: one to check, or all of a project that may merge now, in their order. */
+  const begin = (projectId: Id, state: 'verifying' | 'merging', tasks: readonly TaskRecord[]): void => {
     const isMerge = state === 'merging';
     const stop = new AbortController();
-    jobs.set(id, { projectId, isMerge, stop });
-    const job = (isMerge ? merge(id, stop.signal) : verify(id, stop.signal))
-      .catch((error: unknown) => log('error', isMerge ? 'A merge stopped' : 'A check stopped', { taskId: id, ...describeError(error) }))
+    const job: Job = { projectId, taskIds: new Set(tasks.map(({ id }) => id)), isFixed: false, isMerge, stop };
+    for (const id of job.taskIds) jobs.set(id, job);
+    /** The others are free from then on. They can be held, cancelled or checked, and the job goes on. */
+    const keep = (ids: readonly Id[]): void => {
+      for (const id of job.taskIds) if (!ids.includes(id)) jobs.delete(id);
+      job.taskIds = new Set(ids);
+      job.isFixed = true;
+    };
+    const work = async (): Promise<boolean> => {
+      if (isMerge) return mergeSome(projectId, tasks, keep, stop.signal);
+      for (const { id } of tasks) await verify(id, stop.signal);
+      return false;
+    };
+    const done = work()
+      .catch((error: unknown) => {
+        log('error', isMerge ? 'A merge stopped' : 'A check stopped', { taskIds: [...job.taskIds], ...describeError(error) });
+        return false;
+      })
+      .then(hasMoved => {
+        for (const id of job.taskIds) {
+          jobs.delete(id);
+          if (!hasMoved && !stop.signal.aborted && read.task(id)?.state === state) restUntil.set(id, clock() + REST_MS);
+        }
+      })
       .finally(() => {
-        jobs.delete(id);
-        running.delete(job);
-        if (read.task(id)?.state === state && !stop.signal.aborted) restUntil.set(id, clock() + REST_MS);
+        running.delete(done);
         kick();
       });
-    running.add(job);
+    running.add(done);
+  };
+
+  /** A task that is held or gone in the middle of a merge with others would keep all of them. Without it, they begin again. */
+  const dropHeld = (now: Ms): void => {
+    for (const { isFixed, taskIds, stop } of new Set(jobs.values())) {
+      if (!isFixed || taskIds.size < 2) continue;
+      const free = [...taskIds].filter(id => {
+        const task = read.task(id);
+        return task?.state === 'merging' && mayMerge(task, now);
+      });
+      if (free.length > 0 && free.length < taskIds.size) stop.abort(new OrcError('expired', 'One of the tasks has dropped out'));
+    }
   };
 
   const mayMerge = (task: TaskRecord, now: Ms): boolean =>
@@ -140,12 +178,13 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits 
     try {
       endLostRuns();
       const now = clock();
+      dropHeld(now);
       for (const { id: projectId } of read.projects()) {
         const free = read.tasks({ projectId, states: ['verifying', 'merging'] }).filter(task => !jobs.has(task.id) && !isResting(task, now));
-        free.filter(task => task.state === 'verifying' && mayCheck(task, now)).forEach(begin);
+        free.filter(task => task.state === 'verifying' && mayCheck(task, now)).forEach(task => begin(projectId, 'verifying', [task]));
         if ([...jobs.values()].some(job => job.isMerge && job.projectId === projectId)) continue;
-        const next = free.filter(task => task.state === 'merging' && mayMerge(task, now)).sort(inOrder)[0];
-        if (next) begin(next);
+        const ready = free.filter(task => task.state === 'merging' && mayMerge(task, now)).sort(inOrder);
+        if (ready.length > 0) begin(projectId, 'merging', ready);
       }
       slots.serve();
     } catch (error) {
@@ -209,9 +248,14 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits 
       return paused;
     },
     retry: (w, taskId, at) => {
-      if (needTask(w, taskId).state !== 'merging') throw new OrcError('illegal_transition', 'Only a merge that waits can be tried again');
-      for (const hold of w.activeHolds({ taskId }, at)) if (hold.kind === 'base_blocked' && hold.taskId === taskId) releaseHold(w, hold.id, 'owner', at);
-      restUntil.delete(taskId);
+      const { projectId, state, stackTopSha } = needTask(w, taskId);
+      if (state !== 'merging') throw new OrcError('illegal_transition', 'Only a merge that waits can be tried again');
+      // Those that were checked together with it wait for the same, and can only land together.
+      const same = stackTopSha === null ? [] : w.tasks({ projectId, states: ['merging'] }).filter(task => task.stackTopSha === stackTopSha);
+      for (const id of new Set([taskId, ...same.map(task => task.id)])) {
+        for (const hold of w.activeHolds({ taskId: id }, at)) if (hold.kind === 'base_blocked' && hold.taskId === id) releaseHold(w, hold.id, 'owner', at);
+        restUntil.delete(id);
+      }
       kick();
     },
     reservedSlots: slots.reserved,
