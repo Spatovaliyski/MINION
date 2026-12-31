@@ -83,13 +83,13 @@ Your browser opens by itself. Type a goal such as `Add a gift card page` and wat
 
 ## Features
 
-### Add a project in two steps
+### Add a project on one page
 
-Choose a folder or clone a repository, then choose who works on it. MINION can look at the project and suggest a team, and nothing is added before you press the last button.
+Choose a folder, paste its path, or clone a repository and say where to store it. You arrive in the chat and can start at once. From there, MINION can look at the project and suggest a team, which counts only when you press "Use this team".
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/add-project-dark.webp">
-  <img src="docs/images/add-project-light.webp" alt="Adding a project in MINION, step by step: entering the folder, choosing a team, reading what MINION found in the project, looking through the team an agent suggests, and arriving in the chat of the new project">
+  <img src="docs/images/add-project-light.webp" alt="Adding a project in MINION in seven scenes: the empty page, a chosen folder, a repository to clone with its folder location, the chat of the new project, what MINION found in the project, the team an agent suggests, and the chat with that team">
 </picture>
 
 ### A board that says whose move it is
