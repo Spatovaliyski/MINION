@@ -1,4 +1,4 @@
-import { isOwnersRole, LEAD_ROLE, readingApplies, roleAddress, taskIdOf, type AccountView, type AgentRole, type DiffPage, type Id, type Ms, type Note, type ProjectSearchHit, type Reader, type ReviewFlag, type Role, type Sha, type TaskView } from '@orc/contracts';
+import { isOwnersRole, LEAD_ROLE, letteredOptions, readingApplies, roleAddress, taskIdOf, type AccountView, type AgentRole, type DiffPage, type Id, type Ms, type Note, type ProjectSearchHit, type Reader, type ReviewFlag, type Role, type Sha, type TaskView } from '@orc/contracts';
 import { clockTime } from '@orc/core';
 import { need, needProject } from '../emit.ts';
 import { choicesOf, latestOf, modelFacts } from '../tasks/models.ts';
@@ -117,8 +117,8 @@ export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now:
       compact({ taskId: taskId ?? 'all tasks', kind, reason, until: expiresAt === null ? null : clockTime(expiresAt, now) }),
     ),
     ...some('questions', read.openQuestions({ projectId }), MAX_LIST, question => {
-      const { id, audience, askedRole, askedBy, body, options, taskIds } = need(read.questionView(question.id), 'question');
-      return compact({ id, audience: askedRole === null ? audience : roleAddress(askedRole), askedBy: askedBy === 'lead' && reader === 'lead' ? 'you' : askedBy, body: cut(body, LONG), options, holds: taskIds });
+      const { id, audience, askedRole, askedBy, context, body, options, taskIds } = need(read.questionView(question.id), 'question');
+      return compact({ id, audience: askedRole === null ? audience : roleAddress(askedRole), askedBy: askedBy === 'lead' && reader === 'lead' ? 'you' : askedBy, context, body: cut(body, LONG), options: letteredOptions(options), holds: taskIds });
     }),
     running: sessions.map(({ taskId, accountId }) => compact({ taskId, account: names.get(accountId) })),
     accounts: accounts.map(account => accountLine(account, now)),

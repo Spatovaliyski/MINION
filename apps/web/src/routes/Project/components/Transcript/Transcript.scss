@@ -168,6 +168,14 @@
   }
 }
 
+.docked {
+  align-items: center;
+
+  > svg {
+    color: $color-warn-ink;
+  }
+}
+
 // One size for both, so the text stays where it is when the step is done.
 .step-icon {
   display: flex;

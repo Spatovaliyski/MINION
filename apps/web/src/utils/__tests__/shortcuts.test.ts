@@ -1,6 +1,6 @@
 import { approval, note, project, question } from '../../testing/fixtures';
 import type { Attention } from '../attention';
-import { nextNeed, placeOf, shortcutOf } from '../shortcuts';
+import { isCommandEnter, nextNeed, placeOf, shortcutOf } from '../shortcuts';
 
 const press = (key: string, init: KeyboardEventInit = {}) => new KeyboardEvent('keydown', { key, cancelable: true, ...init });
 
@@ -30,6 +30,16 @@ describe('shortcutOf', () => {
     expect(shortcutOf(press('n', { repeat: true }), false)).toBeNull();
     expect(shortcutOf(press('k', { ctrlKey: true, repeat: true }), false)).toBe('search');
     expect(shortcutOf(press('?', { shiftKey: true }), false)).toBe('help');
+  });
+});
+
+describe('isCommandEnter', () => {
+  it('should be Ctrl+Enter, and Cmd+Enter on a Mac, and nothing more or less', () => {
+    expect(isCommandEnter(press('Enter', { ctrlKey: true }), false)).toBe(true);
+    expect(isCommandEnter(press('Enter', { metaKey: true }), true)).toBe(true);
+    for (const init of [{}, { metaKey: true }, { shiftKey: true, ctrlKey: true }, { altKey: true, ctrlKey: true }, { ctrlKey: true, isComposing: true }]) {
+      expect(isCommandEnter(press('Enter', init), false)).toBe(false);
+    }
   });
 });
 

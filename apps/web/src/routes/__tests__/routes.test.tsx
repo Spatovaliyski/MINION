@@ -87,7 +87,7 @@ describe('needs you', () => {
     fireEvent.click(button('SQLite'));
     await settle();
 
-    expect(daemon.changes()).toEqual([{ call: 'POST /api/questions/q1/answer', body: { answer: 'SQLite' } }]);
+    expect(daemon.changes()).toEqual([{ call: 'POST /api/questions/q1/answer', body: { chosen: ['SQLite'] } }]);
   });
 
   it('should try a failed task again with advice, and ask before cancelling one', async () => {

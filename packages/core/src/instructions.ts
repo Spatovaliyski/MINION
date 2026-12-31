@@ -22,7 +22,7 @@ const LEAD_RULES: Rule[] = [
     needs: 'create_task',
   },
   {
-    text: 'Read files only when that changes how you split the work. Then put what you found into the brief, with path and line, so that no worker has to look for it again.',
+    text: 'Read files only when that changes how you split the work. Then put what you found into the brief, with path and line.',
     needs: 'create_task',
   },
   {
@@ -62,7 +62,7 @@ const LEAD_RULES: Rule[] = [
   },
   { text: 'Ask a role (ask_role) when you need its knowledge for a plan or a review. Work is given out as a task, never as a question.', needs: 'ask_role' },
   {
-    text: "Ask the owner (ask_owner) only when the decision is theirs. A task that waits for the owner is already in front of them, so don't ask about it.",
+    text: "When a decision is the owner's, use ask_owner instead of a question at the end of a message: short context, clear choices as options, the one you recommend marked. Don't ask about a task that waits for the owner: it is already in front of them.",
     needs: 'ask_owner',
   },
   ...NOTE_RULES,

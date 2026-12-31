@@ -1,0 +1,29 @@
+@use 'styles/variables' as *;
+
+// The options scroll in it, so that the conversation keeps its room.
+.card {
+  --around: #{$question-around};
+  max-height: clamp(#{$question-height-min}, 100dvh - var(--around), #{$question-height});
+
+  @media (max-height: $question-low-window) {
+    --around: #{$question-around-low};
+  }
+
+  @include compact {
+    --around: #{$question-around-compact};
+  }
+}
+
+.place {
+  font-size: $font-sm;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.away > svg {
+  color: $color-warn-ink;
+}
+
+.count {
+  color: $color-ink-body;
+}

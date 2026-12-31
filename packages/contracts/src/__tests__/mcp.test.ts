@@ -72,6 +72,18 @@ describe('team tools', () => {
     expect(mcpTools.update_task.input.safeParse({ taskId: 't1', model: null }).success).toBe(true);
   });
 
+  it('takes options of a question with and without more about them', () => {
+    const parse = (o: object) => mcpTools.ask_owner.input.safeParse({ question: 'Which?', taskIds: [], ...o });
+    // From a session that still has the earlier description.
+    expect(parse({ options: ['A', 'B'] }).data?.options).toEqual([{ label: 'A' }, { label: 'B' }]);
+    const both = [{ label: 'A', explanation: 'Fast', recommended: true }, { label: 'B', recommended: true }];
+    expect(parse({ options: both }).success).toBe(false);
+    expect(parse({ options: both, multiple: true, context: 'Two ways.' }).success).toBe(true);
+    expect(parse({ options: ['A', { label: 'A' }] }).success).toBe(false);
+    expect(parse({ options: [{ label: 'x'.repeat(201) }] }).success).toBe(false);
+    expect(parse({ options: Array.from({ length: 7 }, (_, index) => `${index}`) }).success).toBe(false);
+  });
+
   it('approves a named commit, not whatever is there by then', () => {
     expect(mcpTools.approve_task.input.safeParse({ taskId: 't1' }).success).toBe(false);
     expect(mcpTools.approve_task.input.safeParse({ taskId: 't1', headSha: sha }).success).toBe(true);

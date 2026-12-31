@@ -1,73 +1,165 @@
 @use 'styles/variables' as *;
 
+// Calm: only the line at the top says by its colour whose move it is.
 .card {
   display: flex;
   flex-direction: column;
-  gap: $space-md;
-  // Asked of an agent, so it is that agent's move.
-  border-color: $color-accent-bar;
-}
+  gap: $space-sm;
+  min-width: 0;
+  padding: $space-md $card-pad;
 
-.yours {
-  border-color: $color-warn-bar;
-
-  .header > svg {
-    color: $color-warn-ink;
+  // The buttons at the top are as high as a finger, which is room enough above the text.
+  &:has(.tools) {
+    @include touch {
+      padding-block: $space-2xs;
+    }
   }
 }
 
 .header {
   display: flex;
-  gap: $space-sm;
-  color: $color-ink;
+  flex: none;
+  align-items: center;
+  gap: $space-xs;
+  // Asked of an agent, so it is that agent's move.
+  color: $color-accent-ink;
 
   > svg {
     flex: none;
-    // In the middle of the first line.
-    margin-top: $space-2xs;
   }
 }
 
-.body {
+.yours > .header {
+  color: $color-warn-ink;
+}
+
+.kind {
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: $space-2xs;
+  margin-left: auto;
+  color: $color-ink-muted;
+}
+
+// Scrolls where the card has a limit. The field and its button stay in reach.
+.main {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: $space-sm;
+  min-height: 0;
+  overflow: auto;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+}
+
+// Written by an agent, so plain text with its own line breaks.
+.asked,
+.background,
+.answer {
   min-width: 0;
-  line-height: 1.5;
-  // Written by an agent, so plain text with its own line breaks.
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.note {
-  color: $color-ink-subtle;
+.clear {
+  color: $color-ink;
+  font-size: $font-body;
+  font-weight: $weight-semibold;
+  line-height: $line-lg;
+}
+
+// Question and background in one: nothing stands out rather than the wrong part.
+.plain {
+  color: $color-ink-body;
+  line-height: $line-md;
+}
+
+.background {
+  color: $color-ink-muted;
   font-size: $font-sm;
+  line-height: $line-sm;
 }
 
-.options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $space-sm;
-}
-
-.option {
-  padding-block: $space-xs;
-  text-align: left;
-  overflow-wrap: anywhere;
+// Long background must not push the question below it out of sight.
+.context {
+  flex: none;
+  max-height: 5 * $line-sm;
+  overflow: auto;
 }
 
 .form {
   display: flex;
-  flex-direction: column;
+  flex: none;
+  flex-wrap: wrap;
   align-items: flex-end;
+  justify-content: space-between;
   gap: $space-sm;
+}
 
-  > :first-child {
-    align-self: stretch;
+.write {
+  // Its text lines up with the text above it.
+  margin-left: -$control-inset;
+  font-weight: $weight-regular;
+}
+
+.own {
+  flex: 1 1 $row-about-width * 0.75;
+
+  textarea {
+    min-height: $control-height;
+    max-height: $composer-min-height * 2;
+    padding-block: $space-2xs + $border-width;
+    // Grows with the text. Browsers without it scroll inside.
+    field-sizing: content;
+    resize: none;
+
+    // It is the least of the ways to answer, so no ring that outshines the others. The line still says where you write.
+    &:focus-visible {
+      outline: 0;
+      border-color: $color-accent-bar;
+    }
   }
+}
+
+.hidden {
+  @include visually-hidden;
 }
 
 .answered {
   display: flex;
   flex-direction: column;
   gap: $space-2xs;
-  color: $color-ink-subtle;
-  font-size: $font-sm;
+
+  .clear {
+    font-size: $font-md;
+    font-weight: $weight-medium;
+    line-height: $line-md;
+  }
+}
+
+.answer {
+  display: flex;
+  gap: $space-xs;
+  color: $color-ink;
+  line-height: $line-md;
+
+  > svg {
+    flex: none;
+    height: $line-md;
+    color: $color-ink-muted;
+  }
+
+  > span {
+    min-width: 0;
+  }
 }

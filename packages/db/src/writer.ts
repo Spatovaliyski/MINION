@@ -533,7 +533,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       if (!questionsTable.update(sql, id, { audience: 'owner', askedRole: null })) throw missing('question', id);
       sql.run("UPDATE holds SET kind = 'owner_question' WHERE question_id = @id AND kind = 'lead_question'", { id });
     },
-    createQuestion: question => questionsTable.insert(sql, { askedRole: null, ...question }),
+    createQuestion: question => questionsTable.insert(sql, { askedRole: null, context: null, multiple: false, ...question }),
     answerQuestion: (id, answer, at) => {
       const question = need(read.question(id), 'question', id);
       if (question.answeredAt !== null) throw new OrcError('conflict', 'This question already has an answer');

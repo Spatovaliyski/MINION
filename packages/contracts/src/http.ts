@@ -25,6 +25,7 @@ import { homeNetworkSchema, homePairingSchema, typedCodeSchema } from './home.ts
 import { phoneAccessSchema } from './phone.ts';
 import { MAX_PICTURE_BODY_BYTES, newPicturesSchema } from './pictures.ts';
 import { earlierRoleSchema, MAX_GOAL, newTeamSchema, projectScanSchema, proposalAccountSchema, teamProposalSchema } from './proposal.ts';
+import { questionAnswerSchema } from './question.ts';
 import { roleInputSchema, roleSchema } from './roles.ts';
 import { generalSettingsPatchSchema, machineSettingsPatchSchema, settingsSchema } from './settings.ts';
 import {
@@ -593,13 +594,13 @@ export const routes = {
     params: byId,
     response: z.object({ interrupted: z.boolean() }),
   }),
-  /** The owner may also answer a question that was meant for the lead. `conflict` when it has an answer. */
+  /** The owner may also answer a question that was meant for the lead. `conflict` when it has an answer, `invalid` for what can't be chosen. */
   answerQuestion: route({
     method: 'POST',
     path: '/api/questions/:id/answer',
     access: 'device',
     params: byId,
-    body: z.strictObject({ answer: textSchema(20_000) }),
+    body: questionAnswerSchema,
     response: questionViewSchema,
   }),
 

@@ -1,0 +1,22 @@
+@use 'styles/variables' as *;
+
+.keys {
+  display: inline-flex;
+  flex: none;
+  gap: $segment-gap;
+
+  @media (pointer: coarse) {
+    display: none;
+  }
+}
+
+// In the colour of what it is on, so that it can be read on a filled button too.
+.key {
+  padding: 0 $space-2xs;
+  border: $border-width solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: $radius-xs;
+  font-family: inherit;
+  font-size: $font-xs;
+  font-weight: $weight-medium;
+  line-height: $line-sm - 2 * $border-width;
+}

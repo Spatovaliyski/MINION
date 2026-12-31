@@ -849,7 +849,7 @@ describe('questions and holds', () => {
       w.createTask(newTask('t2'));
       w.createSession(newSession('l1', null));
       startTurn(w, 'u1', 'l1');
-      w.createQuestion({ id: 'q1', projectId: 'p1', sessionId: 'l1', turnId: 'u1', audience: 'owner', askedBy: 'lead', body: 'Which?', options: ['A', 'B'], createdAt: NOW });
+      w.createQuestion({ id: 'q1', projectId: 'p1', sessionId: 'l1', turnId: 'u1', audience: 'owner', askedBy: 'lead', body: 'Which?', context: 'Both work.', options: [{ label: 'A', recommended: true }, { label: 'B', explanation: 'Slower' }], multiple: true, createdAt: NOW });
       w.createHold(newHold('h1', { kind: 'owner_question', questionId: 'q1', taskId: 't2', createdBy: 'lead' }));
       w.createHold(newHold('h2', { kind: 'owner_question', questionId: 'q1', taskId: 't1', createdBy: 'lead' }));
     });
@@ -858,7 +858,7 @@ describe('questions and holds', () => {
 
   it('answers a question once and remembers the tasks that waited', () => {
     const store = asked();
-    expect(store.read.questionView('q1')).toMatchObject({ options: ['A', 'B'], taskIds: ['t2', 't1'], answer: null });
+    expect(store.read.questionView('q1')).toMatchObject({ context: 'Both work.', multiple: true, options: [{ label: 'A', recommended: true }, { label: 'B', explanation: 'Slower' }], taskIds: ['t2', 't1'], answer: null });
     expect(store.read.taskDetail('t1')?.questions.map(q => q.id)).toEqual(['q1']);
     store.tx(w => {
       w.answerQuestion('q1', 'A', NOW + 1);

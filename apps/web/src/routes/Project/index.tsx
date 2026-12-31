@@ -1,6 +1,7 @@
 import { agentRoleOf, DIRECT_ROLE, LEAD_ROLE, roleAddress, taskAddress, type AccountView, type Id, type ProjectView, type SessionView, type TaskView } from '@orc/contracts';
 import { ApprovalMenu } from 'components/ApprovalMenu';
 import { EmptyPlaceholder } from 'components/EmptyPlaceholder';
+import type { QuestionCard } from 'components/QuestionCard';
 import { Button } from 'components/ui/Button';
 import { Dialog } from 'components/ui/Dialog';
 import { Menu } from 'components/ui/Menu';
@@ -26,8 +27,10 @@ import { Composer } from './components/Composer';
 import { ContextMeter } from './components/ContextMeter';
 import { LiveRow } from './components/LiveRow';
 import { PolicyLine } from './components/PolicyLine';
+import { QuestionDock } from './components/QuestionDock';
 import { SessionFacts } from './components/SessionFacts';
 import { Transcript } from './components/Transcript';
+import { useQuestionDock } from './hooks/useQuestionDock';
 import cssClasses from './Project.scss';
 import { Loading } from './Project.skeleton';
 
@@ -137,6 +140,12 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
   const workers = isManagers && !isAway ? awaitedBy(data) : null;
   // A merge belongs to a task and to no turn, so no transcript has it. The Manager's chat is where the owner looks.
   const merges = isManagers ? data.approvals.filter(({ detail }) => detail.kind === 'merge') : [];
+  // All of the project: this is where the owner looks. In the other chats a question stands where it was asked.
+  const questions = isManagers ? data.questions.filter(({ audience }) => audience === 'owner') : [];
+  const dock = useQuestionDock(questions);
+  const card = React.useRef<QuestionCard.Handle>(null);
+  const composer = React.useRef<Composer.Handle>(null);
+  const hasQuestion = dock.current !== null && !dock.isAway;
   const queued = hasEnded
     ? []
     : data.queuedMessages.filter(message => message.sender === 'owner' && message.recipient === recipient && !shown.has(message.id));
@@ -163,10 +172,12 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           tasks={data.tasks}
           roles={data.roles}
           goals={usage?.goals}
+          docked={questions}
+          onShowQuestion={dock.pointTo}
           emptyText={task || isArchived ? t('session.empty_worker') : role === LEAD_ROLE ? t('session.empty_lead', naming) : isDirect ? t('session.empty_direct') : t('session.empty_role', { role: roleName })}
         />
       )}
-      <div className={cssClasses.dock}>
+      <div className={classnames(cssClasses.dock, hasQuestion && cssClasses.asking)}>
         <LiveRow
           // A clock that goes on would claim that somebody is watching.
           turn={isAway ? null : (session?.runningTurn ?? null)}
@@ -176,7 +187,16 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           workers={workers}
           paused={!hasEnded && pausedReason !== null ? { projectId: data.project.id, role, name: roleName, reason: pausedReason } : null}
         />
-        {!task && !hasEnded && <ChatSetup data={data} accounts={accounts} to={recipient} />}
+        {!task && !hasEnded && (
+          <div className={cssClasses.setup}>
+            <ChatSetup data={data} accounts={accounts} to={recipient} />
+          </div>
+        )}
+        {isManagers && (
+          <div className={cssClasses.question}>
+            <QuestionDock questions={questions} dock={dock} roles={data.roles} tasks={data.tasks} handle={card} onEmpty={() => composer.current?.takeFocus()} />
+          </div>
+        )}
         {hasEnded || isOff ? (
           <p className={cssClasses.ended}>{hasEnded ? t('composer.ended') : t('chatSetup.off', { name: roleName })}</p>
         ) : (
@@ -191,6 +211,9 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
             runningSessionId={session?.runningTurn ? session.id : null}
             isWaiting={wait.length > 0 || pausedReason !== null}
             hasWorkers={workers !== null}
+            hasQuestion={hasQuestion}
+            handle={composer}
+            onAnswerKeys={hasQuestion ? () => card.current?.sendByKeys() : undefined}
             taskState={task?.state ?? null}
           />
         )}

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { idSchema, roleNameSchema, shaSchema, taskKindSchema, textSchema, LEAD_ROLE, type AgentRole, type Id } from './common.ts';
 import { handoffInputSchema } from './handoff.ts';
 import { noteTextSchema } from './memory.ts';
+import { MAX_OPTIONS, optionLabelSchema } from './question.ts';
 
 /**
  * Agents connect to `http://127.0.0.1:<port>/mcp`. Outside a browser the app's local name
@@ -41,11 +42,16 @@ const model = z
   .trim()
   .min(1)
   .max(100)
-  .describe('Id of a model the board lists for the role. The task goes to an account that has it, or with its usual model to another one of the role when that one is not free');
+  .describe('Id of a model the board lists for the role. The task goes to an account that has it, or to another one of the role with its usual model');
 /** Each task that depends on it gets the whole text into its first message. */
 const REPORT_MAX = 30_000;
 const question = textSchema(4000);
-const options = z.array(textSchema(200)).max(6).optional().describe('Suggested answers, if there are clear choices');
+const options = z.array(optionLabelSchema).max(MAX_OPTIONS).optional().describe('Suggested answers, if there are clear choices');
+const ownerOption = z.preprocess(
+  // A session keeps the description it started with, and in the earlier one an option was only its text.
+  given => (typeof given === 'string' ? { label: given } : given),
+  z.strictObject({ label: optionLabelSchema, explanation: textSchema(300).optional(), recommended: z.boolean().optional() }),
+);
 
 /**
  * No tool waits for a person or another agent. Questions are recorded, the agent ends its
@@ -72,7 +78,7 @@ export const mcpTools = {
       dependsOn: dependsOn.optional(),
       priority: priority.optional(),
       model: model.optional(),
-      planAfter: z.literal(true).optional().describe("Wake you when this task is over, however it ends. Only when you can't plan the rest before that"),
+      planAfter: z.literal(true).optional().describe("Wakes you when this task is over"),
     }),
   }),
   update_task: tool({
@@ -93,7 +99,7 @@ export const mcpTools = {
   request_changes: tool({
     roles: ['lead'],
     description: 'Send a task in review back to its worker. Uses one corrective pass.',
-    input: z.strictObject({ taskId, feedback: textSchema(8000).describe('Specific: what is wrong, where, and what is expected') }),
+    input: z.strictObject({ taskId, feedback: textSchema(8000) }),
   }),
   approve_task: tool({
     roles: ['lead'],
@@ -106,7 +112,7 @@ export const mcpTools = {
   }),
   close_task: tool({
     roles: ['lead'],
-    description: 'Accept the result of a task in review that changed no file, after reading its summary. The task ends without a merge. Not for a task with a commit: approve that one.',
+    description: 'Accept a task in review that has no commit. It ends without a merge.',
     input: z.strictObject({ taskId, note: textSchema(2000).describe('What the result is and why no change was needed') }),
   }),
   accept_report: tool({
@@ -116,8 +122,17 @@ export const mcpTools = {
   }),
   ask_owner: tool({
     roles: ['lead'],
-    description: 'Ask the owner something only the owner can decide. Holds only the tasks you name. End your turn afterwards.',
-    input: z.strictObject({ question, options, taskIds: z.array(idSchema).max(50).describe('Tasks that cannot go on without the answer. May be empty') }),
+    description: 'Ask the owner for a decision. Holds only the tasks you name. End your turn afterwards.',
+    input: z
+      .strictObject({
+        context: textSchema(1000).optional().describe('Background, one or two sentences'),
+        question,
+        options: z.array(ownerOption).max(MAX_OPTIONS).optional().describe('Shown as A, B, C'),
+        multiple: z.boolean().optional().describe('Only when options make sense together'),
+        taskIds: z.array(idSchema).max(50).describe('Tasks that cannot go on without the answer. May be empty'),
+      })
+      .refine(({ options = [] }) => new Set(options.map(({ label }) => label)).size === options.length, 'Two options have the same label')
+      .refine(({ options = [], multiple }) => multiple || options.filter(({ recommended }) => recommended).length <= 1, 'Recommend only one option, or set multiple'),
   }),
   answer_worker: tool({
     roles: ['lead'],

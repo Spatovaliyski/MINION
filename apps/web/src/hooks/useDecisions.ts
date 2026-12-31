@@ -1,5 +1,6 @@
 import type { ApprovalView, Id, TaskAction } from '@orc/contracts';
 import { useAction } from 'hooks/useAction';
+import type { useErrorToast } from 'hooks/useErrorToast';
 import * as React from 'react';
 import { DecisionsService } from 'services/Decisions';
 import { ProjectsService } from 'services/Projects';
@@ -15,7 +16,7 @@ export const useDecisions: () => {
   decide: (approval: ApprovalView, decision: DecisionsService.Decision) => Outcome;
   /** Allows a command and always allows it from now on. */
   remember: (approval: ApprovalView) => Outcome;
-  answer: (questionId: Id, answer: string) => Outcome;
+  answer: (questionId: Id, answer: DecisionsService.Answer) => Outcome;
   releaseHold: (holdId: Id) => Outcome;
   startTesting: (projectId: Id) => Outcome;
   act: (taskId: Id, action: TaskAction) => Outcome;
@@ -26,13 +27,13 @@ export const useDecisions: () => {
   const { busy, run } = useAction();
   const [service] = React.useState(() => new DecisionsService());
   const [projects] = React.useState(() => new ProjectsService());
-  const attempt = async (action: () => Promise<void>) => (await run(action)) !== null;
+  const attempt = async (action: () => Promise<void>, messages?: useErrorToast.Messages) => (await run(action, messages)) !== null;
 
   return {
     busy,
     decide: (approval, decision) => attempt(() => service.decide(approval, decision)),
     remember: approval => attempt(() => service.remember(approval)),
-    answer: (questionId, answer) => attempt(() => service.answer(questionId, answer)),
+    answer: (questionId, answer) => attempt(() => service.answer(questionId, answer), { conflict: 'needs.answered_elsewhere' }),
     releaseHold: holdId => attempt(() => service.releaseHold(holdId)),
     startTesting: projectId => attempt(() => service.startTesting(projectId)),
     act: (taskId, action) => attempt(() => service.act(taskId, action)),

@@ -303,6 +303,16 @@ $chat-meter-full: 640px;
 // The team above the message box, beyond which it scrolls.
 $chat-team-height: 36dvh;
 $chat-team-height-compact: 24dvh;
+// An open question there gets what is left when everything around it and some lines of the conversation
+// have their room: in a tall window, in a low one, and on a phone.
+$question-height: 44dvh;
+$question-height-min: 200px;
+$question-around: 560px;
+$question-around-low: 480px;
+$question-around-compact: 530px;
+$question-low-window: 860px;
+// A phone is lower than this only while its keyboard is open.
+$question-keyboard-window: 600px;
 $dialog-width: 460px;
 // A dialog for a form in two columns.
 $dialog-width-large: 980px;

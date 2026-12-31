@@ -320,7 +320,7 @@ export type SessionPatch = Partial<
 >;
 
 export type NewMessage = Omit<MessageRecord, 'deliveredTurn' | 'attempts'>;
-export type NewQuestion = Omit<QuestionRecord, 'answer' | 'answeredAt' | 'askedRole'> & Partial<Pick<QuestionRecord, 'askedRole'>>;
+export type NewQuestion = Omit<QuestionRecord, 'answer' | 'answeredAt' | 'askedRole' | 'context' | 'multiple'> & Partial<Pick<QuestionRecord, 'askedRole' | 'context' | 'multiple'>>;
 export type NewHold = Omit<HoldRecord, 'releasedAt'>;
 export type NewApproval = Omit<ApprovalRecord, 'status' | 'decidedAt'>;
 export type NewGateRun = Omit<GateRunRecord, 'status' | 'exitCode' | 'endedAt'>;

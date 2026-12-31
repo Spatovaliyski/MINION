@@ -1,4 +1,4 @@
-import type { ApprovalView, Id, TaskAction } from '@orc/contracts';
+import type { ApprovalView, Id, QuestionAnswer, TaskAction } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
 /** What only the owner can decide. The results arrive through the event stream. */
@@ -14,8 +14,8 @@ export class DecisionsService extends HttpClient {
     await this.call('decideApproval', { params: { id: approval.id }, body: { decision: 'allow', remember: true } });
   }
 
-  async answer(questionId: Id, answer: string): Promise<void> {
-    await this.call('answerQuestion', { params: { id: questionId }, body: { answer } });
+  async answer(questionId: Id, answer: DecisionsService.Answer): Promise<void> {
+    await this.call('answerQuestion', { params: { id: questionId }, body: answer });
   }
 
   async releaseHold(holdId: Id): Promise<void> {
@@ -34,4 +34,6 @@ export class DecisionsService extends HttpClient {
 
 export namespace DecisionsService {
   export type Decision = 'allow' | 'deny';
+  /** Options by their label, the owner's own words, or both. */
+  export type Answer = QuestionAnswer;
 }

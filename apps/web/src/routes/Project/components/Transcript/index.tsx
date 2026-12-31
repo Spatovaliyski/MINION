@@ -1,4 +1,4 @@
-import { LEAD_ROLE, roleOf, taskIdOf, type AccountView, type ApprovalView, type GoalUsage, type Id, type MessageBadge, type MessageView, type ProviderId, type Role, type SessionView, type TaskView } from '@orc/contracts';
+import { LEAD_ROLE, roleOf, taskIdOf, type AccountView, type ApprovalView, type GoalUsage, type Id, type MessageBadge, type MessageView, type ProviderId, type QuestionView, type Role, type SessionView, type TaskView } from '@orc/contracts';
 import classnames from 'classnames';
 import { ApprovalCard } from 'components/ApprovalCard';
 import { BrandMark } from 'components/BrandMark';
@@ -15,7 +15,7 @@ import { VirtualList } from 'components/VirtualList';
 import { useArrivals } from 'hooks/useArrivals';
 import { useConnection, type useTimeline } from 'hooks/useLive';
 import { useTaskAddress } from 'hooks/useTaskAddress';
-import { ArrowDown, ChevronRight, CornerDownRight, MessageSquare, OctagonAlert } from 'lucide-react';
+import { ArrowDown, ChevronRight, CornerDownRight, MessageCircleQuestionMark, MessageSquare, OctagonAlert } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,6 +24,7 @@ import { SHORT_PROVIDER_NAMES } from 'utils/accounts';
 import { formatDateTime, formatTime } from 'utils/dateFormat';
 import { toNotice } from 'utils/notice';
 import { storedPictures } from 'utils/pictures';
+import { splitQuestion } from 'utils/question';
 import { roleNameOf, titleOf } from 'utils/roleChats';
 import { toolText } from 'utils/toolText';
 import { toRows, type EndedTurn, type ToolStep, type TranscriptRow } from 'utils/transcript';
@@ -207,10 +208,27 @@ function Ended({ turn }: { turn: EndedTurn }) {
   );
 }
 
+/** The place of a question whose card is above the message box, so that it isn't there twice. */
+function DockedQuestion({ question, onShow }: { question: QuestionView; onShow: () => void }) {
+  const { t } = useTranslation();
+  const asked = splitQuestion(question.body).question;
+  return (
+    <div className={classnames(cssClasses.line, cssClasses.docked)}>
+      <MessageCircleQuestionMark size={14} strokeWidth={1.75} aria-hidden />
+      <span className={cssClasses.step} title={asked}>
+        {t('needs.waits_for_you')} {asked}
+      </span>
+      <Button kind="ghost" size="sm" aria-label={t('needs.show_question', { question: asked })} onClick={onShow}>
+        {t('needs.show')}
+      </Button>
+    </div>
+  );
+}
+
 /** What an agent did or asks for stands under its name, in line with what it wrote. */
 const Indented = ({ children }: { children: React.ReactNode }) => <div className={cssClasses.indented}>{children}</div>;
 
-function Row({ row, author, team, goals, open, onToggle }: RowProps) {
+function Row({ row, author, team, goals, docked, onShowQuestion, open, onToggle }: RowProps) {
   const { t } = useTranslation();
   const { tasks, roles } = team;
   switch (row.kind) {
@@ -252,7 +270,11 @@ function Row({ row, author, team, goals, open, onToggle }: RowProps) {
     case 'question':
       return (
         <Indented>
-          <QuestionCard question={row.question} roles={roles} />
+          {row.question.answer === null && docked.some(({ id }) => id === row.question.id) ? (
+            <DockedQuestion question={row.question} onShow={() => onShowQuestion?.(row.question.id)} />
+          ) : (
+            <QuestionCard question={row.question} roles={roles} />
+          )}
         </Indented>
       );
   }
@@ -271,6 +293,8 @@ interface RowProps {
   author: Author;
   team: Team;
   goals: readonly GoalUsage[];
+  docked: readonly QuestionView[];
+  onShowQuestion: ((id: Id) => void) | undefined;
   open: boolean;
   onToggle: () => void;
 }
@@ -279,12 +303,13 @@ const rowKey = (row: TranscriptRow) => row.key;
 const NOTHING_OPEN: ReadonlySet<string> = new Set();
 const NO_GOALS: readonly GoalUsage[] = [];
 const NO_MERGES: readonly ApprovalView[] = [];
+const NO_QUESTIONS: readonly QuestionView[] = [];
 
 /**
  * The conversation, oldest first. Follows new content while you are at the end; when you
  * have scrolled up it stays put and offers a way back.
  */
-export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, runningTurnId, author, tasks, roles, sessions, accounts, goals = NO_GOALS, emptyText }: Transcript.Props) {
+export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, runningTurnId, author, tasks, roles, sessions, accounts, goals = NO_GOALS, docked = NO_QUESTIONS, onShowQuestion, emptyText }: Transcript.Props) {
   const { t } = useTranslation();
   const { items, hasOlder, loadingOlder, error, loadOlder } = timeline;
   const list = React.useRef<VirtualList.Handle>(null);
@@ -360,7 +385,7 @@ export function Transcript({ sessionId, timeline, queued, merges = NO_MERGES, ru
         onNearStart={hasOlder && !loadingOlder && !error ? loadOlder : undefined}
         renderRow={row => (
           <div className={classnames(cssClasses.row, isArriving(row.key) && cssClasses.arriving)}>
-            <Row row={row} author={author} team={{ tasks, roles, sessions, accounts }} goals={goals} open={open.has(row.key)} onToggle={() => toggle(row.key)} />
+            <Row row={row} author={author} team={{ tasks, roles, sessions, accounts }} goals={goals} docked={docked} onShowQuestion={onShowQuestion} open={open.has(row.key)} onToggle={() => toggle(row.key)} />
           </div>
         )}
       />
@@ -391,6 +416,9 @@ export namespace Transcript {
     author: Author;
     /** The token totals of the Manager's goals. Each shows below the message that names it. */
     goals?: readonly GoalUsage[] | undefined;
+    /** Open questions that are in view above the message box. Here only a line says so. */
+    docked?: readonly QuestionView[];
+    onShowQuestion?: (id: Id) => void;
     emptyText: string;
   }
 }

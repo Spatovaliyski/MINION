@@ -22,6 +22,7 @@ export default {
     interrupt: 'Stops the current turn, then sends this.',
     idle_lead: 'Nothing is running, so the Manager starts on this right away if it can.',
     idle_lead_named: 'Nothing is running, so {{name}} starts on this right away if it can.',
+    question: "This is a message. It doesn't answer the question above.",
     waiting: 'The agent reads this once it can work again.',
     idle_worker: 'The agent reads this in its next turn.',
     idle_role: 'It answers right away if it can. It only reads and changes nothing.',

@@ -20,6 +20,7 @@ function Help() {
   const rows = [
     { keys: [command, 'K'], text: 'shortcuts.search' },
     { keys: ['N'], text: 'shortcuts.next' },
+    { keys: [command, t('needs.enter_key')], text: 'shortcuts.answer' },
     { keys: ['?'], text: 'shortcuts.help' },
     { keys: ['Esc'], text: 'shortcuts.close' },
   ];

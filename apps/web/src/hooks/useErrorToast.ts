@@ -10,18 +10,23 @@ const SPECIFIC_ERRORS: readonly ErrorCode[] = ['unauthorized', 'forbidden', 'con
  * The one way a hook tells the user a call failed: a translated message chosen by error
  * code. Never shows the error's own text, which can leak internals.
  */
-export const useErrorToast = () => {
+export function useErrorToast() {
   const { t } = useTranslation();
   const { addToast } = useToast();
 
   const toastError = React.useCallback(
-    (error: unknown) => {
+    (error: unknown, messages: useErrorToast.Messages = {}) => {
       const code = error instanceof OrcError ? error.code : null;
-      const key = code === null ? 'errors.code.unknown' : SPECIFIC_ERRORS.includes(code) ? `errors.specific.${code}` : `errors.code.${code}`;
+      const key = code !== null && messages[code] ? messages[code] : code === null ? 'errors.code.unknown' : SPECIFIC_ERRORS.includes(code) ? `errors.specific.${code}` : `errors.code.${code}`;
       addToast({ kind: 'error', message: t(key) });
     },
     [addToast, t],
   );
 
   return { toastError };
-};
+}
+
+export namespace useErrorToast {
+  /** Texts by code, for a call where the usual one would say too little. */
+  export type Messages = Partial<Record<ErrorCode, string>>;
+}

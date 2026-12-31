@@ -15,9 +15,11 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 import type { SessionsService } from 'services/Sessions';
+import { focusIfLost } from 'utils/focus';
 import { wantsComposer } from 'utils/paths';
 import { uploadOf } from 'utils/pictures';
 import type { LeadNaming } from 'utils/roleChats';
+import { isCommandEnter } from 'utils/shortcuts';
 import { PreviewButton } from '../PreviewButton';
 import cssClasses from './Composer.scss';
 
@@ -33,11 +35,12 @@ const kindOf = (to: AgentAddress): Kind => (to === 'lead' ? 'lead' : to === role
  * When the message will be read, which depends on what the agent does now, or what else sending it
  * does. Null when there is nothing to warn of: the Manager reads at once while its workers work.
  */
-const hintOf = ({ kind, isRunning, isWaiting, hasWorkers, mode, taskState }: HintInput) => {
+const hintOf = ({ kind, isRunning, isWaiting, hasWorkers, hasQuestion, mode, taskState }: HintInput) => {
   if (isRunning && mode === 'interrupt') return 'composer.hint.interrupt';
   if (isRunning) return `composer.hint.queue_${kind}`;
   if (taskState === 'review' || taskState === 'merging') return `composer.hint.${taskState}`;
   if (isWaiting) return 'composer.hint.waiting';
+  if (hasQuestion) return 'composer.hint.question';
   if (kind === 'lead' && hasWorkers) return null;
   return `composer.hint.idle_${kind}`;
 };
@@ -47,10 +50,11 @@ interface HintInput extends Pick<Composer.Props, 'isWaiting' | 'taskState'> {
   isRunning: boolean;
   mode: Mode;
   hasWorkers: boolean;
+  hasQuestion: boolean;
 }
 
 /** Writes to one agent. Mount it with a `key` per recipient: each has its own unsent text. */
-export function Composer({ projectId, to, naming, picker, approvals, runningSessionId, isWaiting, hasWorkers = false, taskState }: Composer.Props) {
+export function Composer({ projectId, to, naming, picker, approvals, runningSessionId, isWaiting, hasWorkers = false, hasQuestion = false, taskState, handle, onAnswerKeys }: Composer.Props) {
   const { t } = useTranslation();
   const location = useLocation();
   const { connection } = useConnection();
@@ -73,13 +77,18 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
     if (wantsComposer(location.state)) input.current?.focus();
   }, [location]);
 
+  React.useImperativeHandle(handle, () => ({
+    // A phone would open its keyboard over the conversation.
+    takeFocus: () => isTouch || focusIfLost(input.current),
+  }));
+
   const isOnline = connection === 'online';
   const kind = kindOf(to);
   // The daemon refuses a message to a task that is being merged.
   const canSend = isOnline && !sending && taskState !== 'merging' && (text.trim() !== '' || pictures.length > 0);
   // Pictures can take long on a slow network, in which nothing else would show that they are on their way.
   const isSendingPictures = sending && pictures.length > 0;
-  const usualHint = isSendingPictures ? 'composer.sending' : hintOf({ kind, isRunning: runningSessionId !== null, isWaiting, hasWorkers, mode, taskState });
+  const usualHint = isSendingPictures ? 'composer.sending' : hintOf({ kind, isRunning: runningSessionId !== null, isWaiting, hasWorkers, hasQuestion, mode, taskState });
   const hint = isOnline ? usualHint : 'composer.offline';
 
   const submit = async () => {
@@ -127,6 +136,12 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
         value={text}
         onChange={event => setDraft(event.target.value)}
         onKeyDown={event => {
+          // Not with a phone, where the card can be out of sight while this has the focus. Only where there is no message that these keys could be meant for. The field itself is asked: what is on screen counts.
+          if (onAnswerKeys && !isTouch && isCommandEnter(event.nativeEvent) && event.currentTarget.value === '' && pictures.length === 0 && !sending) {
+            event.preventDefault();
+            if (!event.repeat) onAnswerKeys();
+            return;
+          }
           // While an input method is composing, Enter picks a word.
           if (event.key !== 'Enter' || event.shiftKey || isTouch || event.nativeEvent.isComposing) return;
           event.preventDefault();
@@ -165,6 +180,10 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
 }
 
 export namespace Composer {
+  export interface Handle {
+    /** When what had the focus is gone. */
+    takeFocus: () => void;
+  }
   export interface Props {
     projectId: Id;
     to: AgentAddress;
@@ -180,6 +199,11 @@ export namespace Composer {
     isWaiting: boolean;
     /** The Manager waits for workers, so something runs and there is nothing to warn of. */
     hasWorkers?: boolean;
+    /** A question is in view above, which a message doesn't answer. */
+    hasQuestion?: boolean;
+    handle?: React.Ref<Handle>;
+    /** Ctrl+Enter while there is no message to send: answers the question in view. */
+    onAnswerKeys?: (() => void) | undefined;
     /** Of the worker's task. Null for the lead. */
     taskState: TaskState | null;
   }

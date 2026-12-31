@@ -127,13 +127,13 @@ export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: N
       tasks.closing.accept(w, taskId, reportId, 'lead', at);
       return { result: { id: taskId, state: 'accepted', note: ['The task is over.', ...afterEnd(w, task)].join(' ') } };
     },
-    ask_owner: (caller, { question, options = [], taskIds }) => (w, at) => {
+    ask_owner: (caller, { question, options = [], taskIds, context, multiple }) => (w, at) => {
       for (const id of taskIds) {
         const task = led(w, caller, id);
         if (isOver(task)) throw new OrcError('conflict', `Task ${id} is already ${task.state}, so it can't wait for an answer`);
       }
       const { projectId, sessionId, turnId } = caller;
-      const questionId = tasks.questions.ask(w, { projectId, sessionId, turnId, audience: 'owner', askedBy: 'lead', body: question, options, taskIds }, at);
+      const questionId = tasks.questions.ask(w, { projectId, sessionId, turnId, audience: 'owner', askedBy: 'lead', body: question, options, taskIds, context: context ?? null, multiple: multiple ?? false }, at);
       return { result: { questionId, note: 'The owner sees your question. End your turn, the answer wakes you.' } };
     },
     answer_worker: (caller, { questionId, answer }) => (w, at) => {
@@ -158,7 +158,7 @@ export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: N
       const task = needTask(w, taskId);
       if (isOver(task)) throw new OrcError('conflict', 'This task was cancelled. End your turn');
       const audience = isOwnersTask(w, task) ? 'owner' : 'lead';
-      const questionId = tasks.questions.ask(w, { projectId, sessionId, turnId, audience, askedBy: taskAddress(taskId), body: question, options, taskIds: [taskId] }, at);
+      const questionId = tasks.questions.ask(w, { projectId, sessionId, turnId, audience, askedBy: taskAddress(taskId), body: question, options: options.map(label => ({ label })), taskIds: [taskId] }, at);
       if (audience === 'owner') return { result: { questionId, note: 'You report to the owner, who sees your question. End your turn now, the answer starts a new one.' } };
       const body = [question, ...(options.length > 0 ? [`Suggested answers:\n${options.map(option => `- ${option}`).join('\n')}`] : []), `Question id: ${questionId}`].join('\n\n');
       post(w, newId, { key: askedKey(questionId), projectId, taskId, sessionId, sender: taskAddress(taskId), recipient: 'lead', body, badge: 'update', wakes: true }, at);

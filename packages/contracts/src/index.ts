@@ -19,6 +19,7 @@ export * from './platform.ts';
 export * from './provider.ts';
 export * from './quota.ts';
 export * from './proposal.ts';
+export * from './question.ts';
 export * from './roleLibrary.ts';
 export * from './roles.ts';
 export * from './scheduler.ts';

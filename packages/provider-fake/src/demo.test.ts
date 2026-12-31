@@ -3,7 +3,7 @@ import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { isTaskDone, TEAM_TEMPLATE, type AgentEvent, type Id, type ProviderId, type TaskState, type TurnAccess } from '@orc/contracts';
+import { isTaskDone, mcpTools, TEAM_TEMPLATE, type AgentEvent, type Id, type ProviderId, type TaskState, type TurnAccess } from '@orc/contracts';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createFakeProvider, demoScripts, sampleModels } from './index.ts';
 import { directMessage } from './demo/direct.ts';
@@ -229,6 +229,16 @@ it('takes a goal to working, reviewed files with two providers at work', { timeo
   // The files are not only there, they work.
   const { stdout } = await promisify(execFile)(process.execPath, ['--test', '--test-reporter=tap'], { cwd: cwdOf('base'), env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
   expect(stdout).toContain('# pass 2');
+});
+
+it('asks the owner one question of each kind, and takes the answer for no new goal', async () => {
+  team = await startTeam(TEAM_TEMPLATE);
+  await team.lead('The owner wrote:\n> Add a page with our prices');
+  const asked = team.calls.filter(({ name }) => name === 'ask_owner').map(({ input }) => mcpTools.ask_owner.input.parse(input));
+  expect(asked.map(({ multiple, options }) => [multiple ?? false, options?.length])).toEqual([[false, 3], [true, 3]]);
+  await team.lead('The app reports, possibly with output of programs:\n> The next message answers this question of yours:\n> > What else should the page have?\n\nThe owner wrote:\n> Chosen:\n> - A map, with directions');
+  expect(team.tasks).toHaveLength(5);
+  expect(names().filter(name => name === 'ask_owner')).toHaveLength(2);
 });
 
 it('does not plan a goal twice, and finishes a plan that was cut off', async () => {

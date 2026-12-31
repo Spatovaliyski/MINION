@@ -691,6 +691,13 @@ CREATE INDEX seen_pictures_session ON seen_pictures (session_id);
 CREATE INDEX seen_pictures_project ON seen_pictures (project_id);
 `;
 
+/** An option was only its text. Now it can have an explanation and be recommended, and a question can have context and take several answers. */
+const QUESTION_CHOICES = `
+ALTER TABLE questions ADD COLUMN context TEXT;
+ALTER TABLE questions ADD COLUMN multiple INTEGER NOT NULL DEFAULT 0 CHECK (multiple IN (0, 1));
+UPDATE questions SET options = (SELECT json_group_array(json_object('label', o.value) ORDER BY o.key) FROM json_each(questions.options) o) WHERE options <> '[]';
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -709,6 +716,7 @@ export const migrations: readonly Migration[] = [
   { version: 15, name: 'direct agent', sql: DIRECT_AGENT },
   { version: 16, name: 'approval mode', sql: APPROVAL_MODE },
   { version: 17, name: 'seen by agents', sql: SEEN_BY_AGENTS },
+  { version: 18, name: 'question choices', sql: QUESTION_CHOICES },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

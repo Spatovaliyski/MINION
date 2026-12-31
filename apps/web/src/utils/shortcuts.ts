@@ -9,6 +9,10 @@ export const isMacLike = (userAgent: string = navigator.userAgent): boolean => /
 const isLetter = ({ key, code }: KeyboardEvent, letter: string): boolean =>
   /^[a-z]$/i.test(key) ? key.toLowerCase() === letter : code === `Key${letter.toUpperCase()}`;
 
+/** Ctrl+Enter, on a Mac Cmd+Enter: sends the answer to a question. Also while held, so that whoever asks can keep the repeats from doing anything. */
+export const isCommandEnter = ({ key, ctrlKey, metaKey, altKey, shiftKey, isComposing }: KeyboardEvent, isMac: boolean = isMacLike()): boolean =>
+  key === 'Enter' && !isComposing && !altKey && !shiftKey && (isMac ? metaKey && !ctrlKey : ctrlKey && !metaKey);
+
 export type Shortcut = 'search' | 'next' | 'help';
 
 /** What a key press asks for, or null. Every other use of a modifier belongs to the browser or the system. */

@@ -20,14 +20,14 @@ export function useAction() {
   }, []);
 
   const run = React.useCallback(
-    async <T,>(action: () => Promise<T>): Promise<{ value: T } | null> => {
+    async <T,>(action: () => Promise<T>, messages?: useErrorToast.Messages): Promise<{ value: T } | null> => {
       if (running.current) return null;
       running.current = true;
       setBusy(true);
       try {
         return { value: await action() };
       } catch (error) {
-        toastError(error);
+        toastError(error, messages);
         return null;
       } finally {
         running.current = false;

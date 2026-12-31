@@ -31,6 +31,7 @@ import { reviewFlagSchema } from './gates.ts';
 import { handoffSchema } from './handoff.ts';
 import { modelInfoSchema } from './models.ts';
 import { pictureViewSchema } from './pictures.ts';
+import { questionOptionSchema } from './question.ts';
 import { quotaReadingSchema } from './quota.ts';
 import { roleSchema } from './roles.ts';
 import { waitReasonSchema } from './scheduler.ts';
@@ -204,9 +205,13 @@ export const questionViewSchema = z.object({
   /** The role that was asked instead of the Manager. The owner can answer all the same. */
   askedRole: roleNameSchema.nullable(),
   askedBy: agentAddressSchema,
+  /** What the owner should know before the question. Null also for one from before this was apart: its text has all. */
+  context: z.string().nullable(),
   body: z.string(),
   /** Suggested answers. A free answer is always possible. */
-  options: z.array(z.string()),
+  options: z.array(questionOptionSchema),
+  /** More than one option may be chosen. */
+  multiple: z.boolean(),
   /** The tasks that wait for the answer. */
   taskIds: z.array(idSchema),
   answer: z.string().nullable(),

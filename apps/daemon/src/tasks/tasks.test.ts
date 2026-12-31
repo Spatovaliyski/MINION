@@ -184,6 +184,49 @@ describe('holds and questions', () => {
     expect(bench.prompts(/Which port\?[^]*The owner wrote:\n> 81/)).toHaveLength(1);
   });
 
+  it('takes only options of the question, and names all that were chosen', async () => {
+    const options = [{ label: 'Red, dark', recommended: true }, { label: 'Blue', explanation: 'As in the logo' }, 'Green'];
+    bench = await startTeam([
+      manager({
+        type: 'next',
+        steps: ({ request }) =>
+          request.prompt.includes('Ask me')
+            ? [
+                { type: 'mcp', tool: 'ask_owner', input: { question: 'Which colours?', context: 'The logo is new.', options, multiple: true, taskIds: [] }, required: true },
+                { type: 'mcp', tool: 'ask_owner', input: { question: 'Which font?', options: ['Serif', 'Sans'], taskIds: [] }, required: true },
+              ]
+            : [say('Good')],
+      }),
+    ]);
+    await bench.say('Ask me');
+    const [colours, font] = await waitFor('both questions', () => {
+      const open = bench.app.store.read.openQuestions({ projectId: bench.projectId });
+      return open.length === 2 ? open : null;
+    }, 20_000);
+    expect(colours).toMatchObject({ context: 'The logo is new.', multiple: true, options: [options[0], options[1], { label: 'Green' }] });
+
+    const send = async (id: string, body: object) => {
+      const { status, json } = await bench.browser.ask('answerQuestion', { params: { id }, body });
+      return json?.error?.code ?? status;
+    };
+    for (const body of [{}, { answer: '  ' }, { chosen: [] }, { chosen: ['Red'] }, { chosen: ['Red, dark', 'Pink'] }]) expect(await send(colours!.id, body), JSON.stringify(body)).toBe('invalid');
+    expect(await send(font!.id, { chosen: ['Serif', 'Sans'] })).toBe('invalid');
+    expect(bench.app.store.read.openQuestions({ projectId: bench.projectId })).toHaveLength(2);
+
+    // Two devices at once: one counts, and the other one is told.
+    const results = await Promise.all([send(font!.id, { chosen: ['Serif'] }), send(font!.id, { chosen: ['Sans'] })]);
+    expect(results.toSorted()).toEqual([200, 'conflict']);
+    expect(bench.app.store.read.question(font!.id)?.answer).toBe(results[0] === 200 ? 'Serif' : 'Sans');
+    // Also with something that would be refused by itself.
+    expect(await send(font!.id, { chosen: ['Nope'] })).toBe('conflict');
+
+    expect(await send(colours!.id, { chosen: ['Blue', 'Red, dark'], answer: 'No pink' })).toBe(200);
+    bench.pass(60_000);
+    await bench.until('the answer', () => bench.prompts(/> Chosen:\n> - Red, dark\n> - Blue\n>\n> Added:\n> No pink/).length === 1);
+    // What "B" means is told along.
+    expect(bench.prompts(/> The logo is new\.\n> >\n> > Which colours\?\n> >\n> > A\. Red, dark\n> > B\. Blue\n> > C\. Green/)).toHaveLength(1);
+  });
+
   it('closes the question of a worker whose task is cancelled', async () => {
     bench = await startTeam([manager(...idle), worker({ type: 'mcp', tool: 'ask_lead', input: { question: 'Why?' }, required: true })]);
     const id = await bench.addTask();

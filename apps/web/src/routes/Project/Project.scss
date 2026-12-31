@@ -27,6 +27,29 @@
   }
 }
 
+// While a question is in view, what is only looked up gives its room to the conversation. Putting the
+// question away brings it back.
+.asking {
+  > .setup,
+  > .under {
+    @media (max-height: $question-low-window) {
+      display: none;
+    }
+
+    @include compact {
+      display: none;
+    }
+  }
+
+  // The keyboard of a phone leaves room for one of the two: the card, or the message box.
+  @media (pointer: coarse) and (max-height: $question-keyboard-window) {
+    &:has(form > textarea:focus) > .question,
+    &:has(> .question:focus-within) > :not(.question) {
+      display: none;
+    }
+  }
+}
+
 // Only a sentence about a missing number is too long to stay beside the line. It gets a row of its own.
 .under {
   display: flex;
@@ -74,6 +97,11 @@
 .apart {
   flex-basis: 100%;
   justify-content: flex-start;
+}
+
+// Takes no gap of the dock while there is no question.
+.question:not(:has(button)) {
+  display: none;
 }
 
 // As quiet as the texts beside it.

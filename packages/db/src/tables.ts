@@ -98,8 +98,8 @@ export const decodePictures = (json: unknown): PictureView[] | null => (typeof j
 
 export const questionsTable = defineTable<QuestionRecord>(
   'questions',
-  ['id', 'projectId', 'sessionId', 'turnId', 'audience', 'askedRole', 'askedBy', 'body', 'options', 'answer', 'createdAt', 'answeredAt'],
-  { json: ['options'] },
+  ['id', 'projectId', 'sessionId', 'turnId', 'audience', 'askedRole', 'askedBy', 'context', 'body', 'options', 'multiple', 'answer', 'createdAt', 'answeredAt'],
+  { json: ['options'], bool: ['multiple'] },
 );
 
 export const holdsTable = defineTable<HoldRecord>('holds', [
@@ -292,8 +292,10 @@ export const questionViewOf = (q: QuestionRecord, taskIds: Id[]): QuestionView =
   audience: q.audience,
   askedRole: q.askedRole,
   askedBy: q.askedBy,
+  context: q.context,
   body: q.body,
   options: q.options,
+  multiple: q.multiple,
   taskIds,
   answer: q.answer,
   createdAt: q.createdAt,

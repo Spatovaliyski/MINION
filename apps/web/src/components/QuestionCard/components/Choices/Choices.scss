@@ -1,0 +1,128 @@
+@use 'styles/variables' as *;
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-sm;
+}
+
+.button {
+  overflow-wrap: anywhere;
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// All of it can be pressed.
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-md;
+  width: 100%;
+  padding: $space-sm;
+  border: $border-width solid transparent;
+  border-radius: $radius-md;
+  background: transparent;
+  color: $color-ink;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  // Inside the edge, because the card scrolls and would cut off a ring around it.
+  &:focus-visible,
+  &:has(:focus-visible) {
+    outline: $focus-width solid $color-accent;
+    outline-offset: -$focus-width;
+  }
+
+  &:disabled,
+  &:has(:disabled) {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.recommended,
+.chosen {
+  border-color: $color-border;
+  background: $color-hover;
+
+  &:hover {
+    background: $color-selected;
+  }
+}
+
+.box {
+  flex: none;
+  width: $radio-size;
+  height: $radio-size;
+  // In the middle of the tile beside it.
+  margin: ($tile-size-sm - $radio-size) * 0.5 0;
+  outline: 0;
+}
+
+.tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: $tile-size-sm;
+  height: $tile-size-sm;
+  border-radius: $radius-xs;
+  background: $color-surface-tile;
+  color: $color-ink-muted;
+  font-size: $font-xs;
+  font-weight: $weight-semibold;
+}
+
+.about {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $text-gap;
+  min-width: 0;
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-2xs $space-sm;
+  min-height: $tile-size-sm;
+}
+
+// Written by an agent, so plain text with its own line breaks.
+.name,
+.explanation {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  font-size: $font-md;
+  font-weight: $weight-medium;
+}
+
+.explanation {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}

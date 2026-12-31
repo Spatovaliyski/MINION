@@ -70,8 +70,45 @@ const reviews = (tasks: BoardTask[], { memory }: FakeContext): FakeStep[] =>
 /** "Hello" and "How far are you?" are not goals. */
 const isGoal = (message: string): boolean => !message.endsWith('?') && (message.split(/\s+/).length >= 3 || message.length >= 15);
 
+/** One of each kind, so that the demo shows both. Nothing waits for them, and the plan goes on without an answer. */
+const askOwner = ({ memory }: FakeContext): FakeStep[] => {
+  if (memory.has('asked the owner')) return [];
+  memory.set('asked the owner', true);
+  return [
+    {
+      type: 'mcp',
+      tool: 'ask_owner',
+      input: {
+        context: 'The team builds the page now. Nothing links to it yet, so visitors would not find it by themselves.',
+        question: 'How should visitors get to the new page?',
+        options: [
+          { label: 'From the main menu', explanation: 'Always in sight. The menu gets one entry longer.', recommended: true },
+          { label: 'From the end of the start page', explanation: 'The menu stays as it is, but only those who scroll down find it.' },
+          { label: 'With a link that you share yourself', explanation: 'Nobody finds it by chance. Good for trying it out first.' },
+        ],
+        taskIds: [],
+      },
+    },
+    {
+      type: 'mcp',
+      tool: 'ask_owner',
+      input: {
+        context: 'These are small, and each works without the others.',
+        question: 'What else should the page have?',
+        options: [
+          { label: 'A version for printing', explanation: 'Black on white, without the menu.', recommended: true },
+          { label: 'A second language', explanation: 'You would have to check the translation.' },
+          { label: 'A map, with directions', explanation: 'Loads from another site, so visitors have to agree first.' },
+        ],
+        multiple: true,
+        taskIds: [],
+      },
+    },
+  ];
+};
+
 /** Only what isn't on the board yet: after an interrupted turn some of the tasks may already exist. */
-const delegate = (message: string, board: Board): FakeStep[] => {
+const delegate = (message: string, board: Board, context: FakeContext): FakeStep[] => {
   const goal = goalOf(message);
   const plan = planFor(goal, board.roles);
   if (plan.length === 0) return [say('Nobody here can take a task. Add a role to the team first, then tell me the goal again.')];
@@ -107,6 +144,7 @@ const delegate = (message: string, board: Board): FakeStep[] => {
     ...create,
     { type: 'mcp', tool: 'save_note', input: { text: `The files of "${goal.title}" are in src/${goal.slug}, one file per task, so that tasks can run side by side.` } },
     say(`This is the plan:\n\n${list.join('\n')}\n\nThe team starts now. I will tell you when something needs you.`),
+    ...askOwner(context),
     { type: 'done', text: `Planned ${plan.length} tasks for "${goal.title}".` },
   ];
 };
@@ -126,6 +164,9 @@ const report = ({ tasks }: Board, { memory }: FakeContext): FakeStep[] => {
   return [say(parts.join(' '))];
 };
 
+/** Of packages/core: the message that comes with an answer. */
+const ANSWERED = /^> ?The next message answers this question of yours:/m;
+
 /** Looks at the board and does what is next there, so it can go on from any state, also after a restart. */
 export const managerScript: FakeScript = {
   name: 'demo-manager',
@@ -137,13 +178,16 @@ export const managerScript: FakeScript = {
       type: 'next',
       steps: context => {
         const board = readBoard(context.saved.get('board'));
-        const message = ownerMessage(context.request.prompt);
+        // An answer is no new goal.
+        const isAnswer = ANSWERED.test(context.request.prompt);
+        const message = isAnswer ? null : ownerMessage(context.request.prompt);
         const urgent = [...answers(board.questions), ...reviews(board.tasks, context)];
-        const planned = message !== null && isGoal(message) ? delegate(message, board) : [];
+        const planned = message !== null && isGoal(message) ? delegate(message, board, context) : [];
         const seen = sawPictures(context.request);
         if (planned.length > 0) return [...seen, ...urgent, ...planned];
         return [
           ...seen,
+          ...(isAnswer ? [say('Thank you. I will plan with that.')] : []),
           ...urgent,
           ...(urgent.length > 0 ? [{ type: 'mcp', tool: 'get_board', input: {}, saveAs: 'board' } satisfies FakeStep] : []),
           { type: 'next', steps: later => report(readBoard(later.saved.get('board')), later) },
