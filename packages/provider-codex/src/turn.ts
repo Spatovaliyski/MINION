@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { MCP_SERVER_NAME, type AgentEvent, type Approve, type DoneEvent, type Log, type QuotaWindow, type TurnAccess, type TurnRequest } from '@orc/contracts';
+import { effortSchema, MCP_SERVER_NAME, type AgentEvent, type Approve, type DoneEvent, type Log, type QuotaWindow, type ReportedSetup, type TurnAccess, type TurnRequest } from '@orc/contracts';
 import type { CodexAccount } from './account.ts';
 import { commandEnv } from './environment.ts';
 import { callFailure, turnFailure, type Failure } from './failure.ts';
@@ -106,6 +106,7 @@ class Turn implements ThreadListener {
   #answer: string | null = null;
   #lastMessage: string | null = null;
   #lastError: TurnError | null = null;
+  #using: ReportedSetup | null = null;
 
   constructor(options: { account: CodexAccount; request: TurnRequest; approve: Approve; signal: AbortSignal; emit(event: AgentEvent): void; log: Log }) {
     this.#account = options.account;
@@ -184,6 +185,7 @@ class Turn implements ThreadListener {
         if (error instanceof RpcError && error.code === 'timeout') await this.#account.stop('This turn ended too, because Codex stopped answering and had to be ended.', server);
         throw error;
       }
+      this.#report(thread.using);
 
       const end = await unlessAborted(Promise.race([this.#ended.promise, this.#foreign.promise]), this.#signal);
       if (end === NOT_YET) {
@@ -211,7 +213,7 @@ class Turn implements ThreadListener {
     }
   }
 
-  async #openThread(server: AppServer): Promise<{ id: string; sandbox: string | null }> {
+  async #openThread(server: AppServer): Promise<{ id: string; sandbox: string | null; using: ReportedSetup | null }> {
     const { resumeRef } = this.#request;
     const params = await threadParams(this.#request, server.env);
     if (resumeRef !== undefined) {
@@ -228,7 +230,10 @@ class Turn implements ThreadListener {
     );
     const id = text(record(response.thread).id);
     if (id === null) throw new Error('Codex did not say which thread it opened');
-    return { id, sandbox: text(record(response.sandbox).type) };
+    const model = text(response.model);
+    // The effort of the thread. One that this turn asks for comes after it, and Codex doesn't confirm that.
+    const effort = this.#request.effort === undefined ? effortSchema.safeParse(response.reasoningEffort).data : undefined;
+    return { id, sandbox: text(record(response.sandbox).type), using: model ? { model, ...(effort !== undefined && { effort }) } : null };
   }
 
   /** For a resumed thread, where no model means the one of its last turn and not the usual one. */
@@ -270,6 +275,13 @@ class Turn implements ThreadListener {
     this.#turnId = turnId;
     // Before its first turn a thread can't be resumed.
     this.#emit({ type: 'session', ref: threadId });
+  }
+
+  #report(using: ReportedSetup | null): void {
+    // Outside text. A name that long is none.
+    if (using === null || using.model === '' || using.model.length > 100 || using.model === this.#using?.model) return;
+    this.#using = using;
+    this.#emit({ type: 'using', ...using });
   }
 
   async #result(server: AppServer, { status, error }: Extract<End, { status: string }>): Promise<DoneEvent> {
@@ -360,6 +372,9 @@ class Turn implements ThreadListener {
         this.#emit({ type: 'text_delta', block, text: delta });
         return;
       }
+      case 'model/rerouted':
+        this.#report({ ...this.#using, model: text(params.toModel) ?? '' });
+        return;
       case 'serverRequest/resolved': {
         const id = params.requestId;
         if (typeof id === 'string' || typeof id === 'number') this.#approvals.get(id)?.abort();

@@ -6,6 +6,7 @@ import { quotaReadingSchema } from './quota.ts';
 import { brainStatusSchema } from './brain.ts';
 import { pictureViewSchema } from './pictures.ts';
 import { noteSchema } from './memory.ts';
+import { turnSetupSchema } from './models.ts';
 import { roleSchema } from './roles.ts';
 import { waitReasonSchema } from './scheduler.ts';
 import { settingsSchema } from './settings.ts';
@@ -80,7 +81,7 @@ export const applyTurnText = (
  * These change a field of a view by themselves, and no `*.updated` event follows for it:
  * task.wait (wait, waitUntil), task.progress (progressNote), lead.wait (leadWait),
  * lead.paused and lead.resumed (leadPausedReason), role.chat (roleChats), quota.updated (readings, limitedUntil),
- * turn.started and turn.ended (SessionView.runningTurn), message.delivered (deliveredTurn, isEditable),
+ * turn.started and turn.ended (SessionView.runningTurn, setup), message.delivered (deliveredTurn, isEditable),
  * approval.resolved (status, decidedAt), hold.released (the hold is gone).
  * Every other change of a view, such as `ProjectView.progress`, `AccountView.running` or
  * `TaskView.sessionId`, comes with the `*.updated` event of that view, or `task.state`.
@@ -134,6 +135,8 @@ export const eventSchemas = {
     taskId: idSchema.nullable(),
     accountId: idSchema,
     messageIds: z.array(idSchema),
+    /** As `SessionView.setup` from now on. */
+    setup: turnSetupSchema.optional(),
   }),
   'turn.text': turnTextSchema,
   'turn.tool': z.object({

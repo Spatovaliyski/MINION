@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   agentRoleOf,
   bindingClash,
@@ -427,7 +428,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     clearSessionTokens: () => {
       sql.run('UPDATE sessions SET token_hash = NULL WHERE token_hash IS NOT NULL');
     },
-    startTurn: ({ id, sessionId, prompt, startedAt, messageIds }) => {
+    startTurn: ({ id, sessionId, prompt, setup, startedAt, messageIds }) => {
       const session = need(read.session(sessionId), 'session', sessionId);
       if (session.endedAt !== null) throw new OrcError('conflict', 'This session has ended');
       // The unique index covers one session. An earlier one may have been ended while its agent is
@@ -438,7 +439,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
         { projectId: session.projectId, taskId: session.taskId, role: session.role, sessionId },
       );
       if (other !== undefined) throw new OrcError('conflict', 'A turn of an earlier session for the same work is still running');
-      turnsTable.insert(sql, { id, sessionId, prompt, startedAt, state: 'running' });
+      turnsTable.insert(sql, { id, sessionId, prompt, ...(setup && { setup }), startedAt, state: 'running' });
       for (const messageId of new Set(messageIds)) {
         const marked = sql.run(
           'UPDATE messages SET delivered_turn = @id, attempts = attempts + 1 WHERE id = @messageId AND delivered_turn IS NULL',
@@ -468,6 +469,13 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
         needRoleChat(projectId, role);
         sql.run('UPDATE role_chats SET turns = turns + 1 WHERE project_id = @projectId AND role = @role', { projectId, role });
       }
+    },
+    reportSetup: (turnId, reported) => {
+      const { setup } = need(read.turn(turnId), 'turn', turnId);
+      const next = { ...(setup ?? { model: null, effort: null }), reported };
+      if (isDeepStrictEqual(next, setup)) return false;
+      turnsTable.update(sql, turnId, { setup: next });
+      return true;
     },
     endTurn: (id, { outcome, errorKind, reason, costUsd, usage, at }) => {
       const turn = need(read.turn(id), 'turn', id);

@@ -237,6 +237,13 @@ export const createRunner = ({ core, providers, texts, approvals, pictures, mcpU
         case 'session':
           store.tx(w => w.updateSession(session.id, { providerRef: event.ref }));
           return;
+        case 'using': {
+          const { type: _, ...reported } = event;
+          store.tx(w => {
+            if (w.reportSetup(turnId, reported)) emitSession(w, session.id, at);
+          });
+          return;
+        }
         case 'text_delta':
           answered();
           return text.delta(event.block, event.text);
@@ -322,9 +329,10 @@ export const createRunner = ({ core, providers, texts, approvals, pictures, mcpU
       const session = need(w.session(plan.sessionId), 'session');
       if ([...running.values()].some(active => active.sessionId === session.id)) throw new OrcError('busy', 'This agent is already working');
       w.updateSession(session.id, { tokenHash: hashToken(token) });
-      w.startTurn({ id: turnId, sessionId: session.id, prompt: plan.prompt, startedAt: at, messageIds: plan.messageIds });
+      const setup = { model: plan.model, effort: plan.effort ?? null };
+      w.startTurn({ id: turnId, sessionId: session.id, prompt: plan.prompt, setup, startedAt: at, messageIds: plan.messageIds });
       const { taskId, accountId } = session;
-      emitIn(w, session, at, 'turn.started', { turnId, sessionId: session.id, taskId, accountId, messageIds: plan.messageIds });
+      emitIn(w, session, at, 'turn.started', { turnId, sessionId: session.id, taskId, accountId, messageIds: plan.messageIds, setup });
       if (plan.messageIds.length > 0) emitIn(w, session, at, 'message.delivered', { messageIds: plan.messageIds, turnId });
       emitAccount(w, accountId, at);
 

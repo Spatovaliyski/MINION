@@ -11,6 +11,8 @@ export default {
   model: 'Model:',
   model_usual: 'the usual one of this account',
   model_chosen: 'chosen:',
+  effort: 'Effort:',
+  effort_usual: 'the usual one',
   release: 'Let it go on',
   until: 'Until {{time}}',
   recommendation: 'The Manager recommends this merge.',

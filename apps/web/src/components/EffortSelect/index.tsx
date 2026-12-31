@@ -1,7 +1,7 @@
-import type { AccountView, ModelChoice } from '@orc/contracts';
+import { AUTO_EFFORT, type AccountView, type ModelChoice } from '@orc/contracts';
 import { Select } from 'components/ui/Select';
 import { useTranslation } from 'react-i18next';
-import { effortLevels, effortName } from 'utils/effort';
+import { effortLabel, effortLevels, effortName } from 'utils/effort';
 
 // A select holds only text, and this stands for the provider's own choice.
 const USUAL = '';
@@ -10,11 +10,12 @@ const USUAL = '';
  * How long one account of a role thinks. Nothing when there is nothing to choose. A saved level
  * the model doesn't have stays shown, so that saving the role again doesn't drop it unseen.
  */
-export function EffortSelect({ account, model, value, isInline = false, disabled, className, onChange }: EffortSelect.Props) {
+export function EffortSelect({ account, model, value, canBeAuto, isOwners, isInline = false, disabled, className, onChange }: EffortSelect.Props) {
   const { t } = useTranslation();
   const levels = effortLevels(model, account.models);
-  const unlisted = value !== undefined && !levels.includes(value) ? value : null;
-  if (levels.length === 0 && unlisted === null) return null;
+  const isAuto = value === AUTO_EFFORT;
+  const unlisted = value !== undefined && !isAuto && !levels.some(({ id }) => id === value) ? value : null;
+  if (levels.length === 0 && value === undefined) return null;
 
   return (
     <Select
@@ -26,9 +27,12 @@ export function EffortSelect({ account, model, value, isInline = false, disabled
       value={value ?? USUAL}
       disabled={disabled}
       options={[
+        ...(canBeAuto || isAuto
+          ? [{ value: AUTO_EFFORT, label: t(isOwners ? 'team.editor.model_auto_yours' : 'team.editor.model_auto'), chosenLabel: t('team.editor.effort_auto_short') }]
+          : []),
         { value: USUAL, label: t('team.editor.effort_usual') },
-        ...levels.map(level => ({ value: level, label: effortName(level, t) })),
-        ...(unlisted ? [{ value: unlisted, label: t('team.editor.effort_unlisted', { level: effortName(unlisted, t) }) }] : []),
+        ...levels.map(level => ({ value: level.id, label: effortLabel(level, t), chosenLabel: level.name })),
+        ...(unlisted ? [{ value: unlisted, label: t('team.editor.effort_unlisted', { level: effortName(unlisted, model, account.models) }) }] : []),
       ]}
       onChange={event => onChange(event.target.value === USUAL ? undefined : event.target.value)}
     />
@@ -42,6 +46,9 @@ export namespace EffortSelect {
     model: ModelChoice;
     /** Undefined: as the provider usually does. */
     value: string | undefined;
+    /** As in `ModelSelect`, like `isOwners`. */
+    canBeAuto: boolean;
+    isOwners: boolean;
     /** As words in a line. */
     isInline?: boolean;
     disabled?: boolean;

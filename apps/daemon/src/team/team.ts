@@ -75,9 +75,9 @@ export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: N
   };
 
   const changes: Changes = {
-    create_task: ({ projectId }, { kind, priority, dependsOn, model, ...input }) => (w, at) => {
+    create_task: ({ projectId }, { kind, priority, dependsOn, model, effort, ...input }) => (w, at) => {
       if (isOwnersRole(w.role(projectId, input.role))) throw notYours(input.role);
-      const id = tasks.create(w, { projectId, createdBy: 'lead', ...input, ...(kind !== undefined && { kind }), ...(priority !== undefined && { priority }), ...(dependsOn !== undefined && { dependsOn }), ...(model !== undefined && { model }) }, at);
+      const id = tasks.create(w, { projectId, createdBy: 'lead', ...input, ...(kind !== undefined && { kind }), ...(priority !== undefined && { priority }), ...(dependsOn !== undefined && { dependsOn }), ...(model !== undefined && { model }), ...(effort !== undefined && { effort }) }, at);
       // Only then, because it would otherwise tell the owner that it looks at the results.
       return { result: { id, state: 'ready', ...(isReviewedByOwner(w, need(w.task(id), 'task')) && { reviewedBy: 'the owner' }) } };
     },
@@ -86,7 +86,7 @@ export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: N
       if (Object.values(change).some(value => value !== undefined)) tasks.update(w, taskId, change, 'lead', at);
       if (cancel) tasks.cancel(w, taskId, 'lead', at);
       const waiting = cancel ? w.dependents(taskId).map(id => need(w.task(id), 'task')).filter(task => !isOver(task) && !isOwnersTask(w, task)).map(({ id }) => id) : [];
-      const unused = change.model && !cancel ? whyNotUsed(w, taskId) : null;
+      const unused = (change.model || change.effort) && !cancel ? whyNotUsed(w, taskId, { model: Boolean(change.model), effort: Boolean(change.effort) }) : null;
       const result = {
         id: taskId,
         state: need(w.task(taskId), 'task').state,

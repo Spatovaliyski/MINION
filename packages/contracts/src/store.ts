@@ -33,7 +33,7 @@ import type { ReviewFlag } from './gates.ts';
 import type { Handoff } from './handoff.ts';
 import type { ProcOwner, ProcRef } from './platform.ts';
 import type { QuotaReading } from './quota.ts';
-import type { ModelInfo } from './models.ts';
+import type { ModelInfo, ReportedSetup, TurnSetup } from './models.ts';
 import type { PictureView } from './pictures.ts';
 import type { PushChoice, PushFailure } from './push.ts';
 import type { Role, RoleInput } from './roles.ts';
@@ -130,6 +130,8 @@ export interface TaskRecord extends TaskCore {
   priority: number;
   /** Chosen by the Manager or the owner. Counts only where the role says AUTO_MODEL, see `modelFor`. */
   model: string | null;
+  /** As `model`, for roles with AUTO_EFFORT, see `effortFor`. */
+  effort: string | null;
   dependsOn: Id[];
   /** The Manager needs the result before it can plan the rest, so it is woken when this task is merged or closed. */
   planAfter: boolean;
@@ -187,6 +189,8 @@ export interface TurnRecord {
   id: Id;
   sessionId: Id;
   prompt: string;
+  /** Null for one from before this was kept. */
+  setup: TurnSetup | null;
   state: TurnState;
   errorKind: ErrorKind | null;
   /** Why it didn't end ok, readable. */
@@ -308,7 +312,7 @@ export type NewAccount = Pick<AccountRecord, 'id' | 'alias' | 'provider' | 'auth
 export type AccountPatch = Partial<Omit<AccountRecord, 'id' | 'provider' | 'auth' | 'homeDir' | 'createdAt' | 'removedAt'>>;
 
 export type NewTask = Pick<TaskRecord, 'id' | 'projectId' | 'role' | 'title' | 'brief' | 'acceptance' | 'createdAt'> &
-  Partial<Pick<TaskRecord, 'kind' | 'priority' | 'dependsOn' | 'model' | 'planAfter' | 'leadReviews'>> & {
+  Partial<Pick<TaskRecord, 'kind' | 'priority' | 'dependsOn' | 'model' | 'effort' | 'planAfter' | 'leadReviews'>> & {
     /** Left out: the owner. Only counted for `isGoalOver`, not kept with the task. */
     createdBy?: 'owner' | 'lead';
     /** Stored with the task. Their files are written before. */
@@ -320,6 +324,7 @@ export type TaskPatch = Partial<
     TaskRecord,
     | 'title'
     | 'model'
+    | 'effort'
     | 'leadReviews'
     | 'mayPush'
     | 'brief'
@@ -603,7 +608,9 @@ export interface Writer extends Reader {
   clearSessionTokens(): void;
 
   /** Marks the messages as delivered. `conflict` when the session already has a running turn. */
-  startTurn(turn: { id: Id; sessionId: Id; prompt: string; startedAt: Ms; messageIds: Id[] }): void;
+  startTurn(turn: { id: Id; sessionId: Id; prompt: string; setup?: TurnSetup; startedAt: Ms; messageIds: Id[] }): void;
+  /** What the provider really uses for this turn. False when that was known. */
+  reportSetup(turnId: Id, reported: ReportedSetup): boolean;
   /** Any outcome but `ok` returns the turn's messages to the inbox. Returns their ids. */
   endTurn(id: Id, end: { outcome: TurnOutcome; errorKind?: ErrorKind; reason?: string; costUsd?: number; usage?: TokenUse; at: Ms }): Id[];
 

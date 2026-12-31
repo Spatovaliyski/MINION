@@ -3,6 +3,7 @@ import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sd
 import { skillOfPath, type AgentEvent, type CommandShell, type DoneEvent, type Ms, type QuotaWindow, type SeenPicture, type TurnApprovalDetail, type TurnRequest } from '@orc/contracts';
 import type { Redactor } from './redact.ts';
 import type { ContextReading } from './context.ts';
+import { modelNameOf } from './models.ts';
 import { errorKindOf, reasonOf, type Failure } from './failure.ts';
 import { describeWindow, fromRateLimit, fromUnix } from './quota.ts';
 import { TurnTokens } from './tokens.ts';
@@ -44,6 +45,8 @@ export class Translator {
   #sessionModel: string | null = null;
   /** Of the last request, as its answer names it. */
   #answerModel: string | null = null;
+  /** The model of the last answer that was reported. */
+  #using: string | null = null;
   #aliveAt: Ms | null = null;
   #lastError: Failure | null = null;
   #result: SDKResultMessage | null = null;
@@ -123,6 +126,7 @@ export class Translator {
         const messageId = message.message.id ?? message.uuid;
         this.#tokens.request(messageId, message.message.usage);
         this.#answerModel = message.message.model ?? this.#answerModel;
+        yield* this.#reportModel();
         for (const block of message.message.content) {
           if (block.type === 'text') {
             yield { type: 'text', block: this.#complete(messageId, block.text), text: this.#options.redact(block.text) };
@@ -250,6 +254,16 @@ export class Translator {
     this.#sessionRef = null;
   }
 
+  /** What answers can be another model than was asked for, such as when that one is overloaded. */
+  *#reportModel(): Generator<AgentEvent> {
+    const model = this.#answerModel?.slice(0, 100);
+    // Claude Code itself writes some answers, and names them '<synthetic>'.
+    if (!model || model.startsWith('<') || model === this.#using) return;
+    this.#using = model;
+    const modelName = modelNameOf(model);
+    yield { type: 'using', model, ...(modelName !== null && { modelName }) };
+  }
+
   *#stream(event: Extract<SDKMessage, { type: 'stream_event' }>['event']): Generator<AgentEvent> {
     yield* this.#session();
     if (event.type === 'message_start') {
@@ -257,6 +271,7 @@ export class Translator {
       this.#messageId = event.message.id ?? `message-${this.#messageCount}`;
       this.#tokens.request(this.#messageId, event.message.usage);
       this.#answerModel = event.message.model ?? this.#answerModel;
+      yield* this.#reportModel();
     } else if (event.type === 'message_delta') {
       this.#tokens.request(this.#messageId, event.usage);
     } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {

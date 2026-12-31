@@ -1,4 +1,4 @@
-import { AUTO_MODEL, effortSchema, modelInfoSchema, OrcError, type ModelInfo } from '@orc/contracts';
+import { AUTO_MODEL, effortSchema, MAX_EFFORT_LEVELS, modelInfoSchema, OrcError, readableEffort, type EffortLevel, type ModelInfo } from '@orc/contracts';
 import { record, text, type Json } from './protocol.ts';
 import type { AppServer } from './server.ts';
 
@@ -8,14 +8,25 @@ const MAX_MODELS = 50;
 const MAX_PAGES = 5;
 const NAME_LENGTH = 100;
 const DESCRIPTION_LENGTH = 500;
+const LEVEL_DESCRIPTION_LENGTH = 200;
 
 /** One line without control characters, cut if it is too long. Empty when it isn't a text. */
 const lineOf = (value: unknown, maxLength: number): string => (text(value) ?? '').slice(0, maxLength).replace(/[\p{C}\s]+/gu, ' ').trim();
 
+/** Codex reports ids and a description. This name isn't its id: https://developers.openai.com/codex/models */
+const LEVEL_NAMES = new Map([['xhigh', 'Extra High']]);
+
 /** Undefined when Codex doesn't say which levels a model takes. */
-const effortsOf = ({ supportedReasoningEfforts }: Json): string[] | undefined => {
+const effortsOf = ({ supportedReasoningEfforts, defaultReasoningEffort }: Json): EffortLevel[] | undefined => {
   if (!Array.isArray(supportedReasoningEfforts)) return undefined;
-  return supportedReasoningEfforts.slice(0, 10).flatMap(entry => effortSchema.safeParse(record(entry).reasoningEffort).data ?? []);
+  const levels = new Map<string, EffortLevel>();
+  for (const entry of supportedReasoningEfforts.map(record)) {
+    const id = effortSchema.safeParse(entry.reasoningEffort).data;
+    if (id === undefined || levels.has(id) || levels.size >= MAX_EFFORT_LEVELS) continue;
+    const description = lineOf(entry.description, LEVEL_DESCRIPTION_LENGTH);
+    levels.set(id, { id, name: LEVEL_NAMES.get(id) ?? readableEffort(id), ...(description && { description }), ...(id === defaultReasoningEffort && { mark: 'default' as const }) });
+  }
+  return [...levels.values()];
 };
 
 const readModel = (entry: Json): ModelInfo | null => {

@@ -1,4 +1,4 @@
-import { modelOfTask, type AccountView, type HoldView, type Id, type ReviewFlag, type Role, type Sha, type TaskDetail, type TaskView } from '@orc/contracts';
+import { effortOfTask, modelOfTask, type AccountView, type HoldView, type Id, type ReviewFlag, type Role, type Sha, type TaskDetail, type TaskView } from '@orc/contracts';
 import { AccountLine } from 'components/AccountLine';
 import { ApprovalCard } from 'components/ApprovalCard';
 import { Elapsed } from 'components/Elapsed';
@@ -25,6 +25,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { ProjectData } from 'utils/liveViews';
+import { effortName } from 'utils/effort';
 import { modelName } from 'utils/models';
 import { ownerNeed } from 'utils/ownerNeed';
 import { paths, wantsChanges } from 'utils/paths';
@@ -101,6 +102,22 @@ function Model({ task, role, accounts }: { task: TaskView; role: Role | undefine
     <span>
       {t('taskPanel.model')} {used === null ? t('taskPanel.model_usual') : modelName(used, known)}
       {used !== chosen && ` (${t('taskPanel.model_chosen')} ${modelName(chosen, known)})`}
+    </span>
+  );
+}
+
+/** The same for its effort. */
+function Effort({ task, role, accounts }: { task: TaskView; role: Role | undefined; accounts: readonly AccountView[] }) {
+  const { t } = useTranslation();
+  const { effort: chosen } = task;
+  if (chosen === null) return null;
+  const used = effortOfTask(task, role?.bindings ?? [], id => accounts.find(row => row.id === id)?.models ?? []);
+  if (used === null && task.accountId === null) return null;
+  const known = [...accounts].sort((a, b) => Number(b.id === task.accountId) - Number(a.id === task.accountId)).flatMap(row => row.models);
+  return (
+    <span>
+      {t('taskPanel.effort')} {used === null ? t('taskPanel.effort_usual') : effortName(used, null, known)}
+      {used !== chosen && ` (${t('taskPanel.model_chosen')} ${effortName(chosen, null, known)})`}
     </span>
   );
 }
@@ -229,8 +246,9 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
           {isReport && <Badge>{t('task.report')}</Badge>}
           <span>{role?.title ?? task.role}</span>
           {account && <AccountLine account={account} />}
-          {/* What an earlier turn ran with isn't stored, so nothing is claimed about a finished task. */}
+          {/* About its next turn, so nothing is claimed about a finished task. Its conversation says what the last one ran with. */}
           {!over && <Model task={task} role={role} accounts={accounts} />}
+          {!over && <Effort task={task} role={role} accounts={accounts} />}
           {since !== null && <Elapsed since={since} label={t('taskPanel.working_for')} />}
           {sessionId && (
             <Link className={cssClasses.conversation} to={paths.session(task.projectId, sessionId)}>

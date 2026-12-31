@@ -328,7 +328,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
         ...(agent === 'direct' ? writeAccess(project.approvalMode) : { access: 'read' as const }),
         isDirect: agent === 'direct',
         model,
-        effort: effortOfTurn(w, role, accountId, model),
+        effort: effortOfTurn(w, role, accountId, model, null),
         onEnd: onEnd(chat, questionId),
       });
     });

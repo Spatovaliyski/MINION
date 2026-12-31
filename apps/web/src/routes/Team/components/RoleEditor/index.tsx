@@ -1,4 +1,4 @@
-import { AUTO_MODEL, bindingClash, isOwnersRole, LEAD_ROLE, type AccountView, type ModelChoice, type ReportsTo, type Role, type RoleAccess, type RoleInput } from '@orc/contracts';
+import { AUTO_EFFORT, AUTO_MODEL, bindingClash, isOwnersRole, LEAD_ROLE, type AccountView, type ModelChoice, type ReportsTo, type Role, type RoleAccess, type RoleInput } from '@orc/contracts';
 import classnames from 'classnames';
 import { AccountLine } from 'components/AccountLine';
 import { EffortSelect } from 'components/EffortSelect';
@@ -35,6 +35,8 @@ function Assignment({ roleName, isOwners, choices, accounts, onChange }: Assignm
   const hasAuto = chosen.some(({ account, model }) => model === AUTO_MODEL && account.models.length > 0);
   const hasEffort = chosen.some(({ account, model, effort }) => effort !== undefined || effortLevels(model, account.models).length > 0);
 
+  const hasAutoEffort = chosen.some(({ effort }) => effort === AUTO_EFFORT);
+
   const move = (from: number, to: number) => {
     const next = [...choices];
     next.splice(to, 0, ...next.splice(from, 1));
@@ -69,7 +71,15 @@ function Assignment({ roleName, isOwners, choices, accounts, onChange }: Assignm
                   isOwners={isOwners}
                   onChange={next => setModel(account, next, effort)}
                 />
-                <EffortSelect className={cssClasses.effort} account={account} model={model} value={effort} onChange={next => change(account.id, { effort: next })} />
+                <EffortSelect
+                  className={cssClasses.effort}
+                  account={account}
+                  model={model}
+                  value={effort}
+                  canBeAuto={roleName !== LEAD_ROLE}
+                  isOwners={isOwners}
+                  onChange={next => change(account.id, { effort: next })}
+                />
                 <span className={cssClasses.moves}>
                   <IconButton label={t('team.editor.up', { name: account.alias })} icon={<ArrowUp {...ICON} />} disabled={index === 0} onClick={() => move(index, index - 1)} />
                   <IconButton
@@ -113,6 +123,7 @@ function Assignment({ roleName, isOwners, choices, accounts, onChange }: Assignm
             <div className={cssClasses.notes}>
               {hasAuto && <p>{t(isOwners ? 'team.editor.model_auto_yours_hint' : 'team.editor.model_auto_hint')}</p>}
               {hasEffort && <p>{t('team.editor.effort_hint')}</p>}
+              {hasAutoEffort && <p>{t(isOwners ? 'team.editor.effort_auto_yours_hint' : 'team.editor.effort_auto_hint')}</p>}
             </div>
           )}
         </div>

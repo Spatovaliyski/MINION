@@ -1,37 +1,46 @@
-import { AUTO_MODEL, type ModelChoice, type ModelInfo } from '@orc/contracts';
-
-/** Lowest first. A provider may add levels, and those come last. */
-const ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-
-const LEVEL_KEYS: Partial<Record<string, string>> = {
-  none: 'team.effort.none',
-  minimal: 'team.effort.minimal',
-  low: 'team.effort.low',
-  medium: 'team.effort.medium',
-  high: 'team.effort.high',
-  xhigh: 'team.effort.xhigh',
-  max: 'team.effort.max',
-};
-
-/** The translated name of a level, or the provider's own word for one the app doesn't know yet. */
-export const effortName = (level: string, t: (key: string) => string): string => {
-  const key = LEVEL_KEYS[level];
-  return key ? t(key) : level;
-};
-
-const rank = (level: string): number => (ORDER.includes(level) ? ORDER.indexOf(level) : ORDER.length);
+import type { TFunction } from 'i18next';
+import { AUTO_EFFORT, AUTO_MODEL, effortFor, mergeEfforts, modelFor, modelsBehind, readableEffort, type AccountView, type EffortLevel, type ModelChoice, type ModelInfo, type RoleBinding } from '@orc/contracts';
 
 /**
- * The levels to offer for an account's model choice. With Auto, or with a usual model the provider
- * doesn't name, any of its models may run, so all their levels are offered: a turn whose model
+ * The levels to offer for an account's model choice, as its provider names and orders them. With Auto, or with a usual
+ * model the provider doesn't name, any of its models may run, so all their levels are offered: a turn whose model
  * doesn't take the chosen one gets the usual effort.
  */
-export const effortLevels = (choice: ModelChoice, models: readonly ModelInfo[]): string[] => {
-  const known = choice === AUTO_MODEL ? undefined : models.find(model => (choice === null ? model.isDefault : model.id === choice));
-  const from = known ? [known] : choice === null || choice === AUTO_MODEL ? models : [];
-  return [...new Set(from.flatMap(model => model.efforts ?? []))].sort((a, b) => rank(a) - rank(b));
+export const effortLevels = (choice: ModelChoice, models: readonly ModelInfo[]): EffortLevel[] =>
+  mergeEfforts(modelsBehind(choice, models).map(({ efforts }) => efforts ?? []));
+
+/** The provider's name of a level, from the chosen model if that has it. A level that no model has any more is shown by its id. */
+export const effortName = (id: string, choice: ModelChoice, models: readonly ModelInfo[]): string =>
+  [...modelsBehind(choice, models), ...models].flatMap(({ efforts }) => efforts ?? []).find(level => level.id === id)?.name ?? readableEffort(id);
+
+/** A level in a list of choices, with what its provider says about it. */
+export const effortLabel = ({ name, description, mark }: EffortLevel, t: TFunction): string => {
+  const level = mark ? t(`team.effort.${mark}`, { level: name }) : name;
+  return description ? t('team.effort.described', { level, description }) : level;
 };
 
-/** The level after another model was chosen. One that the new model doesn't have goes with the old one. */
-export const keptEffort = (effort: string | undefined, choice: ModelChoice, models: readonly ModelInfo[]): string | undefined =>
-  effort !== undefined && effortLevels(choice, models).includes(effort) ? effort : undefined;
+/** The effort after another model was chosen. A level that the new model doesn't have goes with the old one. */
+export const keptEffort = (effort: string | undefined, choice: ModelChoice, models: readonly ModelInfo[]): string | undefined => {
+  const levels = effortLevels(choice, models);
+  return (effort === AUTO_EFFORT && levels.length > 0) || levels.some(({ id }) => id === effort) ? effort : undefined;
+};
+
+/**
+ * The levels a task of a role can name: those that count with this model on the accounts whose effort is Auto. As with
+ * `autoModels`, not those of an account that nothing starts on. `model` null: none was chosen for the task.
+ */
+export const autoEfforts = (bindings: readonly RoleBinding[], accounts: readonly AccountView[], model: string | null): EffortLevel[] => {
+  const usable = [...bindings]
+    .sort((a, b) => a.rank - b.rank)
+    .flatMap(binding => {
+      const account = accounts.find(({ id, enabled, status }) => id === binding.accountId && enabled && status === 'ready');
+      return account ? [{ binding, models: account.models, used: modelFor(binding.model, model, account.models) }] : [];
+    });
+  // The task goes to an account that has its model, so the others say nothing about its levels.
+  const having = usable.filter(({ binding, used }) => binding.model === AUTO_MODEL && model !== null && used === model);
+  return mergeEfforts(
+    (having.length > 0 ? having : usable)
+      .filter(({ binding }) => binding.effort === AUTO_EFFORT)
+      .map(({ used, models }) => effortLevels(used, models).filter(({ id }) => effortFor(AUTO_EFFORT, id, used, models) !== undefined)),
+  );
+};

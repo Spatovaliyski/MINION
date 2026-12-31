@@ -21,6 +21,7 @@ import { FOCUS_COMPOSER, NEW_TASK, paths } from 'utils/paths';
 import { chatStateOf, leadNaming, roleNameOf } from 'utils/roleChats';
 import { sessionPlace } from 'utils/sessionPlace';
 import { workingSince } from 'utils/taskLine';
+import { setupOf, setupText } from 'utils/turnSetup';
 import { managerState } from 'utils/managerState';
 import { AskPicker } from './components/AskPicker';
 import { ChatSetup } from './components/ChatSetup';
@@ -153,6 +154,8 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
     ? []
     : data.queuedMessages.filter(message => message.sender === 'owner' && message.recipient === recipient && !shown.has(message.id));
 
+  const runsWith = setupOf(data, { role, session, task, hasEnded }, accounts);
+
   // A worker's has nothing to say when the number is missing: nobody goes on with that chat.
   const hasMeter = task ? session?.context?.used != null : !hasEnded;
   const meter = hasMeter && session?.context && <ContextMeter context={session.context} provider={account?.provider} />;
@@ -250,6 +253,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           {(session || !isArchived) && (
             <SessionFacts
               className={classnames(cssClasses.facts, !task && cssClasses.apart)}
+              setup={runsWith && setupText(runsWith.setup, runsWith.models, t)}
               skills={session?.skills ?? []}
               {...sessionPlace(data.project, session, task)}
             />

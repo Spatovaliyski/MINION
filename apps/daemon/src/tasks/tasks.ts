@@ -17,7 +17,7 @@ import type { Runner } from '../turns/runner.ts';
 import { createChanges, type PageOptions } from './changes.ts';
 import { createClosing, type Closing } from './close.ts';
 import { createHolds, releaseHold } from './holds.ts';
-import { needChoice } from './models.ts';
+import { needChoice, needEffort } from './models.ts';
 import { post } from './post.ts';
 import { requireNewest } from './reports.ts';
 import { createQuestions, type Questions } from './questions.ts';
@@ -36,6 +36,8 @@ export interface TaskChange {
   acceptance?: string | undefined;
   /** Null: the usual one of its account. */
   model?: string | null | undefined;
+  /** As `model`. */
+  effort?: string | null | undefined;
   /** Only the owner chooses this. */
   leadReviews?: boolean | undefined;
 }
@@ -126,6 +128,8 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
   const create: Tasks['create'] = (w, task, at) => {
     const id = newId();
     const { leadReviews } = task;
+    // First, because the database refuses an empty one in words that help nobody.
+    if (task.effort !== undefined && task.effort !== null) needEffort(w, task.projectId, task.role, task.effort);
     w.createTask({ id, ...task, ...(leadReviews != null && { leadReviews: ownChoice(w, task.projectId, leadReviews) }), createdAt: at });
     if (task.model) needChoice(w, task.projectId, task.role, task.model);
     emitTask(w, id, at, 'task.created');
@@ -138,7 +142,7 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     if (state === 'merging') throw new OrcError('conflict', "This task is being merged, so its worker won't read a message any more.");
   };
 
-  const update: Tasks['update'] = (w, id, { priority, dependsOn, brief, acceptance, model, leadReviews }, by, at) => {
+  const update: Tasks['update'] = (w, id, { priority, dependsOn, brief, acceptance, model, effort, leadReviews }, by, at) => {
     const task = needTask(w, id);
     if (isOver(task)) throw new OrcError('conflict', `This task is already ${task.state}`);
     const changed = { ...(brief !== undefined && brief !== task.brief && { brief }), ...(acceptance !== undefined && acceptance !== task.acceptance && { acceptance }) };
@@ -146,7 +150,8 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     if (isChanged && by === 'owner') requireReader(task);
     if (dependsOn !== undefined) w.setTaskDependencies(id, dependsOn, at);
     if (model) needChoice(w, task.projectId, task.role, model);
-    const patch = { ...(priority !== undefined && { priority }), ...changed, ...(model !== undefined && { model }) };
+    if (effort !== undefined && effort !== null) needEffort(w, task.projectId, task.role, effort);
+    const patch = { ...(priority !== undefined && { priority }), ...changed, ...(model !== undefined && { model }), ...(effort !== undefined && { effort }) };
     if (Object.keys(patch).length > 0) w.updateTask(id, patch, at);
     // A conversation that has begun contains the old text, and nothing else would tell its worker.
     if (isChanged && w.openTaskSession(id)?.providerRef) {

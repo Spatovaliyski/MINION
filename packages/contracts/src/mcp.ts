@@ -37,12 +37,10 @@ const tool = <I extends z.ZodObject>(def: ToolDef<I>): ToolDef<I> => def;
 const taskId = idSchema.describe('Task id');
 const priority = z.number().int().min(-100).max(100).describe('Higher runs first. Default 0');
 const dependsOn = z.array(idSchema).max(50).describe('Tasks that must be merged or closed first. Tasks that touch the same files must depend on each other. Of a report, the worker gets the text once it is accepted');
-const model = z
-  .string()
-  .trim()
-  .min(1)
-  .max(100)
-  .describe('Id of a model the board lists for the role. The task goes to an account that has it, or to another one of the role with its usual model');
+const modelId = z.string().trim().min(1).max(100);
+const model = modelId.describe('Id of a model the board lists for the role. The task goes to an account that has it, or to another one of the role with its usual model');
+// The levels of the role are checked by the daemon, so little is said here: this goes along with every request.
+const effort = z.string().max(40);
 /** Each task that depends on it gets the whole text into its first message. */
 const REPORT_MAX = 30_000;
 const question = textSchema(4000);
@@ -78,6 +76,7 @@ export const mcpTools = {
       dependsOn: dependsOn.optional(),
       priority: priority.optional(),
       model: model.optional(),
+      effort: effort.optional().describe('A level on the board'),
       planAfter: z.literal(true).optional().describe("Wakes you when this task is over"),
     }),
   }),
@@ -91,7 +90,8 @@ export const mcpTools = {
         dependsOn: dependsOn.optional().describe('Replaces the whole list'),
         brief: textSchema(20_000).optional(),
         acceptance: textSchema(8000).optional(),
-        model: model.nullable().optional().describe('As in create_task, from the next turn on. Null for the usual one'),
+        model: modelId.nullable().optional().describe('As in create_task, from the next turn on. Null for the usual one'),
+        effort: effort.nullable().optional(),
         cancel: z.literal(true).optional(),
       })
       .refine(change => Object.keys(change).length > 1, 'Name at least one change'),

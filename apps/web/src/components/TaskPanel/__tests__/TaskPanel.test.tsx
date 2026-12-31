@@ -1,9 +1,9 @@
-import type { GateRunView, TaskDetail, TaskView } from '@orc/contracts';
+import { AUTO_EFFORT, type GateRunView, type TaskDetail, type TaskView } from '@orc/contracts';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { failWith, type Answers } from '../../../testing/daemon';
 import { openApp, settle } from '../../../testing/app';
 import { setViewport } from '../../../testing/viewport';
-import { account, approval, event, message, model, overview, project, push, pushed, question, session, snapshot, T0, task } from '../../../testing/fixtures';
+import { account, approval, event, levels, message, model, overview, project, push, pushed, question, session, snapshot, T0, task } from '../../../testing/fixtures';
 
 const OLD = 'a'.repeat(40);
 const NEW = 'b'.repeat(40);
@@ -197,6 +197,18 @@ describe('TaskPanel', () => {
 
       expect(shown()).toBe(expected);
     });
+  });
+
+  it.each([
+    ['that its account uses', 'max', 'taskPanel.effort MAX'],
+    ['and what runs instead', 'gone', 'taskPanel.effort taskPanel.effort_usual (taskPanel.model_chosen Gone)'],
+    ['only when one was chosen', null, undefined],
+  ])('should say the effort of the task %s', async (_, effort, expected) => {
+    const accounts = [account({ models: [model('gpt-x', 'GPT X', { isDefault: true, efforts: levels('low', 'max') })] })];
+    const role = { projectId: 'p1', name: review.role, title: 'Developer', access: 'write' as const, instructions: '', bindings: [{ accountId: 'a1', rank: 0, model: null, effort: AUTO_EFFORT }], reportsTo: 'lead' as const, contacts: [], active: true };
+    await open({ ...review, accountId: 'a1', effort }, { 'GET /api/overview': overview({ accounts }) }, { roles: [role] });
+
+    expect(panel().queryByText(/taskPanel\.effort/)?.textContent).toBe(expected);
   });
 
   it('should say nothing about a model when none was chosen', async () => {

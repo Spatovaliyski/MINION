@@ -16,6 +16,7 @@ import { useToast } from 'hooks/useToast';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { autoEfforts, effortLabel } from 'utils/effort';
 import { autoModels, splitModels, type AutoModel } from 'utils/models';
 import { paths } from 'utils/paths';
 import { uploadOf } from 'utils/pictures';
@@ -64,6 +65,10 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
   const [pickedModel, setPickedModel] = React.useState('');
   // The list is live: one that is no longer offered counts as not chosen.
   const model = models.some(row => row.id === pickedModel) ? pickedModel : '';
+  const levels = autoEfforts(role?.bindings ?? [], accounts, model || null);
+  const [pickedEffort, setPickedEffort] = React.useState('');
+  // As with the model.
+  const effort = levels.some(({ id }) => id === pickedEffort) ? pickedEffort : '';
   const { latest, older } = splitModels(models);
   const toOption = ({ id, name, aliases }: AutoModel) => ({ value: id, label: isShared ? t('board.new.model_of', { model: name, accounts: aliases.join(', ') }) : name });
   const [pickedReview, setPickedReview] = React.useState<boolean | null>(null);
@@ -89,6 +94,7 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
       acceptance: acceptance.text.trim() || t(`board.new.acceptance_none_${kind}`),
       dependsOn: open.length > 0 ? open : undefined,
       model: model || undefined,
+      effort: effort || undefined,
       leadReviews: isOwners || leadReviews === project.leadReviews ? undefined : leadReviews,
       pictures: pictures.length > 0 ? pictures.map(uploadOf) : undefined,
     });
@@ -161,6 +167,7 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
           onChange={event => {
             setPickedRole(event.target.value);
             setPickedModel('');
+            setPickedEffort('');
           }}
         />
         {models.length > 0 && (
@@ -174,6 +181,15 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
             older={older.map(toOption)}
             value={model}
             onChange={setPickedModel}
+          />
+        )}
+        {levels.length > 0 && (
+          <Select
+            label={t('board.new.effort')}
+            hint={effort ? t('board.new.effort_hint') : undefined}
+            options={[{ value: '', label: t('board.new.effort_usual') }, ...levels.map(level => ({ value: level.id, label: effortLabel(level, t), chosenLabel: level.name }))]}
+            value={effort}
+            onChange={event => setPickedEffort(event.target.value)}
           />
         )}
         <TextArea

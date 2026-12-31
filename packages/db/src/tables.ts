@@ -28,6 +28,7 @@ import {
   type TaskView,
   type TokenUse,
   type TurnRecord,
+  type TurnSetup,
 } from '@orc/contracts';
 import { defineTable } from './sql.ts';
 
@@ -54,7 +55,7 @@ export const accountsTable = defineTable<AccountRecord>(
 export const tasksTable = defineTable<Omit<TaskRecord, 'dependsOn'>>(
   'tasks',
   [
-    'id', 'projectId', 'role', 'kind', 'title', 'brief', 'acceptance', 'state', 'priority', 'model', 'planAfter', 'leadReviews', 'mayPush', 'correctivePasses',
+    'id', 'projectId', 'role', 'kind', 'title', 'brief', 'acceptance', 'state', 'priority', 'model', 'effort', 'planAfter', 'leadReviews', 'mayPush', 'correctivePasses',
     'errorCount', 'nudges', 'interruptions', 'mergeRecorded', 'notBefore', 'branch', 'worktree', 'baseSha', 'headSha', 'submission', 'mergeSha',
     'mergeBaseSha', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'createdAt', 'updatedAt',
   ],
@@ -70,10 +71,14 @@ export const sessionsTable = defineTable<SessionRecord>(
   { json: ['handoff', 'context', 'skills'] },
 );
 
-export const turnsTable = defineTable<TurnRecord>('turns', [
-  'id', 'sessionId', 'prompt', 'state', 'errorKind', 'reason', 'costUsd', 'inputTokens', 'cachedTokens', 'cacheWriteTokens', 'outputTokens',
-  'startedAt', 'endedAt',
-]);
+export const turnsTable = defineTable<TurnRecord>(
+  'turns',
+  [
+    'id', 'sessionId', 'prompt', 'setup', 'state', 'errorKind', 'reason', 'costUsd', 'inputTokens', 'cachedTokens', 'cacheWriteTokens', 'outputTokens',
+    'startedAt', 'endedAt',
+  ],
+  { json: ['setup'] },
+);
 
 type MessageRow = Omit<MessageRecord, 'source'> & { sourceTurn: Id | null; sourceBlock: string | null };
 export const messagesTable = defineTable<MessageRow>(
@@ -160,12 +165,20 @@ export const decodeTask = (row: unknown): TaskRow => {
 };
 export const taskRecordOf = ({ reportsToOwner: _r, isLeadsReview: _l, openSessionId: _s, openAccountId: _a, usage: _u, ...task }: TaskRow): TaskRecord => task;
 
-export type SessionRow = SessionRecord & { runningId: Id | null; runningSince: number | null };
+/** `setup`: undefined when its last turn is from before that was kept, as in `SessionView`. */
+export type SessionRow = SessionRecord & { runningId: Id | null; runningSince: number | null; setup: TurnSetup | null | undefined };
+const NOT_KEPT = 'not kept';
 export const SESSION_SELECT = `
-  SELECT ${sessionsTable.select('s')}, rt.id AS runningId, rt.started_at AS runningSince
+  SELECT ${sessionsTable.select('s')}, rt.id AS runningId, rt.started_at AS runningSince,
+    (SELECT coalesce(l.setup, '${NOT_KEPT}') FROM turns l WHERE l.rowid = (SELECT max(n.rowid) FROM turns n WHERE n.session_id = s.id)) AS setup
   FROM sessions s LEFT JOIN turns rt ON rt.session_id = s.id AND rt.state = 'running'`;
-export const decodeSession = (row: unknown): SessionRow => sessionsTable.decode(row) as SessionRow;
-export const sessionRecordOf = ({ runningId: _r, runningSince: _t, ...session }: SessionRow): SessionRecord => session;
+export const decodeSession = (row: unknown): SessionRow => {
+  const session = sessionsTable.decode(row) as SessionRow;
+  const setup = session.setup as unknown as string | null;
+  session.setup = setup === NOT_KEPT ? undefined : (JSON.parse(setup ?? 'null') as TurnSetup | null);
+  return session;
+};
+export const sessionRecordOf = ({ runningId: _r, runningSince: _t, setup: _u, ...session }: SessionRow): SessionRecord => session;
 
 export type ProjectRow = ProjectRecord & { merged: number; total: number; roleChats: RoleChatView[]; doneGoalId: Id | null };
 export const PROJECT_SELECT = `
@@ -248,6 +261,7 @@ export const taskViewOf = (t: TaskRow): TaskView => ({
   leadReviews: t.isLeadsReview,
   mayPush: t.mayPush,
   model: t.model,
+  effort: t.effort,
   dependsOn: t.dependsOn,
   correctivePasses: t.correctivePasses,
   branch: t.branch,
@@ -274,6 +288,7 @@ export const sessionViewOf = (s: SessionRow): SessionView => ({
   accountId: s.accountId,
   title: s.title,
   runningTurn: s.runningId === null || s.runningSince === null ? null : { id: s.runningId, startedAt: s.runningSince },
+  ...(s.setup !== undefined && { setup: s.setup }),
   context: s.context,
   skills: s.skills,
   createdAt: s.createdAt,

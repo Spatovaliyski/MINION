@@ -84,8 +84,8 @@ const applyShared = <S extends Views>(state: S, event: StoredEvent, scope: Scope
       return scope.hasProject(session.projectId) ? set({ sessions: put(state.sessions, session, scope.keepsSession(session)) }) : state;
     }
     case 'turn.started': {
-      const { turnId, sessionId } = event.payload;
-      return set({ sessions: patch(state.sessions, sessionId, () => ({ runningTurn: { id: turnId, startedAt: event.at } })) });
+      const { turnId, sessionId, setup } = event.payload;
+      return set({ sessions: patch(state.sessions, sessionId, () => ({ runningTurn: { id: turnId, startedAt: event.at }, setup })) });
     }
     case 'turn.ended': {
       const { turnId, sessionId } = event.payload;

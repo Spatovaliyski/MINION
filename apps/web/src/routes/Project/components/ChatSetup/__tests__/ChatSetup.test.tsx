@@ -2,10 +2,10 @@ import { DIRECT_ROLE, type ProjectMode, type Role } from '@orc/contracts';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../../../testing/app';
 import type { Answers } from '../../../../../testing/daemon';
-import { account, event, message, model, overview, project, role, session, snapshot } from '../../../../../testing/fixtures';
+import { account, event, levels, message, model, overview, project, role, session, snapshot } from '../../../../../testing/fixtures';
 import { pickModel } from '../../../../../testing/modelMenu';
 
-const work = account({ models: [model('gpt', 'GPT', { isDefault: true, efforts: ['low', 'high'] }), model('mini', 'Mini')] });
+const work = account({ models: [model('gpt', 'GPT', { isDefault: true, efforts: levels('low', 'high') }), model('mini', 'Mini')] });
 const claude = account({ id: 'a2', alias: 'Claude Work', provider: 'claude' });
 const bindings: Role['bindings'] = [{ accountId: 'a1', rank: 0, model: null, effort: 'high' }];
 const lead = role({ bindings });

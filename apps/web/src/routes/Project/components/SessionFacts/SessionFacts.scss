@@ -38,6 +38,11 @@
   }
 }
 
+// What the owner looks for here, so it gives way last.
+.setup {
+  flex-shrink: 0.2;
+}
+
 // The longest one, and still telling when it is cut off, so it gives way before the others.
 .branch {
   flex-shrink: 3;

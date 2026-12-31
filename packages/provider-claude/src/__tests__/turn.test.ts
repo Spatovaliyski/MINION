@@ -60,12 +60,12 @@ describe('a turn', () => {
     expect(asked).toEqual([undefined, 'default', 'haiku']);
   });
 
-  it('passes the chosen effort on, and no level that Claude Code does not have', async () => {
+  it('passes the chosen effort on, also a level that is newer than this app', async () => {
     await bench.run({ effort: 'high' });
     await bench.run();
-    await bench.run({ effort: 'minimal' });
+    await bench.run({ effort: 'ultra-deep' });
     const asked = bench.seen('args').filter(([first]: string[]) => first !== 'auth').map((args: string[]) => /--effort[=,]([^,]+)/.exec(args.join())?.[1]);
-    expect(asked).toEqual(['high', undefined, undefined]);
+    expect(asked).toEqual(['high', undefined, 'ultra-deep']);
   });
 
   it('ends once when a signed-out CLI reports an error and then exits with code 1', async () => {

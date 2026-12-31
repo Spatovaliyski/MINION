@@ -44,6 +44,10 @@ export default {
   sending: 'Sending...',
   ended: 'This session has ended.',
   facts: {
+    setup: 'Model and effort: {{text}}',
+    setup_short: '{{model}}, {{effort}}',
+    usual_model: 'Usual model',
+    usual_effort: 'usual effort',
     skills: 'Skills used: {{names}}',
     branch: 'Branch: {{name}}',
     folder: 'Folder: {{path}}',

@@ -21,9 +21,9 @@ export interface TeamBench extends Bench {
   tasks(projectId?: Id): TaskRecord[];
   task(id: Id): TaskRecord;
   /** Makes a task the way the owner does. Default: for the backend role. */
-  addTask(input?: Partial<Omit<NewTask, 'id' | 'createdAt' | 'model' | 'leadReviews' | 'pictures'>> & { model?: string; leadReviews?: boolean; pictures?: string[] }): Promise<Id>;
-  /** Gives a role these accounts, the preferred one first, each with its model. */
-  bind(role: string, bindings: [Id, ModelChoice][], projectId?: Id): Promise<void>;
+  addTask(input?: Partial<Omit<NewTask, 'id' | 'createdAt' | 'model' | 'effort' | 'leadReviews' | 'pictures'>> & { model?: string; effort?: string; leadReviews?: boolean; pictures?: string[] }): Promise<Id>;
+  /** Gives a role these accounts, the preferred one first, each with its model and effort. */
+  bind(role: string, bindings: [Id, ModelChoice, effort?: string][], projectId?: Id): Promise<void>;
   inState(id: Id, ...states: TaskState[]): Promise<TaskRecord>;
   /** Waits, and lets the time go by that the app would otherwise wait for more messages. */
   until<T>(what: string, read: () => T | null | undefined | false, ms?: number): Promise<T>;
@@ -85,7 +85,7 @@ export const startTeam = async (scripts: FakeScript[], { delayScale = 0, binding
   const bind: TeamBench['bind'] = async (name, bound, id = bench.projectId) => {
     const isLead = name === LEAD_ROLE;
     const title = isLead ? 'Manager' : `${name.slice(0, 1).toUpperCase()}${name.slice(1)}`;
-    const bindings = bound.map(([accountId, model], rank) => ({ accountId, rank, model }));
+    const bindings = bound.map(([accountId, model, effort], rank) => ({ accountId, rank, model, effort }));
     await bench.browser.call('saveRole', { params: { id, name }, body: { title, access: isLead ? 'read' : 'write', instructions: isLead ? '' : `Rules of ${name}`, bindings } });
   };
   const staff = async (id: Id): Promise<void> => {

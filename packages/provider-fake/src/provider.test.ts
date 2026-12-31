@@ -173,7 +173,7 @@ describe('turns', () => {
 
   it('leaves the block unfinished on a crash', async () => {
     const events = await collect(provider(script({ type: 'crash', partialText: 'half' })).run(request(), allow));
-    expect(events.map(e => e.type)).toEqual(['session', 'text_delta', 'done']);
+    expect(events.map(e => e.type)).toEqual(['session', 'using', 'text_delta', 'done']);
   });
 
   it('serves a script only as often as it says, and matches on account and prompt', async () => {
