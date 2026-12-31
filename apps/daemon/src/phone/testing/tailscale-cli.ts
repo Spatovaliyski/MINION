@@ -3,8 +3,9 @@
  * It knows only what the app uses, answers like the documented command, and fails for anything
  * else, so that a wrong flag shows up in a test. Text and exit codes follow Tailscale's source.
  */
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import type { FakeState } from './fake-tailscale.ts';
+import { writeState } from './state-file.ts';
 
 const [file = '', ...args] = process.argv.slice(2);
 const state = JSON.parse(readFileSync(file, 'utf8')) as FakeState;
@@ -68,7 +69,7 @@ if (command === 'status' && flags.has('--json')) {
     delete config.TCP?.[port];
     config.Web = otherHosts;
   }
-  writeFileSync(file, JSON.stringify(state));
+  writeState(file, state);
   if (target !== 'off') console.log(`Available within your tailnet:\n\nhttps://${state.host}/\n|-- proxy ${target}\n\nServe started and running in the background.`);
 } else {
   fail(`The stand-in does not know: tailscale ${args.join(' ')}`);
