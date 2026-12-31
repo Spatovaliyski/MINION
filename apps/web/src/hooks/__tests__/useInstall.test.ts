@@ -23,8 +23,9 @@ describe('useInstall', () => {
     daemon.answers[GET] = { install: view({ state: 'done' }) };
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('codex'), { timeout: 5000 });
+    // The callback comes a moment before the page is drawn again.
+    await waitFor(() => expect(result.current.install).toBeNull());
     expect(onDone).toHaveBeenCalledTimes(1);
-    expect(result.current.install).toBeNull();
   });
 
   it('should find the one that runs when the page comes back, and stop it', async () => {

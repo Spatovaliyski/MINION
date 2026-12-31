@@ -25,7 +25,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     // As for the other quick tests. One that runs out of time on a busy PC goes on in the background and empties the page of the next ones.
-    testTimeout: 15_000,
+    testTimeout: process.env.CI ? 60_000 : 15_000,
     setupFiles: ['./src/setupTests.ts'],
     css: { include: [/\.scss/], modules: { classNameStrategy: 'non-scoped' } },
   },

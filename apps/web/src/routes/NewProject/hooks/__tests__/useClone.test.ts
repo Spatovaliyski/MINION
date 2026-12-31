@@ -24,8 +24,9 @@ describe('useClone', () => {
     daemon.answers[GET] = { clone: view({ state: 'done', percent: null }) };
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('C:/code/shop'), { timeout: 5000 });
+    // The callback comes a moment before the page is drawn again.
+    await waitFor(() => expect(result.current.clone).toBeNull());
     expect(onDone).toHaveBeenCalledTimes(1);
-    expect(result.current.clone).toBeNull();
     expect(daemon.changes().map(({ call }) => call)).toEqual(['POST /api/clone', 'DELETE /api/clone/c1']);
   });
 
