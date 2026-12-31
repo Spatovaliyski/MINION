@@ -48,6 +48,7 @@ import { recover } from './recovery.ts';
 import { createTasks } from './tasks/tasks.ts';
 import { createTeam } from './team/team.ts';
 import { createApprovals } from './turns/approvals.ts';
+import { createDangerCheck } from './turns/danger.ts';
 import { createDispatcher } from './turns/dispatcher.ts';
 import { createRunner } from './turns/runner.ts';
 import { createTextStream } from './turns/texts.ts';
@@ -91,10 +92,12 @@ const realProviders = async ({ platform, dataDir, log, ...core }: Core): Promise
   const [{ createClaudeProvider }, { createCodexProvider }] = await Promise.all([import('@orc/provider-claude'), import('@orc/provider-codex')]);
   const scratchDir = scratchFolder(dataDir);
   mkdirSync(scratchDir, { recursive: true });
+  const checkCommand = createDangerCheck({ platform, dataDir });
   const deps = (name: ProviderId): ProviderDeps => ({
     platform,
     program: () => needProgram({ platform, dataDir, log, ...core }, name),
     scratchDir,
+    checkCommand,
     log,
   });
   return {

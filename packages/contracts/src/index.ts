@@ -3,6 +3,7 @@ export * from './access.ts';
 export * from './adding.ts';
 export * from './approval.ts';
 export * from './commands.ts';
+export * from './danger.ts';
 export * from './common.ts';
 export * from './pictures.ts';
 export * from './errors.ts';

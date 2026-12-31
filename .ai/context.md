@@ -12,7 +12,7 @@ What it does for its owner, and why: `docs/PLAN.md`. The packages and who change
 | `apps/daemon/src/access` | Paired devices, one-time codes, tokens |
 | `apps/daemon/src/phone`, `apps/daemon/src/home` | The doors for other devices: over Tailscale, and in the home network |
 | `apps/daemon/src/accounts` | Sign-in, limits and checks of Claude and Codex accounts |
-| `apps/daemon/src/turns` | The dispatcher starts what may run, the runner carries out one turn, approvals |
+| `apps/daemon/src/turns` | The dispatcher starts what may run, the runner carries out one turn, approvals. `danger.ts` gives the check of commands in `packages/core/src/danger` what it has to know of this computer |
 | `apps/daemon/src/lead` | Conversations without a task: the Manager's, those with other roles, the one agent without a team |
 | `apps/daemon/src/tasks` | Tasks, their workers, questions, reports, holds |
 | `apps/daemon/src/team` | The tools that agents call, behind `packages/mcp` |

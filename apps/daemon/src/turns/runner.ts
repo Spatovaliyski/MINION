@@ -42,9 +42,9 @@ export interface TurnEnd {
   /**
    * Who wanted an interruption. `asked`: the owner, a message that interrupts, or an orderly stop
    * of the app. `shared`: another turn on this account was stopped, and that took the program both
-   * used down. Null for an interruption that nobody asked for, and for every other outcome.
+   * used down. `danger`: it tried too many dangerous commands. Null for an interruption that nobody asked for, and for every other outcome.
    */
-  stoppedBy: 'asked' | 'shared' | null;
+  stoppedBy: 'asked' | 'shared' | 'danger' | null;
   /** Null when it ended ok. */
   reason: string | null;
   retryAfterMs: number | null;
@@ -85,7 +85,7 @@ interface Active {
   accountId: Id;
   stop: AbortController;
   /** Why it was told to stop. The first reason stands. */
-  stopping: { why: 'asked' | 'silent'; reason: string } | null;
+  stopping: { why: 'asked' | 'silent' | 'danger'; reason: string } | null;
   finished: Promise<void>;
 }
 
@@ -133,7 +133,7 @@ export const createRunner = ({ core, providers, texts, approvals, pictures, mcpU
   /** When a turn that was told to stop last ended, by account. */
   const lastStopped = new Map<Id, number>();
 
-  const stop = (active: Active, why: 'asked' | 'silent', reason: string): void => {
+  const stop = (active: Active, why: 'asked' | 'silent' | 'danger', reason: string): void => {
     active.stopping ??= { why, reason };
     active.stop.abort();
   };
@@ -153,7 +153,7 @@ export const createRunner = ({ core, providers, texts, approvals, pictures, mcpU
         ? `"${need(store.read.account(active.accountId), 'account').alias}" is no longer signed in. Sign in again in the settings. The provider said: ${said || 'nothing'}`
         : (outcome === 'interrupted' && stopping?.reason) || said || 'No reason was given';
     const reason = outcome === 'ok' ? null : why.slice(0, MAX_REASON);
-    const stoppedBy = outcome !== 'interrupted' ? null : stopping?.why === 'asked' ? 'asked' : wasShared(active) ? 'shared' : null;
+    const stoppedBy = outcome !== 'interrupted' ? null : stopping?.why === 'asked' || stopping?.why === 'danger' ? stopping.why : wasShared(active) ? 'shared' : null;
     const last = text.done.findLast(block => block.text.trim() !== '');
     const same = text.done.findLast(block => block.text.trim() === said);
     const answer =
@@ -292,7 +292,7 @@ export const createRunner = ({ core, providers, texts, approvals, pictures, mcpU
           text.flush();
           const answered = silence.hold();
           return approvals
-            .request({ turnId, taskId: session.taskId, session, access: plan.access, cwd: plan.cwd, signal: AbortSignal.any([active.stop.signal, over.signal]) }, request)
+            .request({ turnId, taskId: session.taskId, session, access: plan.access, cwd: plan.cwd, signal: AbortSignal.any([active.stop.signal, over.signal]), stop: reason => stop(active, 'danger', reason) }, request)
             .finally(answered);
         },
       );

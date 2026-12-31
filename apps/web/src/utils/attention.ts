@@ -5,6 +5,8 @@ import { isYoursToClose, isYoursToRevise, isYoursToUnblock } from './taskStatus'
 /** One thing that waits for the owner. */
 export type Attention = { key: string; projectId: Id | null } & (
   | { kind: 'question'; question: QuestionView }
+  /** A command that would do harm. It is stopped until the owner decides. */
+  | { kind: 'danger'; approval: ApprovalView }
   | { kind: 'approval'; approval: ApprovalView }
   | { kind: 'task'; task: TaskView }
   /** It waits for a task that was cancelled, and its role reports to the owner. */
@@ -25,8 +27,10 @@ export type Attention = { key: string; projectId: Id | null } & (
 
 export type AttentionKind = Attention['kind'];
 
-/** What stops the most work comes first: a full disk stops everything, a hold was the owner's own choice, and nobody waits for a note. */
-export const ATTENTION_ORDER: readonly AttentionKind[] = ['machine', 'question', 'approval', 'task', 'stuck', 'close', 'declined', 'merge', 'lead', 'role', 'hold', 'note'];
+/** An agent that is about to do harm comes before all else. Then what stops the most work: a full disk stops everything, a hold was the owner's own choice, and nobody waits for a note. */
+export const ATTENTION_ORDER: readonly AttentionKind[] = ['danger', 'machine', 'question', 'approval', 'task', 'stuck', 'close', 'declined', 'merge', 'lead', 'role', 'hold', 'note'];
+
+export const isDangerous = ({ detail }: Pick<ApprovalView, 'detail'>): boolean => detail.kind === 'command' && detail.danger?.isCertain === true;
 
 /**
  * Everything in all projects that only the owner can move on. Holds that belong to a question
@@ -38,7 +42,7 @@ export const attentionList = (overview: OverviewData, resourceBlock: WaitReason 
   const list: Attention[] = [
     ...(resourceBlock ? [{ key: 'machine', projectId: null, kind: 'machine' as const, reason: resourceBlock }] : []),
     ...overview.questions.map(question => ({ key: `question:${question.id}`, projectId: question.projectId, kind: 'question' as const, question })),
-    ...overview.approvals.map(approval => ({ key: `approval:${approval.id}`, projectId: approval.projectId, kind: 'approval' as const, approval })),
+    ...overview.approvals.map(approval => ({ key: `approval:${approval.id}`, projectId: approval.projectId, kind: isDangerous(approval) ? ('danger' as const) : ('approval' as const), approval })),
     ...overview.tasks
       .filter(task => task.state === 'needs_owner')
       .map(task => ({ key: `task:${task.id}`, projectId: task.projectId, kind: 'task' as const, task })),

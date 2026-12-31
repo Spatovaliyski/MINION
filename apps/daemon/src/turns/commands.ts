@@ -27,7 +27,8 @@ const folderOf = (root: string, cwd: string | null): string | null => {
 
 /** The rule that would allow exactly this command in every task of the project. Null when it always has to ask. */
 export const ruleFor = (turn: { access: string; cwd: string }, detail: TurnApprovalDetail): RememberedCommand | null => {
-  if (turn.access !== 'write' || detail.kind !== 'command' || detail.shell === undefined) return null;
+  // Neither what is dangerous nor what nobody can tell may be allowed for good.
+  if (turn.access !== 'write' || detail.kind !== 'command' || detail.shell === undefined || detail.danger) return null;
   const { shell, command, cwd } = detail;
   return rememberable({ shell, command, folder: folderOf(turn.cwd, cwd) }, holdsSecret);
 };

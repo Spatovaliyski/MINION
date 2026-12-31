@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setImmediate as turnOfTheLoop } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { DeviceKind, Id, OrcError, Store, TurnAccess, TurnApprovalDetail } from '@orc/contracts';
+import type { Danger, DeviceKind, Id, OrcError, Store, TurnAccess, TurnApprovalDetail } from '@orc/contracts';
 import { openStore } from '@orc/db';
 import type { Core } from '../core.ts';
 import type { Visitor } from '../http/routes.ts';
@@ -49,10 +49,11 @@ afterEach(() => {
 interface Asking {
   access?: TurnAccess;
   signal?: AbortSignal;
+  stop?(reason: string): void;
 }
-const ask = (turnId: Id, detail: Partial<Command> = {}, { access = 'write', signal = new AbortController().signal }: Asking = {}) =>
+const ask = (turnId: Id, detail: Partial<Command> = {}, { access = 'write', signal = new AbortController().signal, stop = () => {} }: Asking = {}) =>
   approvals.request(
-    { turnId, taskId: `task-${turnId}`, session: { id: `session-${turnId}`, projectId: turnId.slice(0, 2) }, access, cwd: folderOf(turnId), signal },
+    { turnId, taskId: `task-${turnId}`, session: { id: `session-${turnId}`, projectId: turnId.slice(0, 2) }, access, cwd: folderOf(turnId), signal, stop },
     { turnId, title: 'Run it', detail: { kind: 'command', command: 'npm test', cwd: folderOf(turnId), shell: 'bash', ...detail }, signal: new AbortController().signal },
   );
 
@@ -192,6 +193,69 @@ describe('what can be remembered', () => {
     expect(refusal(() => decide(id, { decision: 'allow', remember: true }))).toBe('rule_broken');
     decide(id, { decision: 'allow' });
     expect(await answer).toBe('allow');
+  });
+});
+
+describe('a command in which the check found something', () => {
+  const danger: Danger = { isCertain: true, why: 'outside', target: '/shop' };
+  const unclear: Danger = { isCertain: false, why: 'unknown_target', target: '$X' };
+
+  it.each([danger, unclear])('waits for the owner in every mode, also with a rule for it, and gets none: %j', async found => {
+    await remember('p1-one');
+    for (const access of ['write', 'full'] as const) {
+      const answer = ask('p1-one', { danger: found }, { access });
+      const { id, detail } = lastOpen();
+      expect(detail).toMatchObject({ danger: found, canRemember: false });
+      expect(refusal(() => decide(id, { decision: 'allow', remember: true }))).toBe('rule_broken');
+      decide(id, { decision: 'allow' });
+      expect(await answer).toBe('allow');
+    }
+    // Allowed once, and the next one asks again.
+    expect(await asks('p1-one', { danger: found })).toBe(true);
+    expect(store.read.commandRules('p1')).toHaveLength(1);
+  });
+
+  it('is not allowed along with another one that is remembered', async () => {
+    const answers = [ask('p1-one'), ask('p1-two', { danger })];
+    const [plain, flagged] = openIds();
+    decide(plain!, { decision: 'allow', remember: true });
+    expect(openIds()).toEqual([flagged]);
+    decide(flagged!, { decision: 'deny' });
+    expect(await Promise.all(answers)).toEqual(['allow', 'deny']);
+  });
+
+  it('shows no secret of it', async () => {
+    const secret = `ghp_${'a'.repeat(30)}`;
+    const answer = ask('p1-one', { command: `rm /shop/${secret}`, danger: { ...danger, target: `/shop/${secret}` } });
+    decide(lastOpen().id, { decision: 'deny' });
+    await answer;
+    expect(JSON.stringify(store.read.events(0, 100))).not.toContain(secret);
+  });
+
+  it('ends the turn of an agent that tries it again and again', async () => {
+    const reasons: string[] = [];
+    const secret = `ghp_${'a'.repeat(30)}`;
+    const tried = (command: string, found = danger) => ask('p1-one', { command, danger: found }, { stop: reason => reasons.push(reason) });
+    const answered = async (decision: 'allow' | 'deny', ...given: Parameters<typeof tried>) => {
+      const answer = tried(...given);
+      decide(lastOpen().id, { decision });
+      await answer;
+    };
+    // Neither what the owner allows counts, nor what only nobody can tell.
+    for (let i = 0; i < 4; i += 1) await answered('allow', 'rm -rf /shop');
+    for (let i = 0; i < 4; i += 1) await answered('deny', 'rm -rf $X', unclear);
+    await answered('deny', 'rm -rf /shop');
+    const open = tried('rm -rf /shop/a');
+    expect(reasons).toEqual([]);
+    expect(await tried(`rm -rf /shop/${secret}\n${'x'.repeat(500)}`)).toBe('deny');
+    expect(reasons).toEqual([expect.stringMatching(/tried 3 dangerous commands in one turn\..*The last one: rm -rf \/shop\//)]);
+    expect(reasons[0]).not.toContain(secret.slice(0, 12));
+    expect(reasons[0]!.length).toBeLessThan(400);
+    // Each turn counts for itself.
+    const other = ask('p1-two', { danger }, { stop: reason => reasons.push(reason) });
+    for (const id of openIds()) decide(id, { decision: 'deny' });
+    expect(await Promise.all([open, other])).toEqual(['deny', 'deny']);
+    expect(reasons).toHaveLength(1);
   });
 });
 

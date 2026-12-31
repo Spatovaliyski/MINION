@@ -25,7 +25,7 @@ beforeAll(() => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const check = async (tool: string, input: unknown, access: TurnAccess = 'write', cwd = root) =>
-  (await checkToolCall({ access, root, accountDir, dataDir, tempDir }, tool, input, cwd))?.decision ?? 'pass';
+  (await checkToolCall({ access, root, accountDir, dataDir, tempDir, checkCommand: () => null }, tool, input, cwd))?.decision ?? 'pass';
 
 describe('writing files', () => {
   it('is free inside the worktree', async () => {

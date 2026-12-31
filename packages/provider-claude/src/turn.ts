@@ -1,5 +1,5 @@
 import { query, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { OrcError, type AgentEvent, type Approve, type DoneEvent, type Log, type Ms, type Platform, type QuotaWindow, type TurnApprovalDetail, type TurnRequest } from '@orc/contracts';
+import { OrcError, type AgentEvent, type Approve, type CheckCommand, type DoneEvent, type Log, type Ms, type Platform, type QuotaWindow, type TurnApprovalDetail, type TurnRequest } from '@orc/contracts';
 import { readContext, type ContextReading } from './context.ts';
 import { Inbox } from './inbox.ts';
 import { Redactor } from './redact.ts';
@@ -48,6 +48,7 @@ export interface TurnContext {
   dataDir: string;
   /** For the temporary files of this account. */
   tempDir: string;
+  checkCommand: CheckCommand;
   prepare(request: TurnRequest): Promise<Prepared>;
   mergeQuota(window: QuotaWindow): QuotaWindow;
   /** Asks a running session. Null when it doesn't say. */
@@ -171,7 +172,7 @@ export async function* runTurn(context: TurnContext, request: TurnRequest, appro
       }, timing.startMs);
       session = query({
         prompt: promptOf(request, input.promise),
-        options: turnOptions({ exe, env, child, request, approve: ask, abort, commandSandbox: context.commandSandbox, dataDir: context.dataDir, tempDir: context.tempDir }),
+        options: turnOptions({ exe, env, child, request, approve: ask, abort, commandSandbox: context.commandSandbox, dataDir: context.dataDir, tempDir: context.tempDir, checkCommand: context.checkCommand }),
       });
       void read(session);
 

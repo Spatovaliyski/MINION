@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPlatform } from '@orc/platform';
-import type { AgentEvent, Approve, DoneEvent, Platform, ProgramInfo, ProviderAccount, ProviderAdapter, TurnRequest } from '@orc/contracts';
+import type { AgentEvent, Approve, CheckCommand, CommandToCheck, DoneEvent, Platform, ProgramInfo, ProviderAccount, ProviderAdapter, TurnRequest } from '@orc/contracts';
 import { createCodexProvider } from '../index.ts';
 
 /** One for all, because it keeps a helper process that is slow to start. Its data folder is never used. */
@@ -24,6 +24,8 @@ export interface Bench {
   program: ProgramInfo;
   terminals: { exe: string; args: string[]; env: Record<string, string> }[];
   logs: string[];
+  /** What `checkCommand` was asked. */
+  checked: CommandToCheck[];
   /** Everything the fake got, in order. */
   received(method?: string): Received[];
   starts(): number;
@@ -57,7 +59,7 @@ export const collect = async (events: AsyncIterable<AgentEvent>, onEvent?: (even
 };
 
 /** With `exe` it uses that program. Otherwise the fake, started with `flags`. */
-export const createBench = ({ flags = [], exe, auth = 'subscription' }: { flags?: string[]; exe?: ProgramInfo; auth?: ProviderAccount['auth'] } = {}): Bench => {
+export const createBench = ({ flags = [], exe, auth = 'subscription', check = () => null }: { flags?: string[]; exe?: ProgramInfo; auth?: ProviderAccount['auth']; check?: CheckCommand } = {}): Bench => {
   const root = mkdtempSync(join(tmpdir(), 'orc-codex-'));
   const [homeDir, cwd, scratchDir, userDir] = ['home', 'work', 'scratch', 'user'].map(name => join(root, name)) as [string, string, string, string];
   for (const folder of [homeDir, cwd, scratchDir, userDir]) mkdirSync(folder);
@@ -74,10 +76,15 @@ export const createBench = ({ flags = [], exe, auth = 'subscription' }: { flags?
   };
   const program = exe ?? { path: process.execPath, version: '0.180.0', source: 'setting' as const };
   const logs: string[] = [];
+  const checked: Bench['checked'] = [];
   const codex = createCodexProvider({
     platform,
     program: async () => ({ ...program }),
     scratchDir,
+    checkCommand: command => {
+      checked.push(command);
+      return check(command);
+    },
     log: (level, message, data) => void logs.push(`${level}: ${message} ${JSON.stringify(data ?? {})}`),
   });
   const account: ProviderAccount = { id: 'acc1', provider: 'codex', auth, homeDir };
@@ -109,6 +116,7 @@ export const createBench = ({ flags = [], exe, auth = 'subscription' }: { flags?
     program,
     terminals,
     logs,
+    checked,
     received,
     starts: () => (existsSync(join(homeDir, 'starts.txt')) ? readFileSync(join(homeDir, 'starts.txt'), 'utf8').trim().split('\n').length : 0),
     request,

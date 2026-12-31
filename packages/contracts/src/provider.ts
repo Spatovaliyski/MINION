@@ -1,5 +1,6 @@
 import type { AuthKind, ContextUse, ErrorKind, Id, Ms, ProviderId, SandboxState, TokenUse } from './common.ts';
 import type { TurnApprovalDetail } from './approval.ts';
+import type { CheckCommand } from './danger.ts';
 import type { ModelInfo } from './models.ts';
 import type { PictureType } from './pictures.ts';
 import type { Platform, ProgramInfo } from './platform.ts';
@@ -15,7 +16,8 @@ export interface ProviderAccount {
 
 /**
  * read: may not change files. write: may change files inside `cwd`; everything else asks.
- * full: a write role in a project with the approval mode `full`. No sandbox, no questions.
+ * full: a write role in a project with the approval mode `full`. No sandbox, and no questions
+ * but for a command in which `checkCommand` finds something.
  */
 export type TurnAccess = 'read' | 'write' | 'full';
 
@@ -213,6 +215,11 @@ export interface ProviderDeps {
   program(): Promise<ProgramInfo>;
   /** An empty folder owned by the app, for checks that need a working directory but no project. */
   scratchDir: string;
+  /**
+   * To be asked about every command before it runs, in every mode, as far as the provider's program says it
+   * beforehand. What it finds goes to `approve` as `danger`. When it throws, the command is refused.
+   */
+  checkCommand: CheckCommand;
   log: Log;
 }
 export type CreateProvider = (deps: ProviderDeps) => ProviderAdapter;

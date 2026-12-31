@@ -14,7 +14,7 @@ it('runs and stops turns through the real Platform', async () => {
   const platform = createPlatform({ dataDir: bench.dir });
   const changes: ProcessChange[] = [];
   const unsubscribe = platform.onProcess(change => changes.push(change));
-  const provider = createClaudeProvider({ commandSandbox: false })({ platform, program: async () => bench.program, scratchDir: bench.dir, log: () => {} });
+  const provider = createClaudeProvider({ commandSandbox: false })({ platform, program: async () => bench.program, scratchDir: bench.dir, checkCommand: () => null, log: () => {} });
   const run = async () => {
     const events = [];
     for await (const event of provider.run(bench.request(), async () => 'deny')) events.push(event);

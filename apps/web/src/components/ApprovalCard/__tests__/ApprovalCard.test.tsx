@@ -1,14 +1,16 @@
-import type { DiffFile, PushView } from '@orc/contracts';
+import type { Danger, DiffFile, PushView, SessionView } from '@orc/contracts';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { installDialog } from '../../../testing/dialog';
-import { approval, project, push, pushed, task } from '../../../testing/fixtures';
+import { approval, project, push, pushed, role, session, task } from '../../../testing/fixtures';
 import { ApprovalCard } from '..';
 
 const decide = vi.fn(async () => true);
 const remember = vi.fn(async () => true);
 vi.mock('hooks/useDecisions', () => ({ useDecisions: () => ({ busy: false, decide, remember }) }));
 let isLocal: boolean | null = true;
+const interrupt = vi.fn(async () => true);
+vi.mock('hooks/useSessionControls', () => ({ useSessionControls: () => ({ busy: false, interrupt }) }));
 vi.mock('hooks/useEnvironment', () => ({ useEnvironment: () => ({ isLocal, isDemo: false }) }));
 
 let diff: { headSha: string; files: DiffFile[] } | null = null;
@@ -17,7 +19,8 @@ let waiting: PushView | null = null;
 let pushPolicy: 'ask' | 'auto' = 'ask';
 vi.mock('hooks/usePush', () => ({ usePush: () => ({ push: waiting }) }));
 let gateRuns: { taskId: string; sha: string; gate: string; status: string }[] = [];
-vi.mock('hooks/useLive', () => ({ useProject: () => ({ project: { project: project({ pushPolicy }), tasks: [task({ title: 'Fix the cart badge' })], gateRuns }, error: null }) }));
+let sessions: SessionView[] = [];
+vi.mock('hooks/useLive', () => ({ useProject: () => ({ project: { project: project({ pushPolicy }), tasks: [task({ title: 'Fix the cart badge' })], gateRuns, sessions, roles: [role({ name: 'coder', title: 'Developer' })], direct: null }, error: null }) }));
 
 const ALWAYS = 'needs.always_allow';
 const SHA = 'abcdef1'.padEnd(40, '0');
@@ -36,6 +39,7 @@ beforeEach(() => {
   isLocal = true;
   diff = null;
   gateRuns = [];
+  sessions = [session({ id: 's2', runningTurn: null }), session({ id: 's9', role: 'coder', taskId: 't1', runningTurn: { id: 'turn1', startedAt: 0 } })];
   waiting = null;
   pushPolicy = 'ask';
 });
@@ -109,6 +113,54 @@ describe('ApprovalCard', () => {
     expect(screen.queryByRole('button', { name: ALWAYS })).toBeNull();
     expect(screen.queryByText('needs.always_hint')).toBeNull();
     expect(screen.getAllByRole('button')).toHaveLength(2);
+  });
+
+  describe('of a dangerous command', () => {
+    const danger: Danger = { isCertain: true, why: 'outside', target: 'C:/shop <b>old</b>' };
+    const stopped = (more: Partial<Danger> = {}) => approval({ taskId: 't1', detail: { kind: 'command', command: 'rm -rf C:/shop', cwd: 'C:/w', shell: 'bash', canRemember: true, danger: { ...danger, ...more } } });
+
+    it('should say who asks, what it would do and hit, and look like no other request', () => {
+      const { container } = render(<ApprovalCard approval={stopped()} />);
+
+      expect(screen.getByRole('group', { name: 'needs.danger.label' }).className).toContain('danger');
+      expect(screen.getByText('needs.danger.title')).toBeTruthy();
+      expect(screen.getByText('needs.danger.what.outside')).toBeTruthy();
+      expect(screen.getByText('needs.asked_by')).toBeTruthy();
+      expect(screen.getByText('rm -rf C:/shop').className).toContain('whole');
+      expect(screen.getByText('C:/shop <b>old</b>')).toBeTruthy();
+      expect(container.querySelector('b')).toBeNull();
+    });
+
+    it('should offer to leave it, to allow it once and to stop its agent, but never to always allow it', () => {
+      const pending = stopped();
+      render(<ApprovalCard approval={pending} />);
+
+      expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['needs.danger.deny', 'needs.allow', 'needs.danger.stop_agent']);
+      fireEvent.click(screen.getByRole('button', { name: 'needs.danger.deny' }));
+      expect(decide).toHaveBeenLastCalledWith(pending, 'deny');
+      fireEvent.click(screen.getByRole('button', { name: 'needs.allow' }));
+      expect(decide).toHaveBeenLastCalledWith(pending, 'allow');
+      fireEvent.click(screen.getByRole('button', { name: 'needs.danger.stop_agent' }));
+      expect(interrupt).toHaveBeenCalledWith('s9');
+    });
+
+    it('should keep the answers in view above the message box, and work without a known session', () => {
+      sessions = [];
+      render(<ApprovalCard approval={stopped({ target: null })} tools={<button>Next</button>} />);
+
+      expect(screen.getByRole('button', { name: 'needs.danger.deny' }).closest('.content')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'needs.danger.stop_agent' })).toBeNull();
+      expect(screen.queryByText('needs.danger.target')).toBeNull();
+    });
+
+    it('should be a usual request with a reason when nobody can tell what it does', () => {
+      render(<ApprovalCard approval={approval({ detail: { kind: 'command', command: 'rm -rf "$X"', cwd: null, canRemember: false, danger: { isCertain: false, why: 'unknown_target', target: '$X' } } })} />);
+
+      expect(screen.queryByText('needs.danger.title')).toBeNull();
+      expect(screen.getByText('needs.danger.what.unknown_target')).toBeTruthy();
+      expect(screen.getByText('$X')).toBeTruthy();
+      expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['needs.allow', 'needs.deny']);
+    });
   });
 
   it('should name the task and the commit of a merge, and lead to its changes', () => {

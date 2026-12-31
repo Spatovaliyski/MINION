@@ -216,6 +216,10 @@ const runTurn = async (thread: Thread, prompt: string) => {
           await say(accepted ? 'pushed' : `not pushed: ${JSON.stringify(reply.result)}`);
         }
       }
+      if (prompt.includes('type into it')) {
+        const { result } = await ask('item/commandExecution/requestApproval', { kind: 'writeStdin', ...at, itemId: uid('command'), command: null });
+        await say(JSON.stringify(result));
+      }
       if (prompt.includes('may I edit')) {
         const id = uid('patch');
         const changes = [{ path: join(thread.params.cwd, 'src', 'a.ts'), kind: { type: 'add' }, diff: '+hello' }];
@@ -334,7 +338,7 @@ const handlers: Record<string, (params: Json) => unknown> = {
     if (has('no-mcp')) throw new Refusal('error creating thread: required MCP servers failed to initialize: orc: no connection');
     const made: Thread = { id: uid('thread'), params, sandbox: sandboxOf(params.sandbox), turn: null };
     loaded.set(made.id, made);
-    return { ...thread(made.id), sandbox: made.sandbox, approvalPolicy: params.approvalPolicy };
+    return { ...thread(made.id), sandbox: made.sandbox, approvalPolicy: has('never-asks') ? 'never' : params.approvalPolicy };
   },
   'thread/resume': params => {
     const known = loaded.get(params.threadId);
@@ -357,6 +361,10 @@ const handlers: Record<string, (params: Json) => unknown> = {
     const { turnId, go } = await runTurn(found, input[0].text);
     setTimeout(() => void go(), 5);
     return { turn: { id: turnId, items: [], itemsView: 'notLoaded', status: 'inProgress', error: null } };
+  },
+  'turn/steer': ({ threadId, expectedTurnId }) => {
+    if (loaded.get(threadId)?.turn?.id !== expectedTurnId) throw new Refusal('no active turn to steer');
+    return { turnId: expectedTurnId };
   },
   'turn/interrupt': ({ threadId, turnId }) => {
     const turn = loaded.get(threadId)?.turn;

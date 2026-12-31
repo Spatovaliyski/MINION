@@ -414,15 +414,17 @@ export const createWorkers = (parts: WorkerParts): Workers => {
     },
     at: Ms,
   ): boolean => {
-    const { turn, session, lost, isSubmitted, endsSession } = end;
+    const { turn, session, isSubmitted, endsSession } = end;
     const { problem, ...work } = end.work;
+    const { stoppedBy, retryAfterMs } = (w.toolCallResult(session.id, endKey(turn.id))?.result as StoredEnd | undefined) ?? { stoppedBy: null, retryAfterMs: null };
+    // Only the owner can say whether such an agent goes on.
+    const lost = end.lost ?? (stoppedBy === 'danger' ? turn.reason : null);
     if (lost !== null) {
       step(w, task.id, { t: 'setup_failed' }, at, { patch: { ...work, lastError: cut(lost, MAX_ERROR) }, endSession: endsSession });
       stuck(w, task, `lost:${turn.id}`, lost, at);
       return false;
     }
     const outcome = turn.state as TurnEnd['outcome'];
-    const { stoppedBy, retryAfterMs } = (w.toolCallResult(session.id, endKey(turn.id))?.result as StoredEnd | undefined) ?? { stoppedBy: null, retryAfterMs: null };
     let event: TaskEvent = turnEndEvent({
       outcome,
       errorKind: turn.errorKind,

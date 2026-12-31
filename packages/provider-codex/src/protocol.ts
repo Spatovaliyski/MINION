@@ -27,7 +27,8 @@ export interface ThreadParams {
   cwd: string;
   model: string | null;
   sandbox: 'read-only' | 'workspace-write' | 'danger-full-access';
-  approvalPolicy: 'on-request' | 'never';
+  /** `untrusted`: Codex asks before every command, but for some that it knows to only read. */
+  approvalPolicy: 'on-request' | 'never' | 'untrusted';
   /** Always sent, because a resumed thread keeps the last one. */
   approvalsReviewer: 'user' | 'auto_review';
   developerInstructions: string;
