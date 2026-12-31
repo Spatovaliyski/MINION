@@ -5,10 +5,10 @@
 2. Run `pnpm bump patch` (or `minor`, `major`, or a version such as `1.2.3`). Commit the two files and push them to `main`.
 3. Try the installer that `pnpm desktop:build` makes. After the next step it is too late for that.
 4. Tag that commit and push the tag: `git tag v1.2.3`, then `git push origin v1.2.3`.
-5. GitHub runs the checks, builds the installers for Windows and for Macs with Apple processors, and **publishes** them. That takes about 15 minutes. The apps find the version within four hours or at their next start.
+5. GitHub runs the checks, builds the installers for Windows and for Macs with Apple processors, and **publishes** them. Windows is out after about 10 minutes. The Mac app joins the same release when Apple has checked it, which takes minutes or, above all at first, hours. The apps find the version within four hours or at their next start.
 6. Edit the notes of the release: people read them.
 
-When a check or a build fails, nothing is published. Start the workflow "Release" again under Actions, with the tag chosen in place of a branch. A tag that differs from the version in `apps/desktop/package.json`, or that is not on `main`, is refused.
+When a check or the Windows build fails, nothing is published. Start the workflow "Release" again under Actions, with the tag chosen in place of a branch. When only the Mac app fails, or Apple takes longer than six hours, open that run and choose "Re-run failed jobs". A tag that differs from the version in `apps/desktop/package.json`, or that is not on `main`, is refused.
 
 A version that turns out bad can't be taken back from those who have it. Publish a higher one with the fix. An older version may refuse the data of the newer one.
 

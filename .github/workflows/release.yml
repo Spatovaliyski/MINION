@@ -11,8 +11,9 @@ on:
 permissions:
   contents: read
 
+# One run for each version: a Mac app that waits for Apple must not hold up the next one.
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
 
 jobs:
   version:
@@ -50,13 +51,9 @@ jobs:
       - run: pnpm boundaries
       - run: pnpm test:quick
 
-  build:
+  windows:
     needs: version
-    strategy:
-      matrix:
-        # Each system packs its own Node, so a Mac with an Intel processor would need a runner of its own.
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,11 +64,31 @@ jobs:
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
-      - if: runner.os == 'Windows'
-        run: pnpm desktop:build
-      # On Windows these names would make electron-builder sign with the Apple certificate.
-      - if: runner.os == 'macOS'
-        name: Build, sign and notarize
+      - run: pnpm desktop:build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: |
+            apps/desktop/release/MINION-*
+            apps/desktop/release/latest*.yml
+          if-no-files-found: error
+
+  # The system of the runner packs its own Node, so a Mac with an Intel processor would need one of its own.
+  mac:
+    needs: version
+    runs-on: macos-latest
+    # Apple checks most apps in minutes, but may take hours, above all for somebody new. GitHub ends a job after six.
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Build, sign and notarize
         env:
           CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
@@ -106,31 +123,55 @@ jobs:
           spctl --assess --type execute --verbose=2 "$app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.os }}
+          name: mac
           path: |
             apps/desktop/release/MINION-*
             apps/desktop/release/latest*.yml
           if-no-files-found: error
 
   publish:
-    needs: [test, build]
+    needs: [test, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: windows
           path: files
-          merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          # Both must be there, or the apps of that system never hear of the new version.
-          test -f files/latest.yml && test -f files/latest-mac.yml
+          # Without it the apps never hear of the new version.
+          test -f files/latest.yml
           # Left over from a run that failed halfway.
           if gh release view "$TAG" >/dev/null 2>&1; then gh release delete "$TAG" --yes; fi
           # Published only once every file is up, so that no app finds half a release.
-          gh release create "$TAG" --verify-tag --draft --title "MINION ${TAG#v}" --generate-notes files/*
+          gh release create "$TAG" --verify-tag --draft --title "MINION ${TAG#v}" --generate-notes \
+            --notes "The Mac version is added here as soon as Apple has checked it." files/*
           gh release edit "$TAG" --draft=false --latest
+
+  # Whoever uses Windows doesn't wait for Apple. Failed or out of time: "Re-run failed jobs" repeats only the Mac.
+  publish-mac:
+    needs: [publish, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac
+          path: files
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          test -f files/latest-mac.yml
+          # The apps read latest-mac.yml, so it comes last, when what it names is there.
+          gh release upload "$TAG" files/MINION-* --clobber
+          gh release upload "$TAG" files/latest-mac.yml --clobber
+          gh release view "$TAG" --json body --jq .body | grep -vF "The Mac version is added here" > notes.md || true
+          gh release edit "$TAG" --notes-file notes.md
