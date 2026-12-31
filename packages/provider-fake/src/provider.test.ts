@@ -129,6 +129,12 @@ describe('turns', () => {
     // The size as it stands: larger, but not by all that both turns have read.
     expect(second.context!.used).toBeGreaterThan(doneOf(first).context!.used);
     expect(second.context!.used).toBeLessThan(second.context!.window!);
+    const sum = (kinds: string[]) => second.context!.parts!.reduce((all, { kind, size }) => all + (kinds.includes(kind) ? size : 0), 0);
+    expect([sum(['used']), sum(['used', 'buffer', 'free'])]).toEqual([second.context!.used, second.context!.window]);
+
+    // Like the real one, which names only the total.
+    const codex = provider(script({ type: 'text', text: 'Fine' }), { provider: 'codex' });
+    expect(doneOf(await collect(codex.run(request({ account: account({ provider: 'codex' }) }), allow))).context).not.toHaveProperty('parts');
 
     const quiet = provider(script({ type: 'text', text: 'Fine' }), { reportsContext: false });
     expect(doneOf(await collect(quiet.run(request(), allow))).context).toBeUndefined();

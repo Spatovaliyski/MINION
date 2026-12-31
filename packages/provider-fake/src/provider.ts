@@ -8,6 +8,7 @@ import {
   type AgentRole,
   type Approve,
   type Clock,
+  type ContextPart,
   type CreateProvider,
   type DoneEvent,
   type Id,
@@ -82,6 +83,29 @@ const BASE_TOKENS = 12_000;
 const CALL_TOKENS = { in: 900, out: 80 };
 const tokensOf = (chars: number): number => Math.ceil(chars / 4);
 const CONTEXT_WINDOW: Record<ProviderId, number> = { claude: 200_000, codex: 258_400 };
+/** Kept free to sum up a full conversation. */
+const COMPACT_BUFFER = 33_000;
+/** What `BASE_TOKENS` is made of. */
+const BASE_PARTS: readonly ContextPart[] = [
+  { id: 'system_prompt', kind: 'used', name: 'System prompt', size: 2900 },
+  { id: 'system_tools', kind: 'used', name: 'System tools', size: 6100 },
+  {
+    id: 'mcp_tools', kind: 'used', name: 'MCP tools', size: 2600, itemCount: 4,
+    items: [{ name: 'orc: create_task', size: 1100 }, { name: 'orc: update_task', size: 800 }, { name: 'orc: get_board', size: 400 }, { name: 'orc: save_note', size: 300 }],
+  },
+  { id: 'mcp_instructions', kind: 'used', name: 'MCP server instructions', size: 400 },
+];
+/** As Claude Code reports it. Codex names only the total. */
+const partsOf = (size: number, window: number): ContextPart[] => [
+  ...BASE_PARTS,
+  { id: 'messages', kind: 'used', name: 'Messages', size: size - BASE_TOKENS },
+  { id: 'autocompact_buffer', kind: 'buffer', name: 'Autocompact buffer', size: COMPACT_BUFFER },
+  { id: 'free_space', kind: 'free', name: 'Free space', size: Math.max(0, window - COMPACT_BUFFER - size) },
+  {
+    id: 'system_tools_deferred', kind: 'deferred', name: 'System tools (deferred)', size: 3400, itemCount: 2,
+    items: [{ name: 'WebSearch', size: 1900 }, { name: 'NotebookEdit', size: 1500 }],
+  },
+];
 const HOUR_MS = 3_600_000;
 const ALIVE_EVERY_MS = 1000;
 
@@ -559,7 +583,10 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
     const usage = usageOf(turn, ref, done.outcome);
     if (usage) done = { ...done, usage };
     const size = contexts.get(ref);
-    if (usage && size && reportsContext) done = { ...done, context: { used: size, window: CONTEXT_WINDOW[provider] } };
+    if (usage && size && reportsContext) {
+      const window = CONTEXT_WINDOW[provider];
+      done = { ...done, context: { used: size, window, ...(provider === 'claude' && { parts: partsOf(size, window), compactAt: window - COMPACT_BUFFER }) } };
+    }
     record.done = done;
     yield done;
   }

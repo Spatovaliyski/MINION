@@ -102,6 +102,10 @@ function session() {
       } else if (subtype === 'get_usage') {
         if (has('usage-hang')) return;
         response = JSON.parse(process.env.FAKE_USAGE ?? '{}');
+      } else if (subtype === 'get_context_usage') {
+        if (has('context-hang')) return;
+        if (has('context-unknown')) return send({ type: 'control_response', response: { subtype: 'error', request_id: message.request_id, error: 'Unsupported control request subtype: get_context_usage' } });
+        response = JSON.parse(process.env.FAKE_CONTEXT ?? '{}');
       }
       send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response } });
     } else if (message.type === 'user') {

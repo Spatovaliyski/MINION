@@ -42,7 +42,7 @@ it('should show how full the Manager chat is, and start a new one from the menu 
     'GET /api/projects/p1/snapshot': snapshot({ sessions }),
     'POST /api/projects/p1/lead/new-session': { ok: true },
   });
-  expect(screen.getByTitle('session.context.tokens').textContent).toContain('session.context.full');
+  expect(screen.getByRole('button', { name: 'session.context.meter' })).toBeTruthy();
 
   expect(screen.queryByRole('button', { name: /new_chat/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'session.menu' }));

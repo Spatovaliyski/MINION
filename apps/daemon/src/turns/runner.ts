@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { startFailure } from '@orc/core';
 import { worktreeEnv } from '@orc/git';
 import {
@@ -22,7 +23,7 @@ import type { Core } from '../core.ts';
 import { emitAccount, emitIn, emitQuota, emitSession, need } from '../emit.ts';
 import { describeError } from '../log.ts';
 import type { Pictures } from '../pictures/pictures.ts';
-import { redact } from '../redact.ts';
+import { redact, redactDeep } from '../redact.ts';
 import type { Approvals } from './approvals.ts';
 import { applyToAccount, turnCost } from './outcome.ts';
 import { watchSilence } from './silence.ts';
@@ -169,10 +170,12 @@ export const createRunner = ({ core, providers, texts, approvals, pictures, mcpU
       const costUsd = done.sessionCostUsd === undefined ? undefined : turnCost(session.costTotalUsd, done.sessionCostUsd);
       // A turn that was cut short leaves what it could not tell: the number, or only the room, which Claude Code names at
       // the end. After one that ended well, or summed the chat up to an unknown size, the old number is wrong.
-      const context =
+      const reported =
         done.context === null ? UNKNOWN_CONTEXT
         : outcome === 'ok' ? (done.context ?? UNKNOWN_CONTEXT)
         : done.context && { used: done.context.used, window: done.context.window ?? session.context?.window ?? null };
+      const compactedAt = done.compactedAt ?? session.context?.compactedAt;
+      const context = reported && { ...redactDeep(reported), ...(reported.used !== null && { at }), ...(compactedAt !== undefined && { compactedAt }) };
       const returned = w.endTurn(turnId, {
         outcome,
         at,
@@ -183,7 +186,7 @@ export const createRunner = ({ core, providers, texts, approvals, pictures, mcpU
       });
       w.updateSession(session.id, { tokenHash: null, ...(context && { context }), ...(done.sessionCostUsd !== undefined && { costTotalUsd: done.sessionCostUsd }) });
       // `turn.ended` says nothing about this.
-      if (context && (context.used !== session.context?.used || context.window !== session.context.window)) emitSession(w, session.id, at);
+      if (context && !isDeepStrictEqual(context, session.context)) emitSession(w, session.id, at);
       if (returned.length > 0) emitIn(w, session, at, 'message.delivered', { messageIds: returned, turnId: null });
       const sent = sentBy(plan);
       if (sent.attached.length + sent.lost.length > 0) pictures.turnEnded(w, session, sent, { outcome, errorKind, reason, hadOutput }, at);

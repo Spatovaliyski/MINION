@@ -51,6 +51,14 @@ $light: (
   danger-ink: #ae322a,
   danger-soft: #fce9e7,
   backdrop: rgba(24, 24, 34, 0.38),
+  chart-violet: #7a63e0,
+  chart-blue: #2b76c0,
+  chart-teal: #0f827c,
+  chart-slate: #6b7383,
+  chart-amber: #a0690a,
+  chart-green: #5a801c,
+  chart-pink: #bd4687,
+  chart-brown: #946244,
 );
 
 $dark: (
@@ -100,6 +108,14 @@ $dark: (
   danger-ink: #ff938a,
   danger-soft: #3a2424,
   backdrop: rgba(0, 0, 0, 0.6),
+  chart-violet: #ada1f9,
+  chart-blue: #6aaef5,
+  chart-teal: #4cc9c0,
+  chart-slate: #9aa3b5,
+  chart-amber: #e5b454,
+  chart-green: #a5c95c,
+  chart-pink: #f08fc0,
+  chart-brown: #cfa184,
 );
 
 // The shadows of what floats, by theme as a whole: a dark page needs a black one, because a lighter
@@ -165,6 +181,15 @@ $color-danger-bar: var(--color-danger-bar);
 $color-danger-ink: var(--color-danger-ink);
 $color-danger-soft: var(--color-danger-soft);
 $color-backdrop: var(--color-backdrop);
+// The parts of a whole, side by side. These tell them apart and mean nothing else.
+$color-chart-violet: var(--color-chart-violet);
+$color-chart-blue: var(--color-chart-blue);
+$color-chart-teal: var(--color-chart-teal);
+$color-chart-slate: var(--color-chart-slate);
+$color-chart-amber: var(--color-chart-amber);
+$color-chart-green: var(--color-chart-green);
+$color-chart-pink: var(--color-chart-pink);
+$color-chart-brown: var(--color-chart-brown);
 // The knob of a switch is white in both themes, on and off.
 $color-knob: #ffffff;
 // A code is read by a camera, so black on white whatever the theme.
@@ -300,8 +325,14 @@ $lane-title-height: 36px;
 $card-inset: 10px;
 // Narrower than that, for example beside the workstation at 1440px, board lanes share their place.
 $board-width-all: 1032px;
-// Narrower than that, a chat says how full it is with a number and an icon.
+// Narrower than that, a chat says how full it is with a bar and a number, without a word.
 $chat-meter-full: 640px;
+// How full a chat is: the bar in its line, the panel that opens above it with its columns of numbers, and what
+// of the window's height that panel leaves to the page's title and the lines below it.
+$context-meter-width: 32px;
+$context-panel-width: 340px;
+$context-number-width: 44px;
+$context-around: 220px;
 // The team above the message box, beyond which it scrolls.
 $chat-team-height: 36dvh;
 $chat-team-height-compact: 24dvh;
