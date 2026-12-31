@@ -125,12 +125,9 @@ The finished installer was tried the same way on the same day: both programs dow
 - **Codex** has the Apache 2.0 licence. Downloading and even passing it on is allowed if the licence stays with it.
 - **Claude Code** isn't open source. Anthropic's [page on this](https://code.claude.com/docs/en/legal-and-compliance) says that a product which preinstalls or runs Claude Code needs to accept its Commercial Terms, must leave the program unchanged, and must not remove any way to sign in. People may sign in to the unchanged program with their own plan. The product may not handle that login itself.
 
-The plan fits those conditions: the program is unchanged, comes from Anthropic's own package, and does its own sign-in in the browser. MINION never sees the login. Two things stay open, and I can't settle them:
+The plan fits those conditions: the program is unchanged, comes from Anthropic's own package, and does its own sign-in in the browser. MINION never sees the login.
 
-1. Whether a free app that downloads on a click counts as "preinstalling", and who would have to accept the terms.
-2. Whether MINION, which already runs Claude Code today, needs that acceptance anyway. This matters for the public release with or without the button.
-
-Anthropic's page names its sales team for such questions. Until there is an answer, the button for Codex can go out alone. Claude Code then keeps its link, or a switch in the code turns its button on.
+**Decided by the owner on 31 December 2026:** MINION goes public with the button. Other orchestrators work the same way: `OrchestratorInc/agent-orchestrator` also ships the Agent SDK in its app and runs the user's own Claude Code. Anthropic's page names its sales team for questions and can change, so read it again before the way of signing in or installing changes.
 
 ## 7. Stages
 
@@ -153,7 +150,7 @@ Anthropic's page names its sales team for such questions. Until there is an answ
 ## 9. Decisions of the owner
 
 - **"Agents" stands next to "Accounts"**, decided on 31 December 2026.
-- **Open: asking Anthropic.** I recommend to ask before the public release, because the question exists without the button too.
+- **Anthropic's terms:** decided, see "Are we allowed to?" above.
 - Updates have a button and don't come by themselves: each one is a large download, and a team at work shouldn't change its tools unasked.
 
 ## Sources

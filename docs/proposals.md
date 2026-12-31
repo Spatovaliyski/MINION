@@ -62,7 +62,7 @@ A third provider with many models behind one program. The plan, its risks and a 
 
 MINION downloads the two programs itself, so that nobody needs a terminal. It is built, see `docs/agent-programs.md`. 4 can use the same button.
 
-**What to decide:** asking Anthropic about its terms before the public release. A try on a computer without the two programs is also open.
+**Still to try:** a computer without the two programs.
 
 ## 6. A manual for each project that stays true
 
