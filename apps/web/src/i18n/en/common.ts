@@ -1,0 +1,26 @@
+export default {
+  app_name: 'MINION',
+  close: 'Close',
+  dismiss: 'Dismiss',
+  loading: 'Loading',
+  notifications: 'Notifications',
+  not_found: 'This page does not exist.',
+  crashed: 'This page stopped working.',
+  go_home: 'Go to the start page',
+  table: 'Table',
+  task_done: 'Done:',
+  task_open: 'Not done:',
+  pictures: {
+    add: 'Add pictures',
+    nth: 'Picture {{number}}',
+    remove: 'Remove picture {{number}}',
+    title: 'Picture',
+    problem: {
+      type: 'Only PNG, JPEG, WebP and GIF pictures can be attached.',
+      bytes: 'A picture can have {{bytes}} MB at most.',
+      pixels: 'A picture can be {{pixels}} pixels wide or high at most.',
+      count: 'You can attach {{count}} pictures at most.',
+      total: 'Together the pictures can have {{total}} MB at most.',
+    },
+  },
+};

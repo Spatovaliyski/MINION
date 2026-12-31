@@ -1,0 +1,72 @@
+@use 'styles/variables' as *;
+
+// The notes, and beside them the column for what you write. It moves below them where both
+// don't fit.
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: $space-xl;
+  padding-top: $space-sm;
+}
+
+.notes,
+.side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.notes {
+  flex: 999 1 $notes-min-width;
+  gap: $space-lg;
+}
+
+.side {
+  flex: 1 1 $side-column-width;
+  gap: $space-lg;
+}
+
+.add {
+  padding: $space-md;
+}
+
+.hint {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-2xs;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+// Beside its text where there is room.
+.line {
+  flex-flow: row wrap;
+  align-items: center;
+  column-gap: $space-sm;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-xs;
+  min-height: $control-height-sm;
+  color: inherit;
+  font-weight: $weight-medium;
+  text-decoration: none;
+
+  &:hover {
+    color: $color-ink;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+// Below the form in the dialog of a phone.
+dialog .hint {
+  margin-top: $space-lg;
+}

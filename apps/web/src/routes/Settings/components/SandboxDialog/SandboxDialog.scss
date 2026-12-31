@@ -1,0 +1,34 @@
+@use 'styles/variables' as *;
+
+.modes {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: $space-sm;
+}
+
+.mode {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-md;
+  padding: $space-md;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-lg;
+  cursor: pointer;
+
+  > input {
+    margin-top: $space-2xs;
+  }
+}
+
+.explanation {
+  display: block;
+  color: $color-ink-muted;
+  line-height: 1.5;
+}

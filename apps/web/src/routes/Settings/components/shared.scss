@@ -1,0 +1,63 @@
+@use 'styles/variables' as *;
+
+// What the sections of the settings have in common.
+
+// Where the section would be.
+.message {
+  color: $color-ink-muted;
+  line-height: $line-md;
+}
+
+// A line of a group that is only words.
+.text {
+  @include group-text;
+}
+
+// Something that needs a look.
+.warning {
+  @include group-text;
+  color: $color-warn-ink;
+}
+
+// More than a row holds, such as a list with its own lines.
+.block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-sm;
+  padding: $space-md $space-lg;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+
+  p {
+    max-width: $measure;
+  }
+
+  // A list takes the width, where the rest starts at the left.
+  > ul,
+  > ol {
+    align-self: stretch;
+  }
+}
+
+// A one-word label keeps its value beside it on a phone too, like the programs below.
+.short > :first-child {
+  flex-basis: $row-label-short;
+}
+
+// The list of programs, each as high and as far from the edge as the rows above it.
+.programs li {
+  min-height: $group-row-height;
+  padding: ($space-md - $border-width) $space-lg;
+}
+
+.value {
+  min-width: 0;
+  color: $color-ink-body;
+  overflow-wrap: anywhere;
+}
+
+// A dropdown at the end of a row.
+.choice {
+  width: $field-width-choice;
+}

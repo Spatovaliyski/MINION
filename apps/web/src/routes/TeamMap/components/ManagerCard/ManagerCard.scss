@@ -1,0 +1,74 @@
+@use 'styles/variables' as *;
+
+// Each part brings its own room, so that the lines between them reach the card's edges.
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm $space-md;
+  padding: $space-md $card-pad;
+}
+
+// It takes what is left, and has no min-width: 0 on purpose. It never gets narrower than its words,
+// so the account and the button go to a line of their own first.
+.about {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $text-gap;
+}
+
+.name {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+
+  // Beside the word, not at the far end of a wide card.
+  > * + * {
+    margin-left: 0;
+  }
+}
+
+.account {
+  font-size: $font-sm;
+
+  @include compact {
+    display: none;
+  }
+}
+
+.reason,
+.contacts {
+  padding: 0 $card-pad $space-md;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}
+
+.reason,
+.contacts {
+  color: $color-ink-muted;
+}
+
+.paused {
+  color: $color-warn-ink;
+}
+
+.progress {
+  padding: $space-md $card-pad $card-pad;
+  border-top: $border-width solid $color-border;
+}

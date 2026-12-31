@@ -1,0 +1,17 @@
+{
+  "name": "@orc/graph-view",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "d3-force": "3.0.1"
+  },
+  "devDependencies": {
+    "@types/d3-force": "3.0.10"
+  }
+}

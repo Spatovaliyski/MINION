@@ -1,0 +1,809 @@
+import { z } from 'zod';
+import { allowedHostSchema, deviceViewSchema, oneTimeCodeSchema, pairingSchema, type RouteAccess } from './access.ts';
+import { cloneSchema, firstCommitSchema } from './adding.ts';
+import { commandRuleSchema } from './commands.ts';
+import {
+  agentAddressSchema,
+  approvalModeSchema,
+  authKindSchema,
+  idSchema,
+  mergePolicySchema,
+  projectModeSchema,
+  providerIdSchema,
+  roleNameSchema,
+  shaSchema,
+  taskKindSchema,
+  textSchema,
+} from './common.ts';
+import { brainNodeDetailSchema, brainStatusSchema, projectGraphSchema, searchHitSchema } from './brain.ts';
+import { diffPageSchema } from './git.ts';
+import { installSchema } from './installing.ts';
+import { projectConfigSchema, reviewFlagSchema } from './gates.ts';
+import { GATE_TAIL_LINES, OWNER_TESTING_DEFAULT_MINUTES, OWNER_TESTING_MAX_MINUTES, TASK_BRIEF_MAX_CHARS, TIMELINE_PAGE_DEFAULT, TIMELINE_PAGE_MAX } from './limits.ts';
+import { noteSchema, noteTextSchema } from './memory.ts';
+import { homeNetworkSchema, homePairingSchema, typedCodeSchema } from './home.ts';
+import { phoneAccessSchema } from './phone.ts';
+import { MAX_PICTURE_BODY_BYTES, newPicturesSchema } from './pictures.ts';
+import { earlierRoleSchema, MAX_GOAL, newTeamSchema, projectScanSchema, proposalAccountSchema, teamProposalSchema } from './proposal.ts';
+import { roleInputSchema, roleSchema } from './roles.ts';
+import { generalSettingsPatchSchema, machineSettingsPatchSchema, settingsSchema } from './settings.ts';
+import {
+  accountViewSchema,
+  gateRunViewSchema,
+  holdViewSchema,
+  messageViewSchema,
+  overviewSchema,
+  projectSnapshotSchema,
+  projectUsageSchema,
+  projectViewSchema,
+  questionViewSchema,
+  sessionViewSchema,
+  setupViewSchema,
+  storageViewSchema,
+  systemViewSchema,
+  taskDetailSchema,
+  taskViewSchema,
+  timelinePageSchema,
+} from './views.ts';
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+export interface RouteDef {
+  method: HttpMethod;
+  /** `:name` parts match the keys of `params`. */
+  path: string;
+  access: RouteAccess;
+  params?: z.ZodObject;
+  query?: z.ZodObject;
+  body?: z.ZodType;
+  /** For a route whose body may be larger than the usual limit. */
+  maxBytes?: number;
+  /** Always 200 with this body. Failures have an ErrorBody and the status from ERROR_STATUS. */
+  response: z.ZodType;
+}
+const route = <const R extends RouteDef>(def: R): R => def;
+
+// Bodies are strict, so a misspelled field is an error and not silently ignored. They have
+// no defaults inside patches, see settings.ts.
+
+const byId = z.object({ id: idSchema });
+const folderShape = {
+  /** Any folder inside the repository. The daemon uses the repository's root. */
+  rootPath: z.string().trim().min(1).max(1000),
+  baseBranch: z.string().trim().min(1).max(200).optional(),
+};
+const roleParams = z.object({ id: idSchema, name: roleNameSchema });
+const ok = z.object({ ok: z.literal(true) });
+const nameSchema = z.string().trim().min(1).max(60);
+const atLeastOne = <S extends z.ZodObject>(schema: S) =>
+  schema.refine(body => Object.values(body).some(value => value !== undefined), 'Name at least one change');
+/** Query strings carry text. Callers pass real booleans and numbers. */
+const queryFlag = z.union([z.boolean(), z.stringbool()]);
+const queryNumber = () => z.coerce.number<number>().int();
+
+/** Which owner action needs what. `headSha` is the commit the owner saw: another one gives `stale`. */
+export const taskActionSchema = z.discriminatedUnion('action', [
+  /** Approve the merge, with or without a recommendation from the lead. */
+  z.strictObject({ action: z.literal('approve_merge'), headSha: shaSchema }),
+  /** The end of a report task. `stale` when a newer one was handed in than the one that was shown. */
+  z.strictObject({ action: z.literal('accept_report'), reportId: idSchema }),
+  /** `reportId`: the report that the message is about. `stale` when a newer one was handed in. */
+  z.strictObject({ action: z.literal('request_changes'), message: textSchema(20_000), reportId: idSchema.optional() }),
+  /** `needs_owner` back to `ready`. The message is the owner's answer to the worker. */
+  z.strictObject({ action: z.literal('resolve'), message: textSchema(20_000).optional() }),
+  /** Accepts the result of a task in `review` that has no commit. `rule_broken` for one that has something to merge. */
+  z.strictObject({ action: z.literal('close') }),
+  z.strictObject({ action: z.literal('retry_merge') }),
+  z.strictObject({ action: z.literal('cancel') }),
+  /** Commits what is left to the task branch first, so nothing is lost. The branch stays. */
+  z.strictObject({ action: z.literal('discard_worktree') }),
+]);
+export type TaskAction = z.infer<typeof taskActionSchema>;
+
+/** The kinds the owner can create. `owner_testing` always ends by itself. */
+export const createHoldSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('owner_testing'),
+    projectId: idSchema,
+    taskId: idSchema.optional(),
+    reason: z.string().max(500).optional(),
+    minutes: z.number().int().min(1).max(OWNER_TESTING_MAX_MINUTES).default(OWNER_TESTING_DEFAULT_MINUTES),
+  }),
+  z.strictObject({
+    kind: z.literal('owner_paused'),
+    projectId: idSchema,
+    taskId: idSchema.optional(),
+    reason: z.string().max(500).optional(),
+    /** Left out: until released. */
+    minutes: z.number().int().min(1).max(10_080).optional(),
+  }),
+]);
+
+const messageShape = z.strictObject({
+  /** Made once per draft, so that sending again after a lost connection can't post it twice. */
+  idempotencyKey: z.string().min(8).max(100),
+  to: agentAddressSchema,
+  /** May be blank when there are pictures. */
+  body: z.string().max(100_000),
+  pictures: newPicturesSchema.optional(),
+  /**
+   * queue: read when the current turn ends. interrupt: stops the current turn, then delivers.
+   * Both release an `owner_paused` hold on the task, or resume a paused lead or role.
+   * A task in `review` goes back to its worker, one that works or is checked does so instead of being
+   * reviewed. Where the owner has to decide first, the message waits for the task's next turn.
+   * `conflict` for a task that is being merged, or is merged, accepted, closed or cancelled.
+   */
+  mode: z.enum(['queue', 'interrupt']),
+});
+export const sendMessageSchema = messageShape.refine(({ body, pictures }) => body.trim() !== '' || pictures !== undefined, { path: ['body'], message: 'Must not be empty' });
+
+export const routes = {
+  // Access ------------------------------------------------------------------
+  health: route({
+    method: 'GET',
+    path: '/healthz',
+    access: 'public',
+    response: z.object({ ok: z.literal(true), version: z.string() }),
+  }),
+  /**
+   * Uses up a one-time code and sets the device cookie. The token is only in the Set-Cookie
+   * header. The device kind comes from the code. `expired` for every code that can't be used,
+   * unknown ones included. Attempts are limited: `too_many_requests`.
+   */
+  exchangeCode: route({
+    method: 'POST',
+    path: '/api/auth/exchange',
+    access: 'public',
+    body: z.strictObject({ code: z.union([oneTimeCodeSchema, typedCodeSchema]), name: nameSchema }),
+    response: z.object({ device: deviceViewSchema }),
+  }),
+  me: route({
+    method: 'GET',
+    path: '/api/auth/me',
+    access: 'device',
+    /** `local`: whether `local` routes work from here, so the UI can say why a button is missing. */
+    response: z.object({ device: deviceViewSchema, local: z.boolean() }),
+  }),
+  /** Revokes the calling device and clears its cookie. */
+  signOut: route({ method: 'POST', path: '/api/auth/sign-out', access: 'device', response: ok }),
+  /** Creates a remote one-time code for the QR code of a phone. A new one replaces an unused earlier one. */
+  createPairing: route({
+    method: 'POST',
+    path: '/api/pairing',
+    access: 'local',
+    /** One of the allowed hosts from the settings, otherwise `rule_broken`. */
+    body: z.strictObject({ host: allowedHostSchema }),
+    response: pairingSchema,
+  }),
+  cancelPairing: route({ method: 'DELETE', path: '/api/pairing', access: 'local', response: ok }),
+  listDevices: route({
+    method: 'GET',
+    path: '/api/devices',
+    access: 'device',
+    response: z.object({ devices: z.array(deviceViewSchema) }),
+  }),
+  /** Also closes the device's open sockets. */
+  revokeDevice: route({ method: 'DELETE', path: '/api/devices/:id', access: 'local', params: byId, response: ok }),
+
+  // Machine -----------------------------------------------------------------
+  overview: route({ method: 'GET', path: '/api/overview', access: 'device', response: overviewSchema }),
+  setup: route({ method: 'GET', path: '/api/setup', access: 'device', response: setupViewSchema }),
+  /** Starts to install the program of an agent, or its newer version. Refused as `busy` while another install runs. */
+  startInstall: route({ method: 'POST', path: '/api/install', access: 'local', body: z.strictObject({ name: providerIdSchema }), response: installSchema }),
+  /** The one that runs, or how the latest one ended. Null when there is none. */
+  getInstall: route({ method: 'GET', path: '/api/install', access: 'local', response: z.object({ install: installSchema.nullable() }) }),
+  /** Stops this one and deletes what it had fetched, or forgets it when it has ended. */
+  stopInstall: route({ method: 'DELETE', path: '/api/install/:id', access: 'local', params: byId, response: ok }),
+  /** Deletes the copy this app installed. Refused as `busy` while an agent uses it. Others on this computer stay. */
+  removeProgram: route({ method: 'DELETE', path: '/api/programs/:name', access: 'local', params: z.object({ name: providerIdSchema }), response: ok }),
+  system: route({ method: 'GET', path: '/api/system', access: 'device', response: systemViewSchema }),
+  getSettings: route({ method: 'GET', path: '/api/settings', access: 'device', response: settingsSchema }),
+  updateSettings: route({
+    method: 'PATCH',
+    path: '/api/settings',
+    access: 'device',
+    body: atLeastOne(generalSettingsPatchSchema),
+    response: settingsSchema,
+  }),
+  /** Program paths, allowed hosts and the worktree folder. */
+  updateMachineSettings: route({
+    method: 'PATCH',
+    path: '/api/settings/machine',
+    access: 'local',
+    body: atLeastOne(machineSettingsPatchSchema),
+    response: settingsSchema,
+  }),
+
+  /** What the app keeps on the disk, as last measured. */
+  storage: route({ method: 'GET', path: '/api/storage', access: 'device', response: storageViewSchema }),
+  /** Removes what is no longer needed, whatever its age. Never touches work that isn't on a branch, or anything in use. */
+  cleanStorage: route({ method: 'POST', path: '/api/storage/clean', access: 'device', response: storageViewSchema }),
+
+  // Projects ----------------------------------------------------------------
+  listProjects: route({
+    method: 'GET',
+    path: '/api/projects',
+    access: 'device',
+    response: z.object({ projects: z.array(projectViewSchema) }),
+  }),
+  /**
+   * Creates the roles of TEAM_TEMPLATE, those in `team`, or a copy of another project's team and rules.
+   * A folder that was in the app before comes back with the team it had. With `team` it gets that one:
+   * earlier roles that aren't in it go, except those that unfinished tasks use (see `takesOver`).
+   */
+  addProject: route({
+    method: 'POST',
+    path: '/api/projects',
+    access: 'local',
+    body: z
+      .strictObject({
+        ...folderShape,
+        name: nameSchema.optional(),
+        /** Take roles, assignments and rules from this project. */
+        copyTeamFrom: idSchema.optional(),
+        team: newTeamSchema.optional(),
+        /** The owner knows that the app itself runs from this folder. Without it, the reason is `runs_app`. */
+        acceptRunsApp: z.literal(true).optional(),
+      })
+      .refine(({ copyTeamFrom, team }) => copyTeamFrom === undefined || team === undefined, 'Copy a team or bring one, not both'),
+    response: projectViewSchema,
+  }),
+  /**
+   * Starts to clone into a new folder `name` inside `parent`. Refused at once with a CloneProblem as
+   * details for what is wrong with the request, and as `busy` while another clone runs. Git never
+   * asks for a password: the owner's own Git setup signs in, or it fails.
+   */
+  startClone: route({
+    method: 'POST',
+    path: '/api/clone',
+    access: 'local',
+    body: z.strictObject({
+      address: z.string().trim().min(1).max(2000),
+      parent: z.string().trim().min(1).max(1000),
+      name: z.string().trim().min(1).max(100),
+    }),
+    response: cloneSchema,
+  }),
+  /** The one that runs, or how the latest one ended. Null when there is none. */
+  getClone: route({ method: 'GET', path: '/api/clone', access: 'local', response: z.object({ clone: cloneSchema.nullable() }) }),
+  /** Stops this one and deletes what it had fetched, or forgets it when it has ended. Another one goes on. */
+  stopClone: route({ method: 'DELETE', path: '/api/clone/:id', access: 'local', params: byId, response: ok }),
+  /** What a first commit of a folder without a repository, or without a commit, would hold. Changes nothing in the folder. */
+  previewFirstCommit: route({
+    method: 'POST',
+    path: '/api/first-commit/preview',
+    access: 'local',
+    body: z.strictObject({ rootPath: z.string().trim().min(1).max(1000) }),
+    response: firstCommitSchema,
+  }),
+  /**
+   * Makes the folder a Git repository, if it is none, whose first commit holds what the preview listed, and adds the
+   * rest to .gitignore. `stale` when the folder's files are not those of the preview any more.
+   */
+  makeFirstCommit: route({
+    method: 'POST',
+    path: '/api/first-commit',
+    access: 'local',
+    body: z.strictObject({ rootPath: z.string().trim().min(1).max(1000), fingerprint: z.string().min(1).max(100), includeLarge: z.boolean() }),
+    response: ok,
+  }),
+  /** Looks at the committed files of a folder that is no project yet. Uses no agent. Refuses the folders that `addProject` refuses, with the same details, and gives up a scan that takes too long as `unavailable` with a SlowScan. */
+  scanFolder: route({
+    method: 'POST',
+    path: '/api/team-proposal/scan',
+    access: 'local',
+    body: z.strictObject(folderShape),
+    response: z.object({
+      scan: projectScanSchema,
+      /** The base branch, whose last commit was looked at. */
+      branch: z.string(),
+      /** Without the Manager. Empty for a folder that was never in the app. */
+      earlierRoles: z.array(earlierRoleSchema),
+      /** Which one `proposeTeam` would ask now. */
+      account: proposalAccountSchema.nullable(),
+      /** Why there is none. */
+      noAccount: z.string().nullable(),
+      /** The one that works on another proposal at this moment. After a reload the page knows it only from here. */
+      asking: proposalAccountSchema.nullable(),
+    }),
+  }),
+  /**
+   * Creates nothing. With an account it is one turn of its agent, which uses its quota; without one
+   * the team comes from the scan. Always answers with a team, and with `problem` when the agent
+   * gave none. `invalid` for a project without code when there is no goal; `busy` while an agent is
+   * asked already, with its ProposalAccount as details. Without an account it is never `busy`.
+   */
+  proposeTeam: route({
+    method: 'POST',
+    path: '/api/team-proposal',
+    access: 'local',
+    body: z.strictObject({
+      ...folderShape,
+      /** What the owner wants to build, in the owner's words. */
+      goal: z.string().trim().max(MAX_GOAL).optional(),
+      accountId: idSchema.nullable(),
+    }),
+    response: teamProposalSchema,
+  }),
+  /** Also for a question that another page asked. `proposeTeam` answers then with a team from the scan. Harmless when nothing is going on. */
+  stopTeamProposal: route({ method: 'DELETE', path: '/api/team-proposal', access: 'local', response: ok }),
+  getProject: route({ method: 'GET', path: '/api/projects/:id', access: 'device', params: byId, response: projectViewSchema }),
+  updateProject: route({
+    method: 'PATCH',
+    path: '/api/projects/:id',
+    access: 'device',
+    params: byId,
+    /**
+     * The approval mode has its own route, because only the PC may change it. For the same reason another
+     * device can only set the merge policy to `manual`: anything else is `forbidden`. With another policy,
+     * it can't set `leadReviews` to true either, here and for a task.
+     */
+    body: atLeastOne(
+      z.strictObject({
+        name: nameSchema.optional(),
+        /** The first change to `direct` makes that agent, with the accounts of the Manager. */
+        mode: projectModeSchema.optional(),
+        mergePolicy: mergePolicySchema.optional(),
+        /** Counts at once for all open tasks without a choice of their own, also for those in review. */
+        leadReviews: z.boolean().optional(),
+        maxTurnsPerHour: z.number().int().min(1).max(1000).optional(),
+      }),
+    ),
+    response: projectViewSchema,
+  }),
+  /** Tokens, never money. Changes with every turn that ends. */
+  projectUsage: route({ method: 'GET', path: '/api/projects/:id/usage', access: 'device', params: byId, response: projectUsageSchema }),
+  /** Counts from the next turn of each agent. */
+  setApprovalMode: route({
+    method: 'PUT',
+    path: '/api/projects/:id/approval-mode',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ mode: approvalModeSchema }),
+    response: projectViewSchema,
+  }),
+  /** Which ignored files new worktrees get. Local, because agents can then read them. Replaces the list. */
+  setCopyFiles: route({
+    method: 'PUT',
+    path: '/api/projects/:id/copy-files',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ files: z.array(z.string().trim().min(1).max(500)).max(50) }),
+    response: projectViewSchema,
+  }),
+  /** Ignored files in the owner's checkout that a project may need, such as `.env`. Names only, never content. */
+  copyFileCandidates: route({
+    method: 'GET',
+    path: '/api/projects/:id/copy-files/candidates',
+    access: 'local',
+    params: byId,
+    response: z.object({ files: z.array(z.string()) }),
+  }),
+  /** Rules for every role in the project. They apply from the next session of each agent. */
+  saveRules: route({
+    method: 'PUT',
+    path: '/api/projects/:id/rules',
+    access: 'device',
+    params: byId,
+    body: z.strictObject({ rules: z.string().max(20_000) }),
+    response: z.object({ rules: z.string() }),
+  }),
+  /** Only takes it out of the app. Never touches the repository. `busy` while a turn runs. */
+  removeProject: route({ method: 'DELETE', path: '/api/projects/:id', access: 'device', params: byId, response: ok }),
+  /** Reads minion.json from the base branch now. */
+  projectConfig: route({
+    method: 'GET',
+    path: '/api/projects/:id/config',
+    access: 'device',
+    params: byId,
+    response: z.object({
+      found: z.boolean(),
+      /** Null when the file is broken. */
+      config: projectConfigSchema.nullable(),
+      error: z.string().nullable(),
+    }),
+  }),
+  snapshot: route({
+    method: 'GET',
+    path: '/api/projects/:id/snapshot',
+    access: 'device',
+    params: byId,
+    response: projectSnapshotSchema,
+  }),
+  listRoles: route({
+    method: 'GET',
+    path: '/api/projects/:id/roles',
+    access: 'device',
+    params: byId,
+    response: z.object({ roles: z.array(roleSchema) }),
+  }),
+  /** Creates or replaces the role, bindings included. Of DIRECT_ROLE only the bindings and instructions count. `rule_broken` for a lead that can write, or a binding clash. */
+  saveRole: route({
+    method: 'PUT',
+    path: '/api/projects/:id/roles/:name',
+    access: 'device',
+    params: roleParams,
+    body: roleInputSchema,
+    response: roleSchema,
+  }),
+  /** `conflict` while tasks use it, `busy` while it answers the owner. The lead role can't be deleted. */
+  deleteRole: route({
+    method: 'DELETE',
+    path: '/api/projects/:id/roles/:name',
+    access: 'device',
+    params: roleParams,
+    response: ok,
+  }),
+
+  // Memory ------------------------------------------------------------------
+  /** Pinned first, then newest. `projectId`: its notes and those for all projects. Left out: only the latter. */
+  listNotes: route({
+    method: 'GET',
+    path: '/api/notes',
+    access: 'device',
+    query: z.object({ projectId: idSchema.optional(), q: z.string().max(200).optional() }),
+    response: z.object({ notes: z.array(noteSchema) }),
+  }),
+  /** `projectId` null: for all projects. `rule_broken` beyond MAX_NOTES. */
+  createNote: route({
+    method: 'POST',
+    path: '/api/notes',
+    access: 'device',
+    body: z.strictObject({ projectId: idSchema.nullable(), text: noteTextSchema, pinned: z.boolean().optional() }),
+    response: noteSchema,
+  }),
+  /** `approved` accepts a proposal. Editing a note keeps its author. */
+  updateNote: route({
+    method: 'PATCH',
+    path: '/api/notes/:id',
+    access: 'device',
+    params: byId,
+    body: atLeastOne(z.strictObject({ text: noteTextSchema.optional(), pinned: z.boolean().optional(), approved: z.literal(true).optional() })),
+    response: noteSchema,
+  }),
+  deleteNote: route({ method: 'DELETE', path: '/api/notes/:id', access: 'device', params: byId, response: ok }),
+
+  // Brain -------------------------------------------------------------------
+  projectGraph: route({
+    method: 'GET',
+    path: '/api/projects/:id/brain',
+    access: 'device',
+    params: byId,
+    /** Null before the first index. */
+    response: z.object({ status: brainStatusSchema, graph: projectGraphSchema.nullable() }),
+  }),
+  brainNode: route({
+    method: 'GET',
+    path: '/api/projects/:id/brain/nodes/:node',
+    access: 'device',
+    params: z.object({ id: idSchema, node: z.string().min(1).max(200) }),
+    response: brainNodeDetailSchema,
+  }),
+  searchProject: route({
+    method: 'GET',
+    path: '/api/projects/:id/search',
+    access: 'device',
+    params: byId,
+    query: z.object({ q: textSchema(500), limit: queryNumber().min(1).max(50).default(20) }),
+    response: z.object({ hits: z.array(searchHitSchema) }),
+  }),
+  /** Indexes the base branch again now. The result arrives as `brain.updated`. */
+  reindex: route({ method: 'POST', path: '/api/projects/:id/brain/index', access: 'device', params: byId, response: ok }),
+
+  // Phone access ------------------------------------------------------------
+  phoneAccess: route({ method: 'GET', path: '/api/phone-access', access: 'device', response: phoneAccessSchema }),
+  /** Sets up the route on the private network and checks it from outside. Repeat it after each fix. */
+  turnOnPhoneAccess: route({ method: 'POST', path: '/api/phone-access', access: 'local', response: phoneAccessSchema }),
+  /** Removes only the route this app made, and closes the remote port. Paired phones stay paired. */
+  turnOffPhoneAccess: route({ method: 'DELETE', path: '/api/phone-access', access: 'local', response: phoneAccessSchema }),
+
+  // Home network ------------------------------------------------------------
+  homeNetwork: route({ method: 'GET', path: '/api/home-network', access: 'device', response: homeNetworkSchema }),
+  /** Opens the port. Makes the certificate the first time. Repeat it after `failed`. */
+  turnOnHomeNetwork: route({ method: 'POST', path: '/api/home-network', access: 'local', response: homeNetworkSchema }),
+  /** Closes the port and cuts off who is connected. The certificate and the paired PCs stay. */
+  turnOffHomeNetwork: route({ method: 'DELETE', path: '/api/home-network', access: 'local', response: homeNetworkSchema }),
+  /** A new certificate for the addresses of now. Every other PC has to trust it again. */
+  renewHomeCertificate: route({ method: 'POST', path: '/api/home-network/certificate', access: 'local', response: homeNetworkSchema }),
+  /** A code to type on the other PC. `rule_broken` while the address is not on. */
+  createHomePairing: route({ method: 'POST', path: '/api/home-network/pairing', access: 'local', response: homePairingSchema }),
+
+  /** Withdraws the code that was not used yet. */
+  cancelHomePairing: route({ method: 'DELETE', path: '/api/home-network/pairing', access: 'local', response: ok }),
+
+  // Lead and conversation ---------------------------------------------------
+  /** A repeated key returns the first message. */
+  sendMessage: route({
+    method: 'POST',
+    path: '/api/projects/:id/messages',
+    access: 'device',
+    params: byId,
+    body: sendMessageSchema,
+    maxBytes: MAX_PICTURE_BODY_BYTES,
+    response: messageViewSchema,
+  }),
+  resumeLead: route({
+    method: 'POST',
+    path: '/api/projects/:id/lead/resume',
+    access: 'device',
+    params: byId,
+    response: projectViewSchema,
+  }),
+  /** Ends the lead's session. The next turn starts a new one from its handoff. `busy` while a turn runs. */
+  newLeadSession: route({
+    method: 'POST',
+    path: '/api/projects/:id/lead/new-session',
+    access: 'device',
+    params: byId,
+    response: ok,
+  }),
+  /** The same two for the conversation with another role. */
+  resumeRole: route({
+    method: 'POST',
+    path: '/api/projects/:id/roles/:name/resume',
+    access: 'device',
+    params: z.object({ id: idSchema, name: roleNameSchema }),
+    response: projectViewSchema,
+  }),
+  newRoleSession: route({
+    method: 'POST',
+    path: '/api/projects/:id/roles/:name/new-session',
+    access: 'device',
+    params: z.object({ id: idSchema, name: roleNameSchema }),
+    response: ok,
+  }),
+  listSessions: route({
+    method: 'GET',
+    path: '/api/projects/:id/sessions',
+    access: 'device',
+    params: byId,
+    query: z.object({ archived: queryFlag.default(false), q: z.string().max(200).optional() }),
+    response: z.object({ sessions: z.array(sessionViewSchema) }),
+  }),
+  timeline: route({
+    method: 'GET',
+    path: '/api/sessions/:id/timeline',
+    access: 'device',
+    params: byId,
+    query: z.object({
+      /** `nextBefore` of the page after it. Left out: the newest page. */
+      before: queryNumber().positive().optional(),
+      limit: queryNumber().min(1).max(TIMELINE_PAGE_MAX).default(TIMELINE_PAGE_DEFAULT),
+    }),
+    response: timelinePageSchema,
+  }),
+  /** Archiving ends the session. `busy` while a turn runs. */
+  updateSession: route({
+    method: 'PATCH',
+    path: '/api/sessions/:id',
+    access: 'device',
+    params: byId,
+    body: atLeastOne(z.strictObject({ title: nameSchema.optional(), archived: z.boolean().optional() })),
+    response: sessionViewSchema,
+  }),
+  /**
+   * Stops the running turn and keeps it stopped: a task gets an `owner_paused` hold, the lead
+   * or role is paused, both before the turn is told to end. `interrupted` is false when nothing was
+   * running; then nothing is paused either.
+   */
+  interruptSession: route({
+    method: 'POST',
+    path: '/api/sessions/:id/interrupt',
+    access: 'device',
+    params: byId,
+    response: z.object({ interrupted: z.boolean() }),
+  }),
+  /** The owner may also answer a question that was meant for the lead. `conflict` when it has an answer. */
+  answerQuestion: route({
+    method: 'POST',
+    path: '/api/questions/:id/answer',
+    access: 'device',
+    params: byId,
+    body: z.strictObject({ answer: textSchema(20_000) }),
+    response: questionViewSchema,
+  }),
+
+  // Tasks -------------------------------------------------------------------
+  createTask: route({
+    method: 'POST',
+    path: '/api/projects/:id/tasks',
+    access: 'device',
+    params: byId,
+    body: z.strictObject({
+      title: textSchema(200),
+      brief: textSchema(TASK_BRIEF_MAX_CHARS),
+      acceptance: textSchema(8000),
+      role: roleNameSchema,
+      /** Left out: change. Only a report can go to a role that may not write. */
+      kind: taskKindSchema.optional(),
+      dependsOn: z.array(idSchema).max(50).optional(),
+      priority: z.number().int().min(-100).max(100).optional(),
+      /** One that an account of the role has while its model is AUTO_MODEL. `invalid` otherwise. */
+      model: z.string().trim().min(1).max(100).optional(),
+      /** Left out: as in the project. */
+      leadReviews: z.boolean().optional(),
+      /** For its worker, such as how something should look. */
+      pictures: newPicturesSchema.optional(),
+    }),
+    maxBytes: MAX_PICTURE_BODY_BYTES,
+    response: taskViewSchema,
+  }),
+  getTask: route({ method: 'GET', path: '/api/tasks/:id', access: 'device', params: byId, response: taskDetailSchema }),
+  updateTask: route({
+    method: 'PATCH',
+    path: '/api/tasks/:id',
+    access: 'device',
+    params: byId,
+    body: atLeastOne(
+      z.strictObject({
+        priority: z.number().int().min(-100).max(100).optional(),
+        dependsOn: z.array(idSchema).max(50).optional(),
+        brief: textSchema(20_000).optional(),
+        /** The project's own value takes the task's choice back. */
+        leadReviews: z.boolean().optional(),
+      }),
+    ),
+    response: taskViewSchema,
+  }),
+  taskAction: route({
+    method: 'POST',
+    path: '/api/tasks/:id/actions',
+    access: 'device',
+    params: byId,
+    body: taskActionSchema,
+    response: taskViewSchema,
+  }),
+  /** From where the branch left the base to `headSha`. `not_found` while the task has no commit. */
+  taskDiff: route({
+    method: 'GET',
+    path: '/api/tasks/:id/diff',
+    access: 'device',
+    params: byId,
+    query: z.object({ path: z.string().min(1).optional(), cursor: z.string().min(1).optional() }),
+    response: diffPageSchema.extend({ flags: z.array(reviewFlagSchema) }),
+  }),
+  gateRunLog: route({
+    method: 'GET',
+    path: '/api/gate-runs/:id/log',
+    access: 'device',
+    params: byId,
+    query: z.object({ tail: queryNumber().min(1).max(5000).default(GATE_TAIL_LINES) }),
+    response: z.object({ run: gateRunViewSchema, lines: z.array(z.string()), truncated: z.boolean() }),
+  }),
+
+  // Holds and approvals -----------------------------------------------------
+  createHold: route({ method: 'POST', path: '/api/holds', access: 'device', body: createHoldSchema, response: holdViewSchema }),
+  releaseHold: route({ method: 'POST', path: '/api/holds/:id/release', access: 'device', params: byId, response: ok }),
+  /**
+   * `expired` when it is no longer pending. Merges need the `headSha` that was shown: `stale` for another one.
+   * `remember` also allows the same command from now on, in this project. Only on this PC, otherwise
+   * `forbidden`, and `rule_broken` for a request without `canRemember`.
+   */
+  decideApproval: route({
+    method: 'POST',
+    path: '/api/approvals/:id',
+    access: 'device',
+    params: byId,
+    body: z
+      .strictObject({ decision: z.enum(['allow', 'deny']), headSha: shaSchema.optional(), remember: z.literal(true).optional() })
+      .refine(({ decision, remember }) => !remember || decision === 'allow', 'Only an allowed command can be remembered'),
+    response: ok,
+  }),
+  /** Newest first. New ones come only from `decideApproval`. */
+  listCommandRules: route({
+    method: 'GET',
+    path: '/api/projects/:id/command-rules',
+    access: 'device',
+    params: byId,
+    response: z.object({ rules: z.array(commandRuleSchema) }),
+  }),
+  /** From any device, because it only makes the project stricter. Counts from the next command on. */
+  deleteCommandRule: route({ method: 'DELETE', path: '/api/command-rules/:id', access: 'device', params: byId, response: ok }),
+
+  // Accounts ----------------------------------------------------------------
+  listAccounts: route({
+    method: 'GET',
+    path: '/api/accounts',
+    access: 'device',
+    response: z.object({ accounts: z.array(accountViewSchema) }),
+  }),
+  /** Creates the account folder. Signing in is a separate step. */
+  addAccount: route({
+    method: 'POST',
+    path: '/api/accounts',
+    access: 'local',
+    body: z.strictObject({ provider: providerIdSchema, auth: authKindSchema, alias: nameSchema }),
+    response: accountViewSchema,
+  }),
+  updateAccount: route({
+    method: 'PATCH',
+    path: '/api/accounts/:id',
+    access: 'device',
+    params: byId,
+    body: atLeastOne(
+      z.strictObject({
+        alias: nameSchema.optional(),
+        enabled: z.boolean().optional(),
+        maxParallel: z.number().int().min(1).max(8).optional(),
+        monthlyBudgetUsd: z.number().positive().max(100_000).nullable().optional(),
+      }),
+    ),
+    response: accountViewSchema,
+  }),
+  /** Signs out, deletes the folder and drops its role bindings. `busy` while a turn runs. */
+  removeAccount: route({ method: 'DELETE', path: '/api/accounts/:id', access: 'local', params: byId, response: ok }),
+  /** Checks login, sandbox and quota now, and lifts `blocked`. `busy` while a turn runs on it. */
+  refreshAccount: route({
+    method: 'POST',
+    path: '/api/accounts/:id/refresh',
+    access: 'device',
+    params: byId,
+    response: accountViewSchema,
+  }),
+  /**
+   * Subscriptions only. `conflict` while another sign-in runs for the provider, `busy` while a
+   * turn runs on this account. The result arrives as `account.sign_in`.
+   */
+  startSignIn: route({
+    method: 'POST',
+    path: '/api/accounts/:id/sign-in',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ method: z.enum(['browser', 'terminal']).default('browser') }),
+    /** Set when the page still has to be opened. This response is the only place the link appears. */
+    response: z.object({ url: z.url().nullable() }),
+  }),
+  cancelSignIn: route({ method: 'DELETE', path: '/api/accounts/:id/sign-in', access: 'local', params: byId, response: ok }),
+  /** API-key accounts only. The key goes to the account's folder, never to the database, events or logs. */
+  setApiKey: route({
+    method: 'PUT',
+    path: '/api/accounts/:id/api-key',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ apiKey: z.string().trim().min(8).max(500) }),
+    response: accountViewSchema,
+  }),
+  /** Codex on Windows. `elevated` may open the administrator prompt on the PC. */
+  setUpSandbox: route({
+    method: 'POST',
+    path: '/api/accounts/:id/sandbox',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ mode: z.enum(['elevated', 'unelevated']) }),
+    response: accountViewSchema,
+  }),
+};
+
+export type Routes = typeof routes;
+export type RouteName = keyof Routes;
+
+type PartName = 'params' | 'query' | 'body';
+type PartKeys<N extends RouteName> = Extract<keyof Routes[N], PartName>;
+type SchemaAt<N extends RouteName, P> = P extends keyof Routes[N] ? (Routes[N][P] extends z.ZodType ? Routes[N][P] : never) : never;
+/** A part whose fields are all optional may be left out by the caller. */
+type OptionalParts<N extends RouteName> = {
+  [P in PartKeys<N>]: P extends 'query' ? ({} extends z.input<SchemaAt<N, P>> ? P : never) : never;
+}[PartKeys<N>];
+
+/** What the caller passes: only the parts this route has. */
+export type RouteInput<N extends RouteName> = {
+  [P in Exclude<PartKeys<N>, OptionalParts<N>>]: z.input<SchemaAt<N, P>>;
+} & { [P in OptionalParts<N>]?: z.input<SchemaAt<N, P>> };
+
+/** What the daemon's handler receives: parsed, with defaults filled in. */
+export type RouteRequest<N extends RouteName> = { [P in PartKeys<N>]: z.output<SchemaAt<N, P>> };
+export type RouteResponse<N extends RouteName> = z.output<Routes[N]['response']>;
+
+/** Path and query string for a request. Leaves out `undefined`; throws when a path part is missing. */
+export const buildUrl = <N extends RouteName>(name: N, input: Pick<RouteInput<N>, Extract<'params' | 'query', keyof RouteInput<N>>>): string => {
+  const { params = {}, query = {} } = input as { params?: Record<string, unknown>; query?: Record<string, unknown> };
+  const path = routes[name].path.replace(/:(\w+)/g, (_, key: string) => {
+    const value = params[key];
+    if (value === undefined || value === '') throw new Error(`Missing path part "${key}" for ${name}`);
+    return encodeURIComponent(String(value));
+  });
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) if (value !== undefined) search.set(key, String(value));
+  const text = search.toString();
+  return text ? `${path}?${text}` : path;
+};

@@ -1,0 +1,31 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-md;
+}
+
+.hint {
+  color: $color-ink-subtle;
+  line-height: 1.5;
+}
+
+.problem {
+  color: $color-danger-ink;
+  font-weight: $weight-medium;
+  line-height: 1.5;
+}
+
+.waiting,
+.link,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+}
+
+.actions {
+  flex-wrap: wrap;
+}

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- viewport-fit for safe areas; resizes-content keeps the composer above a phone keyboard. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#131315" media="(prefers-color-scheme: dark)" />
+    <meta name="referrer" content="no-referrer" />
+    <!-- Tells the desktop app that this page leaves room for the window controls. Keep in sync with TITLE_AREA_MARK. -->
+    <meta name="minion-title-area" content="1" />
+    <link rel="icon" type="image/svg+xml" href="/src/assets/mark.svg" />
+    <link rel="stylesheet" href="/src/styles/global.scss" />
+    <title>MINION</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

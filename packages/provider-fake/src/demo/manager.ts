@@ -1,0 +1,154 @@
+import type { FakeContext, FakeScript, FakeStep } from '../script.ts';
+import { sawPictures, say, think } from './pace.ts';
+import { goalOf, ownerMessage, planFor } from './plan.ts';
+import { readBoard, readCreatedId, readDiff, readReport, type Board, type BoardTask } from './results.ts';
+
+const FINISHED = new Set(['merged', 'accepted', 'closed', 'cancelled']);
+
+const answers = (questions: Board['questions']): FakeStep[] =>
+  questions.flatMap(({ id, body }): FakeStep[] => [
+    say(`A worker asks: ${body}\n\nI can decide that without you.`),
+    { type: 'mcp', tool: 'answer_worker', input: { questionId: id, answer: 'Keep it short and friendly. One line per fact, no exclamation marks.' } },
+  ]);
+
+/** A line that was added and is marked as unfinished. */
+const unfinished = (patch: string): string | null => /^\+(?!\+\+).*\bTODO:?\s*(.*)$/m.exec(patch)?.[1]?.trim() ?? null;
+
+const verdict = ({ id, title }: BoardTask, { saved, memory }: FakeContext): FakeStep[] => {
+  const { headSha, patch, files } = readDiff(saved.get(`diff-${id}`));
+  if (headSha === null) return [say(`I could not read the changes of "${title}", so I leave it in review.`)];
+  // Where the owner merges, an approved task stays in review, and this agent is woken for other reasons too.
+  memory.set(`reviewed ${id}`, headSha);
+  const missing = unfinished(patch);
+  if (missing !== null) {
+    return [
+      say(`"${title}" is not finished. The change itself says what is missing: ${missing}`),
+      { type: 'mcp', tool: 'request_changes', input: { taskId: id, feedback: `Not finished yet: ${missing}. Do it and remove the TODO. The rest is fine.` } },
+    ];
+  }
+  const changed = files.length > 0 ? files.join(', ') : 'the changes';
+  return [
+    say(`I read ${changed}. "${title}" does what the task asks for.`),
+    { type: 'mcp', tool: 'approve_task', input: { taskId: id, headSha, note: 'Read the whole diff. It meets the acceptance criteria.' } },
+  ];
+};
+
+/** It has no diff to read, and nothing to approve. */
+const unchanged = ({ id, title }: BoardTask): FakeStep[] => [
+  say(`"${title}" changed nothing, and nothing had to change.`),
+  { type: 'mcp', tool: 'close_task', input: { taskId: id, note: 'Nothing had to change: everything is already as the task asks for it.' } },
+];
+
+const verdictOnReport = ({ id, title }: BoardTask, { saved }: FakeContext): FakeStep[] => {
+  const report = readReport(saved.get(`report-${id}`));
+  if (report === null) return [say(`I could not read the report of "${title}", so I leave it in review.`)];
+  return [
+    say(`I read the report "${title}". It answers what I asked, so the others can build on it.`),
+    { type: 'mcp', tool: 'accept_report', input: { taskId: id, reportId: report.id } },
+  ];
+};
+
+const review = (task: BoardTask): FakeStep[] => {
+  if (task.isReport) {
+    return [
+      { type: 'mcp', tool: 'get_task', input: { taskId: task.id }, saveAs: `report-${task.id}` },
+      think(1500),
+      { type: 'next', steps: context => verdictOnReport(task, context) },
+    ];
+  }
+  if (task.headSha === null) return unchanged(task);
+  return [
+    { type: 'mcp', tool: 'get_diff', input: { taskId: task.id }, saveAs: `diff-${task.id}` },
+    think(1500),
+    { type: 'next', steps: context => verdict(task, context) },
+  ];
+};
+
+const reviews = (tasks: BoardTask[], { memory }: FakeContext): FakeStep[] =>
+  tasks.filter(({ id, state, headSha }) => state === 'review' && (headSha === null || memory.get(`reviewed ${id}`) !== headSha)).flatMap(review);
+
+/** "Hello" and "How far are you?" are not goals. */
+const isGoal = (message: string): boolean => !message.endsWith('?') && (message.split(/\s+/).length >= 3 || message.length >= 15);
+
+/** Only what isn't on the board yet: after an interrupted turn some of the tasks may already exist. */
+const delegate = (message: string, board: Board): FakeStep[] => {
+  const goal = goalOf(message);
+  const plan = planFor(goal, board.roles);
+  if (plan.length === 0) return [say('Nobody here can take a task. Add a role to the team first, then tell me the goal again.')];
+  const existing = new Map(board.tasks.map(({ title, id }) => [title, id]));
+  if (plan.every(({ title }) => existing.has(title))) return [];
+
+  const ids = plan.map(({ title }) => existing.get(title) ?? null);
+  const create = plan.flatMap(({ after, ...task }, place): FakeStep[] =>
+    ids[place] !== null
+      ? []
+      : [
+          {
+            type: 'next',
+            steps: () => {
+              const dependsOn = after.flatMap(earlier => ids[earlier] ?? []);
+              return [{ type: 'mcp', tool: 'create_task', input: { ...task, ...(dependsOn.length > 0 ? { dependsOn } : {}) }, saveAs: `task-${place}`, required: true }];
+            },
+          },
+          {
+            type: 'next',
+            steps: ({ saved }) => {
+              ids[place] = readCreatedId(saved.get(`task-${place}`));
+              // Without it the order of the tasks would be lost, and nobody would notice.
+              return ids[place] === null ? [{ type: 'error', text: 'create_task did not say the id of the new task' }] : [];
+            },
+          },
+          think(600),
+        ],
+  );
+  const list = plan.map(({ title, role, model, after }) => `- ${title} (${role}${model === undefined ? '' : ` with ${model}`}${after.length > 0 ? `, after ${after.map(earlier => plan[earlier]!.title.split(':')[0]).join(' and ')}` : ''})`);
+  return [
+    say(`I split "${goal.title}" into ${plan.length} tasks, each for the role that fits.`),
+    ...create,
+    { type: 'mcp', tool: 'save_note', input: { text: `The files of "${goal.title}" are in src/${goal.slug}, one file per task, so that tasks can run side by side.` } },
+    say(`This is the plan:\n\n${list.join('\n')}\n\nThe team starts now. I will tell you when something needs you.`),
+    { type: 'done', text: `Planned ${plan.length} tasks for "${goal.title}".` },
+  ];
+};
+
+const report = ({ tasks }: Board, { memory }: FakeContext): FakeStep[] => {
+  if (tasks.length === 0) return [say('The board is empty. Tell me what you want to have, and I will plan it.')];
+  const stuck = tasks.filter(({ state }) => state === 'needs_owner');
+  const open = tasks.filter(({ state }) => !FINISHED.has(state));
+  const approved = open.filter(({ id, state, headSha }) => state === 'review' && headSha !== null && memory.get(`reviewed ${id}`) === headSha);
+  const others = open.filter(task => !stuck.includes(task) && !approved.includes(task));
+  const parts = [
+    open.length === 0 ? `All ${tasks.length} tasks are finished.` : `${tasks.length - open.length} of ${tasks.length} tasks are finished.`,
+    ...(approved.length > 0 ? [`Ready for you to approve: ${approved.map(({ title }) => title).join('; ')}.`] : []),
+    ...(others.length > 0 ? [`Still open: ${others.map(({ title }) => title).join('; ')}.`] : []),
+    ...(stuck.length > 0 ? [`These need you: ${stuck.map(({ title }) => title).join('; ')}.`] : []),
+  ];
+  return [say(parts.join(' '))];
+};
+
+/** Looks at the board and does what is next there, so it can go on from any state, also after a restart. */
+export const managerScript: FakeScript = {
+  name: 'demo-manager',
+  match: { role: 'lead' },
+  steps: [
+    think(1500),
+    { type: 'mcp', tool: 'get_board', input: {}, saveAs: 'board', required: true },
+    {
+      type: 'next',
+      steps: context => {
+        const board = readBoard(context.saved.get('board'));
+        const message = ownerMessage(context.request.prompt);
+        const urgent = [...answers(board.questions), ...reviews(board.tasks, context)];
+        const planned = message !== null && isGoal(message) ? delegate(message, board) : [];
+        const seen = sawPictures(context.request);
+        if (planned.length > 0) return [...seen, ...urgent, ...planned];
+        return [
+          ...seen,
+          ...urgent,
+          ...(urgent.length > 0 ? [{ type: 'mcp', tool: 'get_board', input: {}, saveAs: 'board' } satisfies FakeStep] : []),
+          { type: 'next', steps: later => report(readBoard(later.saved.get('board')), later) },
+        ];
+      },
+    },
+  ],
+};

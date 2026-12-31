@@ -1,0 +1,42 @@
+import type { ApprovalView, Id, TaskAction } from '@orc/contracts';
+import { useAction } from 'hooks/useAction';
+import * as React from 'react';
+import { DecisionsService } from 'services/Decisions';
+import { ProjectsService } from 'services/Projects';
+
+type Outcome = Promise<boolean>;
+
+/**
+ * The owner's answers to agents. Each resolves false when it failed, after telling the user.
+ * What is decided disappears through the event stream, not through the caller.
+ */
+export const useDecisions: () => {
+  busy: boolean;
+  decide: (approval: ApprovalView, decision: DecisionsService.Decision) => Outcome;
+  /** Allows a command and always allows it from now on. */
+  remember: (approval: ApprovalView) => Outcome;
+  answer: (questionId: Id, answer: string) => Outcome;
+  releaseHold: (holdId: Id) => Outcome;
+  startTesting: (projectId: Id) => Outcome;
+  act: (taskId: Id, action: TaskAction) => Outcome;
+  /** `role`: the Manager's or another one's conversation. */
+  resumeChat: (projectId: Id, role: string) => Outcome;
+  startNewChat: (projectId: Id, role: string) => Outcome;
+} = () => {
+  const { busy, run } = useAction();
+  const [service] = React.useState(() => new DecisionsService());
+  const [projects] = React.useState(() => new ProjectsService());
+  const attempt = async (action: () => Promise<void>) => (await run(action)) !== null;
+
+  return {
+    busy,
+    decide: (approval, decision) => attempt(() => service.decide(approval, decision)),
+    remember: approval => attempt(() => service.remember(approval)),
+    answer: (questionId, answer) => attempt(() => service.answer(questionId, answer)),
+    releaseHold: holdId => attempt(() => service.releaseHold(holdId)),
+    startTesting: projectId => attempt(() => service.startTesting(projectId)),
+    act: (taskId, action) => attempt(() => service.act(taskId, action)),
+    resumeChat: (projectId, role) => attempt(() => projects.resumeChat(projectId, role)),
+    startNewChat: (projectId, role) => attempt(() => projects.startNewChat(projectId, role)),
+  };
+};

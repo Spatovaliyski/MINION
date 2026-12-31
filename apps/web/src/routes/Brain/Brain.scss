@@ -1,0 +1,233 @@
+@use 'styles/variables' as *;
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-md;
+  // The map gives way first, but never so far that nothing can be seen on it.
+  min-height: min-content;
+  padding: 0 $space-xl $space-sm;
+  // Also the background in full screen, which would be black otherwise.
+  background: $color-surface;
+
+  @include compact {
+    gap: $space-sm;
+    padding: $space-sm $space-lg $space-2xs;
+  }
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-md;
+}
+
+.search {
+  flex: 1;
+  max-width: $dialog-width;
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+.note {
+  color: $color-ink-subtle;
+}
+
+// Dark in both themes. The shared components inside take their colours from these properties,
+// so they are given the dark ones here instead of being styled a second time.
+.stage {
+  @each $name, $value in $dark {
+    --color-#{$name}: #{$value};
+  }
+
+  --color-ink-muted: #{$brain-meta};
+  --color-surface-tile: #{$brain-panel-active};
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 2 * $code-max-height;
+  // Its size comes from the page alone: the list scrolls in here, however long it is.
+  contain: size;
+  overflow: hidden;
+  background: $brain-bg;
+  border-radius: $radius-xl;
+  color: $brain-label;
+  color-scheme: dark;
+
+  @include compact {
+    min-height: $code-max-height + $strip-height;
+  }
+}
+
+.header {
+  position: relative;
+  // Dragging the map also works where its title is.
+  z-index: 1;
+  flex: none;
+  // No wider than its text, because the map fades out behind it.
+  align-self: flex-start;
+  padding: $space-lg $space-lg $space-sm;
+  pointer-events: none;
+
+  @include compact {
+    padding: $space-md $space-md $space-xs;
+  }
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  color: $brain-title;
+  font-size: $font-body;
+  font-weight: $weight-semibold;
+}
+
+.counts {
+  margin-top: $space-2xs;
+  color: $brain-meta;
+  font-size: $font-sm;
+}
+
+.center,
+.fill {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+}
+
+.fill {
+  max-width: $dialog-width;
+  margin: 0 auto;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: $space-sm $space-lg $space-lg;
+
+  @include compact {
+    padding: $space-sm $space-md $space-lg;
+  }
+}
+
+// Beside the panel, or above it on a phone, so no row is out of reach.
+.with-panel {
+  padding-right: $drawer-width + 2 * $space-lg;
+
+  @include compact {
+    padding-right: $space-md;
+    padding-bottom: $code-max-height + $strip-height;
+  }
+}
+
+.arranging {
+  position: absolute;
+  bottom: $space-2xl * 2;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  padding: $space-xs $space-md;
+  background: $brain-panel;
+  border: $border-width solid $brain-panel-border;
+  border-radius: $radius-pill;
+  color: $brain-label;
+  font-size: $font-sm;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.legend {
+  position: absolute;
+  bottom: $space-lg;
+  left: $space-lg;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2xs $space-lg;
+  margin: 0;
+  padding: 0;
+  color: $brain-label;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+  list-style: none;
+  pointer-events: none;
+
+  > li::before {
+    display: inline-block;
+    width: $dot-size;
+    height: $dot-size;
+    margin-right: $space-xs;
+    border-radius: $radius-pill;
+    content: '';
+  }
+
+  span {
+    margin-left: $space-2xs;
+    color: $brain-meta;
+    font-family: $font-family-mono;
+    font-size: $font-xs;
+    font-weight: $weight-regular;
+  }
+
+  @include compact {
+    bottom: $space-md;
+    left: $space-md;
+    flex-direction: column;
+  }
+}
+
+.skill::before {
+  background: $brain-skill;
+}
+
+.feature::before {
+  background: $brain-feature;
+}
+
+.live::before {
+  background: $brain-title;
+}
+
+.footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 $space-md;
+  min-height: $control-height-sm;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+
+  @include compact {
+    justify-content: space-between;
+  }
+
+  @include touch {
+    // The small button stays small under a finger otherwise.
+    > button {
+      min-height: $touch-target;
+    }
+  }
+}
+
+.amount {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: $space-xs;
+  white-space: nowrap;
+
+  // The time and the button then share a line of their own.
+  @include compact {
+    flex-basis: 100%;
+  }
+}

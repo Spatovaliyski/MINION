@@ -1,0 +1,66 @@
+@use 'styles/variables' as *;
+
+// The element too, to be stronger than IconButton's square. Looks like components/ui/Select.
+button.field,
+button.text {
+  justify-content: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  color: $color-ink;
+  text-align: left;
+}
+
+button.field {
+  gap: $space-sm;
+  width: 100%;
+  min-height: $control-height;
+  padding: $space-2xs $chevron-inset $space-2xs $control-inset;
+  border-color: $color-border-control;
+  background: $color-surface-field;
+
+  &:disabled {
+    opacity: 0.5;
+  }
+
+  // Shown at the border as in the other fields, and not by the ground as in a button.
+  &:hover:enabled {
+    border-color: $color-ink-placeholder;
+    background: $color-surface-field;
+  }
+
+  &[aria-expanded='true'],
+  &[aria-expanded='true']:hover:enabled {
+    border-color: $color-accent-bar;
+    background: $color-surface-field;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+    font-size: $font-touch-input;
+  }
+}
+
+button.text {
+  width: auto;
+  min-height: $control-height-sm;
+  padding: 0 $space-sm;
+  font-size: $font-md;
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.chosen {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex: none;
+  color: $color-ink-muted;
+}

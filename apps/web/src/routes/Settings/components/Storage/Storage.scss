@@ -1,0 +1,109 @@
+@use 'styles/variables' as *;
+
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  padding: $space-md $space-lg;
+}
+
+.total {
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.measured {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+// Native progress, because widths can't be set without inline styles.
+.bar {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: $bar-height;
+  overflow: hidden;
+  border: 0;
+  border-radius: $radius-pill;
+  background: $color-track;
+
+  &::-webkit-progress-bar {
+    background: $color-track;
+  }
+
+  &::-webkit-progress-value {
+    background: $color-accent-bar;
+    border-radius: $radius-pill;
+  }
+
+  &::-moz-progress-bar {
+    background: $color-accent-bar;
+    border-radius: $radius-pill;
+  }
+}
+
+// The two vendor selectors can't share a rule: a browser drops a list it half knows.
+.isOver {
+  .bar::-webkit-progress-value {
+    background: $color-danger-bar;
+  }
+
+  .bar::-moz-progress-bar {
+    background: $color-danger-bar;
+  }
+}
+
+.over {
+  color: $color-danger-ink;
+  font-weight: $weight-medium;
+}
+
+.parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, #{$card-min-width - $space-lg}), 1fr));
+  column-gap: $space-xl;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.part {
+  display: flex;
+  justify-content: space-between;
+  gap: $space-md;
+  padding: $space-2xs 0;
+  color: $color-ink-body;
+}
+
+.size {
+  flex: none;
+  color: $color-ink;
+  font-variant-numeric: tabular-nums;
+}
+
+.status {
+  display: block;
+  color: $color-ink;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.limit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: $space-sm;
+}
+
+// The message below may be wider than the field, so it is lined up with its end.
+.number {
+  align-items: flex-end;
+
+  input {
+    width: $field-width-narrow;
+  }
+}

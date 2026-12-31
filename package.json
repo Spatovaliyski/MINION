@@ -1,0 +1,33 @@
+{
+  "name": "minion",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": ">=24.16"
+  },
+  "scripts": {
+    "start": "pnpm install --frozen-lockfile && pnpm build && tsx apps/daemon/src/index.ts",
+    "check": "node scripts/check.mjs",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "test": "node scripts/test.mjs",
+    "test:quick": "vitest run --project unit --project web",
+    "test:system": "vitest run --maxWorkers 6 --project system",
+    "test:app": "vitest run --maxWorkers 6 --project app",
+    "test:crash": "vitest run --maxWorkers 4 --project crash",
+    "boundaries": "node scripts/check-boundaries.mjs",
+    "dev": "pnpm -r --parallel --filter @orc/daemon --filter @orc/web dev",
+    "build": "pnpm --filter @orc/web build",
+    "desktop": "pnpm --filter @orc/desktop start",
+    "desktop:build": "pnpm --filter @orc/desktop dist",
+    "bump": "node scripts/bump.mjs",
+    "pin-agents": "node scripts/pin-agents.mjs"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2",
+    "@types/node": "^24",
+    "tsx": "4.23.16",
+    "vitest": "5.1.2"
+  }
+}

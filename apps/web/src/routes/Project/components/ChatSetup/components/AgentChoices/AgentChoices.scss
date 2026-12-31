@@ -1,0 +1,26 @@
+@use 'styles/variables' as *;
+
+.choices {
+  // Holds the labels that are only read out, which would otherwise make what is around it scroll.
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.choice {
+  min-width: 0;
+}
+
+.columns .choice {
+  flex: 1 1 0;
+}
+
+// Quieter than the model that it belongs to.
+.effort select:not(:hover, :open) {
+  color: $color-ink-muted;
+}
+
+.note {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}

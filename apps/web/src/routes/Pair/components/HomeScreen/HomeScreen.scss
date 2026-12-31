@@ -1,0 +1,15 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  color: $color-ink-subtle;
+  line-height: 1.5;
+}
+
+.heading {
+  color: $color-ink;
+  font-size: $font-md;
+  font-weight: $weight-semibold;
+}

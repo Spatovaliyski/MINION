@@ -1,0 +1,90 @@
+@use 'styles/variables' as *;
+
+// Fixed, so that a long goal is cut off in place of pushing the numbers out.
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    padding: $space-sm $space-xs;
+    border-top: $border-width solid $color-border;
+    color: $color-ink-body;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  // A number broken in two reads as two.
+  td {
+    white-space: nowrap;
+  }
+
+  tr > :first-child {
+    padding-left: $space-lg;
+    text-align: left;
+  }
+
+  tr > :last-child {
+    padding-right: $space-lg;
+  }
+
+  thead th {
+    width: $table-number-width;
+    border-top: 0;
+    color: $color-ink-muted;
+    font-size: $font-sm;
+    font-weight: $weight-medium;
+
+    &:first-child {
+      width: $table-name-width;
+    }
+  }
+
+  tbody th {
+    color: $color-ink;
+    font-weight: $weight-medium;
+  }
+}
+
+.table .latest th {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+// One line each, as a message can be long.
+.goal th {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+// Who used the goal's tokens: set in below it, quieter and with no lines between.
+.table .part {
+  th,
+  td {
+    padding-top: 0;
+    border-top: 0;
+    color: $color-ink-muted;
+    font-weight: normal;
+  }
+
+  th {
+    padding-left: $space-2xl;
+  }
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+  padding: $space-md $space-lg;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.warning {
+  color: $color-warn-ink;
+}

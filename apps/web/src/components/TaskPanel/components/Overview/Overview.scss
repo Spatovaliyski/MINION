@@ -1,0 +1,85 @@
+@use 'styles/variables' as *;
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: 0;
+}
+
+.title {
+  color: $color-ink;
+  font-size: $font-md;
+  font-weight: $weight-semibold;
+}
+
+.hint {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+  line-height: 1.5;
+}
+
+.dependencies {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// A link in a row is neutral.
+.link {
+  color: $color-ink;
+}
+
+.dependency {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+  overflow-wrap: anywhere;
+}
+
+.handoff {
+  padding: $space-md;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-lg;
+
+  > summary {
+    color: $color-ink;
+    font-weight: $weight-semibold;
+    cursor: pointer;
+  }
+}
+
+.parts {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+  padding-top: $space-md;
+  line-height: 1.5;
+
+  h4 {
+    margin: 0 0 $space-2xs;
+    color: $color-ink;
+    font-size: $font-md;
+    font-weight: $weight-medium;
+  }
+
+  ul {
+    margin: 0;
+    padding-left: $space-xl;
+  }
+
+  code {
+    font-family: $font-family-mono;
+    font-size: $font-sm;
+  }
+}
+
+// Written by an agent.
+.plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

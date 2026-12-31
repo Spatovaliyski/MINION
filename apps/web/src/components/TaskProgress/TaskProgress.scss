@@ -1,0 +1,96 @@
+@use 'styles/variables' as *;
+
+.progress {
+  display: flex;
+  min-width: 0;
+}
+
+.inline {
+  align-items: center;
+  gap: $space-sm;
+
+  .bar {
+    flex: none;
+    gap: $progress-gap;
+    min-width: $progress-width;
+
+    // In a narrow top bar the words stay and the blocks go. Elsewhere there is no such container.
+    @container top-bar (max-width: #{$header-progress-width}) {
+      display: none;
+    }
+  }
+
+  .block {
+    flex: 1 0 $progress-block-min;
+    height: $bar-height;
+  }
+}
+
+.wide {
+  flex-direction: column;
+  gap: $space-sm;
+
+  .bar {
+    gap: $progress-gap-wide;
+  }
+
+  .block {
+    flex: 1;
+    height: $progress-height;
+  }
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: $space-md;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  color: $color-ink;
+  font-weight: $weight-medium;
+  overflow-wrap: anywhere;
+}
+
+.words {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bar {
+  display: flex;
+}
+
+.block {
+  border-radius: $radius-bar;
+}
+
+.agent {
+  background: $color-accent-bar;
+}
+
+.pipe {
+  background: $color-pipe-bar;
+}
+
+.you {
+  background: $color-warn-bar;
+}
+
+.done {
+  background: $color-ok;
+}
+
+.broken {
+  background: $color-danger-bar;
+}
+
+// What nobody works on yet is the empty part of the bar.
+.nobody {
+  background: $color-border-control;
+}

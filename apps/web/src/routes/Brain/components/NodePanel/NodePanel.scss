@@ -1,0 +1,95 @@
+@use 'sass:color';
+@use 'styles/variables' as *;
+
+.content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-md;
+  color: $brain-label;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+
+  > * {
+    max-width: 100%;
+  }
+
+  a {
+    color: $brain-title;
+  }
+}
+
+.root,
+.feature,
+.skill {
+  font-size: $font-xs;
+  font-weight: $weight-medium;
+}
+
+.root {
+  color: $brain-root;
+}
+
+.feature {
+  // The colour of the cells is too dark for small text.
+  color: color.mix($brain-feature, $brain-title, 65%);
+}
+
+.skill {
+  color: $brain-skill;
+}
+
+.heading {
+  margin: 0 0 $space-2xs;
+  color: $brain-meta;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  @include touch {
+    gap: 0;
+
+    // The links are stacked, so each needs a line of its own that a finger can hit.
+    a {
+      display: inline-flex;
+      align-items: center;
+      min-height: $touch-target;
+    }
+  }
+}
+
+.more {
+  margin-left: -$space-md;
+}
+
+.task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 $space-sm;
+}
+
+.note {
+  color: $brain-meta;
+  font-size: $font-sm;
+}
+
+.path {
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+}
+
+.waiting {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: $space-sm;
+}

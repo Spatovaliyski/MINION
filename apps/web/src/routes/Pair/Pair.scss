@@ -1,0 +1,56 @@
+@use 'styles/variables' as *;
+
+.page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  // Clear of the notch and the home indicator of a phone.
+  padding: calc(#{$space-lg} + env(safe-area-inset-top)) calc(#{$space-lg} + env(safe-area-inset-right))
+    calc(#{$space-lg} + env(safe-area-inset-bottom)) calc(#{$space-lg} + env(safe-area-inset-left));
+  background: $color-surface-sidebar;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-lg;
+  width: min(#{$dialog-width}, 100%);
+  padding: $space-2xl $space-xl;
+  font-size: $font-body;
+  line-height: 1.5;
+}
+
+.title {
+  color: $color-ink;
+  font-size: $font-title;
+  font-weight: $weight-semibold;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-md;
+  width: 100%;
+
+  // The field takes the whole width, the button only what it needs.
+  > div {
+    align-self: stretch;
+  }
+}
+
+.working {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+}
+
+.error {
+  padding: $space-md;
+  border-radius: $radius-lg;
+  background: $color-danger-soft;
+  color: $color-danger-ink;
+}

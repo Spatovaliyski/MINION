@@ -1,0 +1,73 @@
+@use 'styles/variables' as *;
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+  // Asked of an agent, so it is that agent's move.
+  border-color: $color-accent-bar;
+}
+
+.yours {
+  border-color: $color-warn-bar;
+
+  .header > svg {
+    color: $color-warn-ink;
+  }
+}
+
+.header {
+  display: flex;
+  gap: $space-sm;
+  color: $color-ink;
+
+  > svg {
+    flex: none;
+    // In the middle of the first line.
+    margin-top: $space-2xs;
+  }
+}
+
+.body {
+  min-width: 0;
+  line-height: 1.5;
+  // Written by an agent, so plain text with its own line breaks.
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-sm;
+}
+
+.option {
+  padding-block: $space-xs;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: $space-sm;
+
+  > :first-child {
+    align-self: stretch;
+  }
+}
+
+.answered {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}

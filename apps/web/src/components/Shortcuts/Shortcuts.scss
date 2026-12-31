@@ -1,0 +1,33 @@
+@use 'styles/variables' as *;
+
+.list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: $space-md $space-lg;
+  align-items: center;
+  margin: 0;
+
+  dt {
+    display: flex;
+    gap: $space-2xs;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.key {
+  padding: 0 $space-xs;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-xs;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+  line-height: $line-md;
+}
+
+.note {
+  margin: $space-lg 0 0;
+  color: $color-ink-muted;
+  line-height: $line-sm;
+}

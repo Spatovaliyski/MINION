@@ -1,0 +1,61 @@
+@use 'styles/variables' as *;
+
+// Nothing to say is no line of the group either. Hidden, it would not be announced.
+.state:empty {
+  border-top: 0;
+}
+
+.warning {
+  color: $color-warn-ink;
+  overflow-wrap: anywhere;
+}
+
+.addresses {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    display: flex;
+    align-items: center;
+    gap: $space-sm;
+  }
+
+  code {
+    min-width: 0;
+    color: $color-ink;
+    font-family: $font-family-mono;
+    overflow-wrap: anywhere;
+  }
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  margin: 0;
+  padding: $space-md $space-lg $space-md $space-2xl;
+  color: $color-ink-body;
+  line-height: $line-md;
+}
+
+.command {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  margin-top: $space-xs;
+  padding: $space-sm $space-md;
+  border-radius: $radius-md;
+  background: $color-surface-field;
+
+  > code {
+    flex: 1;
+    min-width: 0;
+    font-family: $font-family-mono;
+    font-size: $font-sm;
+    overflow-wrap: anywhere;
+  }
+}

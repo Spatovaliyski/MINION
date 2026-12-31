@@ -1,0 +1,511 @@
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { APP_NAME, APP_SLUG, OrcError, type GitPort, type Platform, type Sha } from '@orc/contracts';
+import { clone, type CloneOptions, type CloneResult } from './clone.ts';
+import { DEFAULT_PAGE_CHARS, diffPage, listFiles } from './diff.ts';
+import { dirtyFiles, dropMerge, isHeldOpen, putBack, refuseLinksOut, settleFolders, statusOf } from './files.ts';
+import { firstCommit, isUnborn, looseFiles, type FirstCommit, type LooseFiles } from './first.ts';
+import { copyIgnored, listCopyCandidates } from './ignored.ts';
+import { createSerializer } from './lock.ts';
+import type { WorktreeEntry } from './parse.ts';
+import { folderKey } from './paths.ts';
+import { createRunner, failure, WRITE_TIMEOUT_MS, type SafeSession, type Session, SHA } from './runner.ts';
+import { CHECK_LOCK, createWorktrees, UNFINISHED } from './worktrees.ts';
+
+export interface GitOptions {
+  platform: Pick<Platform, 'exec' | 'findProgram' | 'minimalEnv' | 'removeDir' | 'spawn'>;
+  /** The path from the settings, read again for each command. */
+  gitPath?: () => string | null;
+  /** Author and committer of every commit made here. */
+  identity?: { name: string; email: string };
+  pageChars?: number;
+  /** How long to wait for programs that still use a worktree which is to be removed. */
+  removeWaitMs?: number;
+}
+
+/** What the daemon needs besides the port. */
+export interface Git extends GitPort {
+  /**
+   * With `branch`, refuses with `rule_broken` unless the worktree is on exactly this branch, and
+   * `details` holds `expected` and `actual` (null when on none). An agent can switch branches in
+   * its worktree, and its work would land on the wrong one.
+   */
+  commitAll(cwd: string, message: string, branch?: string): Promise<Sha | null>;
+  /**
+   * Ignored files of the owner's checkout that `copyIgnored` would take, at most 200, `.env` files
+   * first. Leaves out folders that tools fill, such as node_modules. Names only.
+   */
+  copyCandidates(repo: string): Promise<string[]>;
+  /**
+   * After a crash, before `mergeBaseInto` is repeated: takes the worktree back to its last commit,
+   * whatever the interrupted merge of `base` left. Changes nothing when that merge was complete.
+   * Never once a worker has begun to resolve conflicts, because it drops what the worker did.
+   */
+  undoMerge(cwd: string, base: Sha): Promise<void>;
+  /** Into an empty folder, from an address that `cloneAddressProblem` allows. Never asks for anything. */
+  clone(address: string, folder: string, options: CloneOptions): Promise<CloneResult>;
+  /** Whether the repository whose top folder this is has no commit at all. */
+  isUnborn(folder: string): Promise<boolean>;
+  /** Of a folder without a repository or without a commit, which stays as it is. Null when there is too much to list. */
+  looseFiles(folder: string, exclude: readonly string[]): Promise<LooseFiles | null>;
+  /** Makes the first commit, of these files, and the repository where there is none. */
+  firstCommit(folder: string, commit: FirstCommit): Promise<void>;
+}
+
+/** Not the owner's name: the history shows which commits the app made. */
+const IDENTITY = { name: APP_NAME, email: `${APP_SLUG}@localhost` };
+
+const WRITE = { timeoutMs: WRITE_TIMEOUT_MS };
+const IN_PROGRESS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'];
+
+/** For the few small files that are read again and again, such as the project's configuration. */
+const MAX_KEPT_FILES = 200;
+const MAX_KEPT_CHARS = 256 * 1024;
+
+const requireSha = (...shas: string[]) => {
+  for (const sha of shas) if (!SHA.test(sha)) throw new OrcError('invalid', `Not a full commit SHA: ${sha}`);
+};
+const requireBranch = (branch: string) => {
+  if (!/^[^-\s][^\s]*$/.test(branch)) throw new OrcError('invalid', `Not a valid branch name: ${branch}`);
+};
+
+/**
+ * Where a branch of the project folder is, from Git's own file and without starting a program.
+ * The daemon asks this all the time. Null when only Git can tell: for a worktree, a branch that
+ * is packed or stands for another one, another way to store branches, or a name with odd parts.
+ */
+const branchOnDisk = async (repo: string, branch: string): Promise<Sha | null> => {
+  if (!/^[\p{L}\p{N}_-]+(?:[./][\p{L}\p{N}_-]+)*$/u.test(branch)) return null;
+  const gitDir = path.join(repo, '.git');
+  try {
+    if (!(await stat(gitDir)).isDirectory()) return null;
+    const sha = (await readFile(path.join(gitDir, 'refs', 'heads', ...branch.split('/')), 'utf8')).trim();
+    return SHA.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+};
+
+const ifNotFound = (error: unknown): null => {
+  if (error instanceof OrcError && error.code === 'not_found') return null;
+  throw error;
+};
+
+/** The files that Git names, each on its own line after a tab, when it refuses to overwrite them. */
+const filesInMessage = (stderr: string): string[] =>
+  stderr.split(/\r?\n/).filter(line => line.startsWith('\t')).map(line => line.slice(1).replace(/\/$/, ''));
+
+export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = DEFAULT_PAGE_CHARS, removeWaitMs = 10_000 }: GitOptions): Git => {
+  const runner = createRunner({ platform, identity, ...(gitPath ? { gitPath } : {}) });
+  const serialize = createSerializer();
+  const worktrees = createWorktrees({ platform, removeWaitMs });
+
+  /** The configuration is read when it is this job's turn, not when the job was queued. */
+  const write = async <T>(cwd: string, job: (session: SafeSession) => Promise<T>): Promise<T> => {
+    const session = await runner.open(cwd);
+    return serialize(session.repoKey, async () => job(await runner.makeSafe(session)));
+  };
+
+  /** Committing or merging in the owner's own checkout would take their unfinished work along. */
+  const requireLinked = (session: Session) => {
+    if (!session.linked) throw new OrcError('invalid', `This is the project folder itself, not a worktree: ${session.root}`);
+  };
+
+  const refSha = async (session: Session, ref: string): Promise<Sha | null> => {
+    const result = await session.run(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { allow: [1] });
+    return result.code === 0 ? result.stdout.trim() : null;
+  };
+  const headSha = async (session: Session): Promise<Sha> => {
+    const sha = await refSha(session, 'HEAD');
+    if (sha === null) throw new OrcError('not_found', `This repository has no commit yet: ${session.root}`);
+    return sha;
+  };
+  const inProgress = async (session: Session): Promise<boolean> => {
+    for (const ref of IN_PROGRESS) if ((await refSha(session, ref)) !== null) return true;
+    return false;
+  };
+  const isAncestor = async (session: Session, ancestor: Sha, descendant: Sha): Promise<boolean> =>
+    (await session.run(['merge-base', '--is-ancestor', ancestor, descendant], { allow: [1] })).code === 0;
+
+  /**
+   * Null on a detached HEAD. Follows a branch that only stands for another one, because that
+   * other one is where a commit would go.
+   */
+  const currentBranch = async (session: Session): Promise<string | null> => {
+    const head = await session.run(['symbolic-ref', '--quiet', 'HEAD'], { allow: [1] });
+    return head.code === 0 ? head.stdout.trim().replace(/^refs\/heads\//, '') : null;
+  };
+  const requireOnBranch = async (session: Session, expected: string) => {
+    const actual = await currentBranch(session);
+    if (actual === expected) return;
+    throw new OrcError(
+      'rule_broken',
+      `Nothing was committed, because this worktree is on ${actual === null ? 'no branch' : `the branch ${actual}`} instead of ${expected}`,
+      { expected, actual },
+    );
+  };
+  /** Commits on a detached HEAD belong to no branch and would be lost with the worktree. */
+  const hasLooseCommits = async (session: Session): Promise<boolean> => {
+    if ((await currentBranch(session)) !== null) return false;
+    const refs = await session.run(['for-each-ref', '--count=1', '--contains', await headSha(session), '--format=%(refname)']);
+    return refs.stdout.trim() === '';
+  };
+
+  /** A rebase moves its branch only at the end, and fails there when the branch has moved in between. */
+  const isRebasing = async (checkout: string, branch: string): Promise<boolean> => {
+    const names = await runner.run(checkout, ['rev-parse', '--path-format=absolute', '--git-path', 'rebase-merge/head-name', '--git-path', 'rebase-apply/head-name']);
+    for (const file of names.stdout.trimEnd().split(/\r?\n/)) {
+      if ((await readFile(file, 'utf8').catch(() => '')).trim() === `refs/heads/${branch}`) return true;
+    }
+    return false;
+  };
+
+  /** An index entry can be marked so that Git no longer reports changes to its file. */
+  const revealHiddenFiles = async (session: SafeSession) => {
+    const sparse = session.config.some(({ scope, key, value }) => scope !== 'command' && key === 'core.sparsecheckout' && value === 'true');
+    const lines = (await session.run(['ls-files', '-v', '-z'])).stdout.split('\0');
+    const reveal = async (option: string, isHidden: (tag: string) => boolean) => {
+      const files = lines.filter(line => line !== '' && isHidden(line[0]!)).map(line => `${line.slice(2)}\0`);
+      if (files.length > 0) await session.run(['update-index', option, '-z', '--stdin'], { input: files.join('') });
+    };
+    await reveal('--no-assume-unchanged', tag => tag >= 'a' && tag <= 'z');
+    if (!sparse) await reveal('--no-skip-worktree', tag => tag.toUpperCase() === 'S');
+  };
+
+  /** A commit never changes, so neither does a file in it, nor that it has none of that name. */
+  const committed = new Map<string, { text: string | null }>();
+  const readCommitted = async (repo: string, sha: Sha, file: string): Promise<string | null> => {
+    const tree = await runner.run(repo, ['ls-tree', '-z', '--full-tree', sha, file]);
+    const [meta = '', name] = (tree.stdout.split('\0')[0] ?? '').split('\t');
+    const [, type, blob] = meta.split(' ');
+    if (name !== file || type !== 'blob' || !blob) return null;
+    return (await runner.run(repo, ['cat-file', 'blob', blob])).stdout;
+  };
+
+  return {
+    clone: (address, folder, options) => clone(runner, platform, address, folder, options),
+    isUnborn: folder => isUnborn(runner, folder),
+    looseFiles: (folder, exclude) => looseFiles(runner, folder, exclude),
+    firstCommit: (folder, commit) => firstCommit(runner, platform, folder, commit),
+
+    inspect: async folder => {
+      if ((await folderKey(folder)) === null) return null;
+      const top = await runner.run(folder, ['rev-parse', '--show-toplevel'], { allow: 'any' });
+      if (top.code !== 0) {
+        if (/not a git repository|must be run in a work tree|cannot use bare repository/.test(top.stderr)) return null;
+        // For example a folder that belongs to another user. The owner can solve that, so it must not look like "no repository".
+        throw failure('read this repository', top);
+      }
+      const root = top.stdout.trimEnd();
+      const head = await runner.run(root, ['symbolic-ref', '--quiet', 'HEAD'], { allow: [1] });
+      const branches = await runner.run(root, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads']);
+      return {
+        root,
+        currentBranch: head.code === 0 ? head.stdout.trim().replace(/^refs\/heads\//, '') : null,
+        branches: branches.stdout.split('\n').map(line => line.trim()).filter(line => line !== ''),
+      };
+    },
+
+    head: async (cwd, ref = 'HEAD') => {
+      requireBranch(ref);
+      const onDisk = ref === 'HEAD' || SHA.test(ref) ? null : await branchOnDisk(cwd, ref);
+      if (onDisk !== null) return onDisk;
+      const quick = await runner.commitAt(cwd, ref === 'HEAD' || SHA.test(ref) ? ref : `refs/heads/${ref}`);
+      if (quick !== null) return quick;
+      const session = await runner.open(cwd);
+      // Git itself prefers a tag of the same name, so an agent could redirect "main" with a tag.
+      const sha = (ref === 'HEAD' || SHA.test(ref) ? null : await refSha(session, `refs/heads/${ref}`)) ?? (await refSha(session, ref));
+      if (sha === null) throw new OrcError('not_found', `There is no commit at ${ref}`);
+      return sha;
+    },
+
+    readFileAt: async (repo, sha, file) => {
+      requireSha(sha);
+      const key = `${repo}\0${sha}\0${file}`;
+      const known = committed.get(key);
+      if (known !== undefined) return known.text;
+      const text = await readCommitted(repo, sha, file);
+      if ((text?.length ?? 0) <= MAX_KEPT_CHARS) {
+        if (committed.size >= MAX_KEPT_FILES) committed.delete(committed.keys().next().value as string);
+        committed.set(key, { text });
+      }
+      return text;
+    },
+
+    addWorktree: (repo, dir, branch, base) =>
+      write(repo, async session => {
+        requireSha(base);
+        requireBranch(branch);
+        const there = await worktrees.makeRoom(session, dir);
+        // An earlier call did this, but the daemon stopped before it could note it down.
+        if (there?.branch === branch) return;
+        if (there) throw new OrcError('conflict', `Another worktree is already in ${dir}`);
+
+        if ((await refSha(session, `refs/heads/${branch}`)) !== null) {
+          const elsewhere = (await worktrees.list(session)).find(entry => entry.branch === branch);
+          if (elsewhere) throw new OrcError('conflict', `The branch ${branch} is already checked out in ${elsewhere.path}`);
+          await session.run(['worktree', 'add', '--quiet', dir, branch], WRITE);
+          return;
+        }
+        const added = await session.run(['worktree', 'add', '--quiet', '--no-track', '-b', branch, dir, base], { ...WRITE, allow: 'any' });
+        if (added.code !== 0) {
+          // Otherwise the next attempt would reuse it with an old base. Only deleted while it still is at `base`.
+          await session.run(['update-ref', '-d', `refs/heads/${branch}`, base], { allow: 'any' });
+          throw failure('create the worktree', added);
+        }
+      }),
+
+    removeWorktree: (repo, dir) =>
+      write(repo, async session => {
+        await worktrees.requirePlace(dir);
+        const found = await worktrees.at(session, dir);
+        const present = (await folderKey(dir)) !== null;
+        if (!found) {
+          if (present) throw new OrcError('invalid', `This is not a worktree of the project: ${dir}`);
+          return { removed: true, dirty: false };
+        }
+        const { entry, main } = found;
+        if (main) throw new OrcError('invalid', 'The project folder itself is never removed');
+        if (entry.locked !== null && entry.locked !== UNFINISHED) throw new OrcError('conflict', `This worktree is locked: ${dir}`);
+
+        if (present && entry.locked === null) {
+          const worktree = await runner.openSafely(dir);
+          if (worktree.repoKey !== session.repoKey) throw new OrcError('conflict', `This worktree now points to another repository: ${dir}`);
+          await revealHiddenFiles(worktree);
+          if ((await dirtyFiles(runner, worktree)).length > 0 || (await inProgress(worktree)) || (await hasLooseCommits(worktree))) {
+            return { removed: false, dirty: true };
+          }
+        }
+        return { removed: await worktrees.remove(session, dir, entry), dirty: false };
+      }),
+
+    addCheckWorktree: (repo, dir, sha) =>
+      write(repo, async session => {
+        requireSha(sha);
+        // Also one of our own: it holds what earlier gates left, so it has to be removed first.
+        if (await worktrees.makeRoom(session, dir)) throw new OrcError('conflict', `Another worktree is already in ${dir}`);
+        await session.run(['worktree', 'add', '--quiet', '--detach', '--lock', '--reason', CHECK_LOCK, dir, sha], WRITE);
+      }),
+
+    leaveBranch: (repo, gitDir, sha) =>
+      write(repo, async session => {
+        requireSha(sha);
+        await session.run([`--git-dir=${gitDir}`, 'update-ref', '--no-deref', 'HEAD', sha]);
+      }),
+
+    isSparse: async repo => {
+      const session = await runner.open(repo);
+      return (await session.run(['config', '--type=bool', '--get', 'core.sparseCheckout'], { allow: [1] })).stdout.trim() === 'true';
+    },
+
+    missingFrom: async (repo, base, sha) => {
+      requireSha(base);
+      requireSha(sha);
+      const session = await runner.openSafely(repo);
+      const { stdout } = await session.run(['cherry', '-v', '--abbrev=40', base, sha]);
+      return [...stdout.matchAll(/^\+ ([0-9a-f]{40,}) (.*?)\r?$/gm)].map(([, id = '', subject = '']) => ({ sha: id, subject }));
+    },
+
+    removeCheckWorktree: (repo, dir) =>
+      write(repo, async session => {
+        await worktrees.requirePlace(dir);
+        const present = (await folderKey(dir)) !== null;
+        const found = await worktrees.at(session, dir);
+        if (!found) {
+          if (present) throw new OrcError('invalid', `This is not a worktree of the project: ${dir}`);
+          return true;
+        }
+        const { entry, main } = found;
+        if (main) throw new OrcError('invalid', 'The project folder itself is never removed');
+        if (entry.branch !== null) throw new OrcError('conflict', `This worktree is on the branch ${entry.branch}, so it is not removed: ${dir}`);
+        if (!entry.detached || entry.locked !== CHECK_LOCK) throw new OrcError('invalid', `This worktree was not made for checks: ${dir}`);
+        // What Git lists can be out of date. The folder has the last word, unless a gate broke its link to Git.
+        const inside = present ? await runner.open(dir).catch(ifNotFound) : null;
+        if (inside && (inside.repoKey !== session.repoKey || (await currentBranch(inside)) !== null)) {
+          throw new OrcError('conflict', `This folder now belongs to a branch or another repository, so it is not removed: ${dir}`);
+        }
+        return worktrees.remove(session, dir, entry);
+      }),
+
+    copyIgnored: (repo, dir, files) =>
+      write(repo, async session => {
+        const worktree = await runner.openSafely(dir);
+        requireLinked(worktree);
+        if (worktree.repoKey !== session.repoKey) throw new OrcError('invalid', `This is not a worktree of the project: ${dir}`);
+        return copyIgnored(session, worktree, files);
+      }),
+
+    copyCandidates: async repo => listCopyCandidates(await runner.openSafely(repo)),
+
+    status: async cwd => ({ dirty: await dirtyFiles(runner, await runner.openSafely(cwd)) }),
+
+    commitAll: (cwd, message, branch) =>
+      write(cwd, async session => {
+        requireLinked(session);
+        // Git refuses a message with a NUL, and an agent may have written it.
+        const text = message.replaceAll('\0', '');
+        if (text.trim() === '') throw new OrcError('invalid', 'A commit needs a message');
+        if (branch !== undefined) await requireOnBranch(session, branch);
+        await revealHiddenFiles(session);
+        // One that is already deleted in the index needs nothing more, and Git refuses it when a folder has taken its place.
+        const found = (await statusOf(session)).filter(change => change.code !== 'D ');
+        // A deleted file brings nothing in, unless only the other side of a merge deleted it.
+        await refuseLinksOut(session, found.filter(change => !/^[^UD]D$/.test(change.code)).map(change => change.path));
+        const settled = await settleFolders(session, found.filter(change => /U|AA|DD/.test(change.code)).map(change => change.path));
+        const changes = found.filter(change => !settled.has(change.path));
+        const nested = changes.filter(change => change.code === '??' && change.path.endsWith('/')).map(change => change.path);
+        if (nested.length > 0) {
+          // Git would record only a pointer, and the files would be lost with the worktree.
+          throw new OrcError('rule_broken', `These folders contain a Git repository of their own, so their files can't be committed: ${nested.join(', ')}`, { folders: nested });
+        }
+        if (changes.length > 0) {
+          // Not `git add`, which runs `git status` inside submodules, where their own configuration can start programs.
+          const added = await session.run(['update-index', '--add', '--remove', '--replace', '-z', '--stdin'], {
+            ...WRITE,
+            input: changes.map(change => `${change.path}\0`).join(''),
+            allow: 'any',
+          });
+          if (added.code !== 0) {
+            // A program that still writes to a file goes away by itself. Other reasons need the worker or the owner.
+            const inUse = /Permission denied|resource busy/i.test(added.stderr);
+            throw new OrcError(inUse ? 'busy' : 'rule_broken', failure('add every file', added).message);
+          }
+          // Names that Git refuses, such as nul on Windows, are only skipped with a message.
+          const skipped = [...added.stderr.matchAll(/^Ignoring path (.+?)\r?$/gm)].map(match => match[1]!);
+          if (skipped.length > 0) {
+            throw new OrcError('rule_broken', `Git can't record files with these names, so delete or rename them: ${skipped.join(', ')}`, { files: skipped });
+          }
+        }
+        const merging = (await refSha(session, 'MERGE_HEAD')) !== null;
+        const staged = (await session.run(['diff-index', '--cached', '--quiet', 'HEAD', '--'], { allow: [1] })).code === 1;
+        if (!merging && !staged) return null;
+        await session.run(['commit', '--quiet', '--no-verify', '--no-gpg-sign', '--no-signoff', '--no-status', '--cleanup=whitespace', '--file=-'], { ...WRITE, input: text });
+        return headSha(session);
+      }),
+
+    mergeBaseInto: (cwd, base, { keepConflicts = false } = {}) =>
+      write(cwd, async session => {
+        requireSha(base);
+        requireLinked(session);
+        // Undoing a failed merge could otherwise not tell the two apart.
+        if ((await inProgress(session)) || (await dirtyFiles(runner, session)).length > 0) {
+          throw new OrcError('conflict', 'This worktree has uncommitted changes. Commit them before merging');
+        }
+        // Only files that differ can be written, so other links are in nobody's way.
+        const differ = await session.run(['diff-tree', '-r', '-z', '--name-only', '--no-renames', 'HEAD', base]);
+        await refuseLinksOut(session, differ.stdout.split('\0'));
+        const merge = await session.run(
+          ['merge', '--quiet', '--no-edit', '--ff', '--commit', '--no-squash', '--no-stat', '--no-log', '--no-autostash', '--no-verify', '--no-gpg-sign', '--no-verify-signatures', '--no-signoff', '--strategy=ort', base],
+          { ...WRITE, allow: 'any' },
+        );
+        if (merge.code === 0) return { ok: true, sha: await headSha(session) };
+
+        const unmerged = (await session.run(['ls-files', '--unmerged', '-z'])).stdout.split('\0').filter(line => line !== '');
+        const conflicts = [...new Set(unmerged.map(line => line.slice(line.indexOf('\t') + 1)))].sort();
+        if (conflicts.length > 0 && keepConflicts) return { ok: false, conflicts };
+        // Git itself can't undo a conflict between a file and a folder, or a merge that stopped while it wrote files.
+        const undone = (await refSha(session, 'MERGE_HEAD')) !== null && (await session.run(['merge', '--abort'], { ...WRITE, allow: 'any' })).code === 0;
+        if (!undone) await dropMerge(session, await headSha(session), base);
+        if (conflicts.length > 0) return { ok: false, conflicts };
+        const failed = failure('merge the base branch', merge);
+        throw isHeldOpen(merge.stderr) ? new OrcError('busy', `Another program holds files open in ${session.root}. ${failed.message}`) : failed;
+      }),
+
+    undoMerge: (cwd, base) =>
+      write(cwd, async session => {
+        requireSha(base);
+        requireLinked(session);
+        const differ = await session.run(['diff-tree', '-r', '-z', '--name-only', '--no-renames', 'HEAD', base]);
+        await refuseLinksOut(session, differ.stdout.split('\0'));
+        await dropMerge(session, await headSha(session), base);
+      }),
+
+    fastForward: (repo, branch, from, to) =>
+      write(repo, async session => {
+        requireSha(from, to);
+        requireBranch(branch);
+        const ref = `refs/heads/${branch}`;
+        const current = async (): Promise<Sha> => {
+          const sha = await refSha(session, ref);
+          if (sha === null) throw new OrcError('not_found', `There is no branch ${branch}`);
+          return sha;
+        };
+        const before = await current();
+        // Also when a call before a crash had already done it.
+        if (before === to) return { ok: true };
+        const isForward = await isAncestor(session, from, to);
+        if (before !== from) {
+          // The owner may have committed on top of what an earlier call had already done.
+          if (isForward && (await isAncestor(session, to, before))) return { ok: true };
+          return { ok: false, why: 'base_moved', actual: before };
+        }
+        if (!isForward) throw new OrcError('invalid', `This is not a fast-forward of ${branch}`);
+
+        const all = await worktrees.list(session);
+        for (const entry of all) {
+          if (!entry.detached || (await folderKey(entry.path)) === null || !(await isRebasing(entry.path, branch))) continue;
+          return { ok: false, why: 'dirty_checkout', files: await dirtyFiles(runner, await runner.openSafely(entry.path)), checkout: entry.path };
+        }
+        const holders = all.filter(entry => entry.branch === branch);
+        const present: WorktreeEntry[] = [];
+        for (const entry of holders) {
+          if ((await folderKey(entry.path)) !== null) present.push(entry);
+          else if (entry.locked !== null) throw new OrcError('conflict', `${branch} is checked out in a folder that can't be reached now: ${entry.path}`);
+        }
+        if (present.length > 1) throw new OrcError('conflict', `${branch} is checked out in more than one folder: ${present.map(entry => entry.path).join(', ')}`);
+        const checkout = present[0]?.path;
+
+        if (checkout === undefined) {
+          const moved = await session.run(['update-ref', '-m', `${APP_SLUG}: merge`, ref, to, from], { allow: 'any' });
+          if (moved.code === 0) return { ok: true };
+          const actual = await current();
+          if (actual !== from) return { ok: false, why: 'base_moved', actual };
+          throw failure(`move ${branch}`, moved);
+        }
+
+        const owner = await runner.openSafely(checkout);
+        const dirtyBefore = await dirtyFiles(runner, owner);
+        const merge = await owner.run(
+          // Without --no-overwrite-ignore Git replaces ignored files, such as the owner's .env, without a word.
+          ['merge', '--ff-only', '--no-overwrite-ignore', '--no-autostash', '--no-stat', '--no-verify-signatures', to],
+          { ...WRITE, allow: 'any' },
+        );
+        const after = await current();
+        if (after === to) return { ok: true };
+        if (after !== from) return { ok: false, why: 'base_moved', actual: after };
+        if (merge.code === 0) throw new OrcError('conflict', `Another branch was checked out in ${checkout} during the merge`);
+
+        const files = filesInMessage(merge.stderr);
+        if (files.length > 0) return { ok: false, why: 'dirty_checkout', files, checkout };
+        if (await inProgress(owner)) return { ok: false, why: 'dirty_checkout', files: dirtyBefore, checkout };
+        await putBack(owner, await listFiles(owner.run, from, to), to, new Set(dirtyBefore));
+        if (isHeldOpen(merge.stderr)) {
+          throw new OrcError('busy', `Another program holds files open in ${checkout}. ${failure('update them', merge).message}`);
+        }
+        throw failure(`fast-forward ${branch}`, merge);
+      }),
+
+    isAncestor: async (repo, ancestor, descendant) => {
+      requireSha(ancestor, descendant);
+      return isAncestor(await runner.open(repo), ancestor, descendant);
+    },
+
+    mergeBase: async (repo, a, b) => {
+      requireSha(a, b);
+      const result = await runner.run(repo, ['merge-base', a, b], { allow: [1] });
+      return result.code === 0 ? result.stdout.trim() : null;
+    },
+
+    log: async (repo, from, to, limit) => {
+      requireSha(from, to);
+      if (limit < 1) return [];
+      const { stdout } = await runner.run(repo, ['log', '-z', `--max-count=${Math.floor(limit)}`, '--format=%H %s', '--no-show-signature', '--no-patch', '--no-color', `${from}..${to}`]);
+      return stdout.split('\0').filter(line => line !== '').map(line => ({ sha: line.slice(0, line.indexOf(' ')), subject: line.slice(line.indexOf(' ') + 1) }));
+    },
+
+    diff: async (repo, from, to, options = {}) => {
+      requireSha(from, to);
+      return diffPage((args, runOptions) => runner.run(repo, args, runOptions), from, to, { ...options, pageChars: options.pageChars ?? pageChars });
+    },
+  };
+};

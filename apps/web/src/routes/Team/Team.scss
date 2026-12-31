@@ -1,0 +1,34 @@
+@use 'styles/variables' as *;
+
+// The roles, and below them the rules for all of them.
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xl;
+  padding-top: $space-sm;
+
+  @include compact {
+    gap: $space-lg + $space-2xs;
+    padding-top: $space-lg;
+  }
+}
+
+.roles {
+  // Measured by the rows of the roles, which change their layout with it.
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: $space-xl;
+  min-width: 0;
+}
+
+.ready {
+  color: $color-ink-muted;
+  line-height: $line-md;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+}

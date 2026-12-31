@@ -1,0 +1,48 @@
+@use 'styles/variables' as *;
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+  margin: 0;
+  padding-left: $space-xl;
+
+  > li > * + * {
+    margin-top: $space-sm;
+  }
+}
+
+.hint {
+  color: $color-ink-muted;
+}
+
+// Read aloud or compared pair by pair, so it wraps between the pairs only.
+.fingerprints {
+  margin-bottom: 0;
+
+  dt {
+    color: $color-ink-muted;
+    font-size: $font-sm;
+  }
+
+  dd {
+    margin: 0 0 $space-sm;
+    color: $color-ink;
+    font-family: $font-family-mono;
+  }
+}
+
+.code {
+  color: $color-ink;
+  font-family: $font-family-mono;
+  font-size: $font-dialog;
+  font-weight: $weight-semibold;
+  letter-spacing: 0.08em;
+}
+
+.added {
+  padding: $space-md;
+  border-radius: $radius-lg;
+  background: $color-ok-soft;
+  color: $color-ok-ink;
+}

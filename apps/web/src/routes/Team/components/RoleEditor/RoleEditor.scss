@@ -1,0 +1,285 @@
+@use 'styles/variables' as *;
+
+// What the role is at the left, who does it and what it is told at the right. One under the other
+// where the two don't fit beside each other. The dialog scrolls as a whole.
+.form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: $space-2xl;
+  min-width: 0;
+}
+
+.settings,
+.work {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings {
+  flex: 1 1 $editor-settings-width;
+  gap: $space-lg + $space-2xs;
+}
+
+.work {
+  flex: 2 1 $editor-work-width;
+  gap: $space-md + $text-gap;
+}
+
+// Grows with its text, so that only the dialog scrolls. Browsers that can't do that keep the rows.
+.rules textarea {
+  field-sizing: content;
+  min-height: $editor-rules-height;
+  resize: none;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+}
+
+// As the legends of the groups.
+.label {
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  // A legend is no flex item, so the gap doesn't reach it.
+  legend {
+    padding: 0;
+    margin-bottom: $space-xs;
+    color: $color-ink;
+    font-weight: $weight-medium;
+  }
+}
+
+.assignment {
+  gap: $space-md + $text-gap;
+
+  legend {
+    margin-bottom: $text-gap;
+  }
+}
+
+.toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-xs;
+}
+
+// A real checkbox that looks like a button that stays in: the mark says whether it is on.
+.toggle {
+  // Holds the checkbox, which is out of sight.
+  position: relative;
+  display: flex;
+  min-width: 0;
+  cursor: pointer;
+
+  > input {
+    @include visually-hidden;
+  }
+
+  > span {
+    display: flex;
+    align-items: center;
+    gap: $space-2xs;
+    min-width: 0;
+    min-height: $control-height-sm;
+    padding: $space-2xs $control-inset;
+    border-radius: $radius-xs;
+    background: $color-hover;
+    color: $color-ink-muted;
+    font-size: $font-sm;
+    font-weight: $weight-medium;
+    overflow-wrap: anywhere;
+
+    > svg {
+      flex: none;
+    }
+
+    @include touch {
+      min-height: $touch-target;
+    }
+  }
+
+  > input:checked + span {
+    background: $color-selected;
+    color: $color-ink;
+  }
+
+  > input:focus-visible + span {
+    outline: $focus-width solid $color-accent;
+    outline-offset: $focus-width;
+  }
+}
+
+// Measured by its own width: an account takes one line only where there is room for it.
+.rows {
+  container-type: inline-size;
+  border-radius: $radius-lg;
+  background: $color-hover;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  // Where it is narrow, the name takes what the buttons leave, and the model and the effort share the
+  // line below.
+  li {
+    // Holds the labels that are only read out, which would otherwise make the dialog scroll.
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: $control-inset;
+    padding: $control-inset $space-sm $control-inset $space-md;
+  }
+
+  // Ends the first line. Without it the model would move up beside a name that can shrink.
+  li::after {
+    content: '';
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  li + li {
+    border-top: $border-width solid $color-border;
+  }
+}
+
+.account {
+  grid-area: account;
+  flex: 1 1 0;
+}
+
+// The field's own box goes away, so that the hint about the model can take the whole width.
+.model.model {
+  display: contents;
+
+  > span {
+    grid-area: model;
+  }
+
+  > div {
+    grid-area: note;
+    order: 3;
+    flex-basis: 100%;
+    margin-top: $space-xs;
+  }
+}
+
+// The second line: as wide as each other.
+.model > span,
+.effort {
+  order: 2;
+  flex: 1 1 40%;
+  min-width: 0;
+}
+
+.effort {
+  grid-area: effort;
+}
+
+.moves {
+  grid-area: moves;
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+}
+
+.model > span,
+.effort {
+  margin-top: $space-sm;
+}
+
+@container (min-width: #{$editor-row}) {
+  .list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) $editor-model-width $editor-effort-width auto;
+    grid-template-areas:
+      'account model effort moves'
+      'note note note note';
+  }
+
+  .list li::after {
+    content: none;
+  }
+
+  .model > span,
+  .effort {
+    margin-top: 0;
+  }
+}
+
+.below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-md;
+}
+
+// The button of a menu, which is made for an icon alone, as a button with words.
+.add.add {
+  gap: $space-xs;
+  width: auto;
+  min-height: $control-height;
+  padding: 0 $space-md;
+  background: $color-hover;
+  border-color: $color-border;
+  color: $color-ink;
+  font-weight: $weight-medium;
+
+  &:hover {
+    background: $color-selected;
+  }
+}
+
+.notes {
+  display: flex;
+  flex: 1 1 $editor-note-width;
+  flex-direction: column;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.hint {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.error {
+  color: $color-danger-ink;
+  font-size: $font-sm;
+}
+
+// At the start of the dialog's foot, away from what saves.
+.delete {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-xs $space-md;
+  min-width: 0;
+}
+
+// The reason takes lines of its own, so that the buttons beside it don't grow as tall as it is.
+@include compact {
+  .used {
+    flex-basis: 100%;
+  }
+}

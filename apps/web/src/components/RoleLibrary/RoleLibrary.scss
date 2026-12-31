@@ -1,0 +1,65 @@
+@use 'styles/variables' as *;
+
+.none {
+  margin-top: $space-lg;
+  color: $color-ink-subtle;
+}
+
+.group {
+  margin-top: $space-lg;
+
+  h3 {
+    margin-bottom: $space-sm;
+    color: $color-ink-subtle;
+    font-size: $font-sm;
+    font-weight: $weight-semibold;
+  }
+
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: $space-xs;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.role {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  width: 100%;
+  padding: $space-sm $space-md;
+  border: $border-width solid $color-border;
+  border-radius: $radius-lg;
+  background: $color-surface-raised;
+  color: $color-ink-body;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    border-color: $color-ink-placeholder;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-xs $space-sm;
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.summary {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+  line-height: 1.5;
+}

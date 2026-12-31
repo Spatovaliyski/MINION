@@ -1,0 +1,49 @@
+appId: app.minion.desktop
+productName: MINION
+electronVersion: 45.8.2
+# The only native library ships as a ready-made file, staged by scripts/build.mjs.
+npmRebuild: false
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+# Where the app looks for new versions, and what makes electron-builder write the latest*.yml files
+# that name them. Also written as APP_REPOSITORY in packages/contracts/src/app.ts.
+publish:
+  provider: github
+  owner: Spatovaliyski
+  repo: MINION
+directories:
+  output: release
+files:
+  - dist/**
+  - package.json
+extraResources:
+  - { from: stage/apps, to: apps }
+  - { from: stage/node, to: node }
+  - { from: stage/icon.png, to: icon.png }
+electronFuses:
+  # The daemon has a Node of its own, so Electron never has to act as one.
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  # The cookie that lets this computer give orders to the agents. It can't be switched off again.
+  enableCookieEncryption: true
+win:
+  icon: stage/icon.png
+  target: nsis
+nsis:
+  oneClick: true
+  perMachine: false
+mac:
+  icon: stage/icon.png
+  category: public.app-category.developer-tools
+  # People open the dmg. The apps update themselves from the zip.
+  target: [dmg, zip]
+  # Without a certificate, electron-builder.unsigned.yml takes these back. See docs/releasing.md.
+  forceCodeSigning: true
+  hardenedRuntime: true
+  notarize: true
+# Only the app and the Applications folder. A picture or an icon of its own would be a hidden file
+# inside, and whoever lets Finder show hidden files sees it lying there.
+dmg:
+  icon: null
+  backgroundColor: '#ffffff'
+  window: { x: 400, y: 530, width: 540, height: 380 }

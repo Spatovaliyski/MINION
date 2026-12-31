@@ -1,0 +1,51 @@
+# How MINION works inside
+
+What it does for its owner, and why: `docs/PLAN.md`. The packages and who changes them: `AGENTS.md`.
+
+## The parts of the daemon
+
+`apps/daemon/src/app.ts` creates every service and connects them. Nothing else does.
+
+| Folder | What it does |
+| --- | --- |
+| `apps/daemon/src/http` | Fastify server, routes, the event stream to the pages, the built page |
+| `apps/daemon/src/access` | Paired devices, one-time codes, tokens |
+| `apps/daemon/src/phone`, `apps/daemon/src/home` | The doors for other devices: over Tailscale, and in the home network |
+| `apps/daemon/src/accounts` | Sign-in, limits and checks of Claude and Codex accounts |
+| `apps/daemon/src/turns` | The dispatcher starts what may run, the runner carries out one turn, approvals |
+| `apps/daemon/src/lead` | Conversations without a task: the Manager's, those with other roles, the one agent without a team |
+| `apps/daemon/src/tasks` | Tasks, their workers, questions, reports, holds |
+| `apps/daemon/src/team` | The tools that agents call, behind `packages/mcp` |
+| `apps/daemon/src/merging` | Checks of a commit, review flags, merging |
+| `apps/daemon/src/projects`, `apps/daemon/src/proposal` | Adding a project, its roles and configuration; suggesting a team |
+| `apps/daemon/src/brain`, `apps/daemon/src/memory` | Project index, and notes of the team |
+| `apps/daemon/src/machine` | Free memory and disk, installed programs, storage, staying awake |
+| `apps/daemon/src/pictures` | Pictures in messages and tasks |
+| `apps/daemon/src/testing` | A whole daemon with simulated agents, for tests |
+
+## Who depends on whom
+
+`packages/contracts` ← every other package ← `apps/daemon`. `apps/web` talks to the daemon over HTTP and one socket only, and draws the project graph with `packages/graph-view`. `apps/desktop` starts the daemon as a process of its own and shows its page. `scripts/check-boundaries.mjs` enforces the imports.
+
+## Start
+
+`startApp` in `apps/daemon/src/app.ts`: lock on the data folder → database → providers → services → `recover`, which ends programs left by a crash → server on 127.0.0.1 → doors for other devices → checks, tasks, dispatcher. Agents run last, because they need everything above. Each step adds what undoes it to `undo`, and stopping goes through that list backwards.
+
+## The way of a task
+
+1. The Manager calls `create_task` (`apps/daemon/src/team`), or the owner adds one on the board.
+2. `schedule` in `packages/core/src/schedule.ts` decides what may run, and `apps/daemon/src/turns/dispatcher.ts` starts it.
+3. The worker runs in its own worktree, one turn after another, through a `ProviderAdapter` (`packages/contracts/src/provider.ts`).
+4. It submits. The daemon commits, not the agent, and runs the gates in a fresh worktree (`apps/daemon/src/merging/verify.ts`, with `packages/gates`).
+5. `apps/daemon/src/merging/flags.ts` marks what needs the owner. The Manager or the owner reviews exactly that commit.
+6. `apps/daemon/src/merging/merge.ts` merges it with the latest base branch, and runs the gates again only when that gave a new commit.
+
+What each state leads to: "States of a task" in `docs/PLAN.md`, decided in `packages/core/src/transition.ts`.
+
+## How a change reaches the page
+
+`store.tx` changes the database and stores events in one transaction → `apps/daemon/src/http/events.ts` sends each event to every page, in order → the hooks of `apps/web` apply it. A page that can't follow gets `resync` and loads everything again.
+
+## Not part of this repository
+
+The agents themselves and what they cost, see `.ai/external.md`. MINION has no server of its own: everything runs on the owner's computer.

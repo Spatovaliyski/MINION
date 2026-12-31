@@ -1,0 +1,180 @@
+import { isOwnersRole, LEAD_ROLE, readingApplies, roleAddress, taskIdOf, type AccountView, type AgentRole, type DiffPage, type Id, type Ms, type Note, type ProjectSearchHit, type Reader, type ReviewFlag, type Role, type Sha, type TaskView } from '@orc/contracts';
+import { clockTime } from '@orc/core';
+import { need, needProject } from '../emit.ts';
+import { choicesOf, latestOf, modelFacts } from '../tasks/models.ts';
+import { isOver, isOwnersTask } from '../tasks/steps.ts';
+import { cut } from '../tasks/text.ts';
+
+// What the tools that only read answer. Compact, because an agent pays for every word, but complete
+// enough that it needn't ask again. A list that is cut says how much is missing.
+
+const MAX_OPEN = 100;
+const MAX_FINISHED = 30;
+const MAX_LIST = 50;
+const MAX_FILES = 200;
+const MAX_MESSAGES = 10;
+/** Of a patch. What a provider passes on of one tool answer is limited, and the end would be missing without a word. */
+export const DIFF_PAGE_CHARS = 24_000;
+const SHORT = 300;
+const LONG = 2000;
+/** Of a model, once for each role. Enough to tell a strong one from a small one. */
+const ABOUT = 120;
+
+/** The first of a list, and a note when there are more. */
+const some = <T, R>(name: string, all: readonly T[], max: number, show: (item: T) => R): Record<string, unknown> => ({
+  [name]: all.slice(0, max).map(show),
+  ...(all.length > max && { [`${name}LeftOut`]: all.length - max }),
+});
+
+/** Leaves out what says nothing. */
+const compact = (fields: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && value.length === 0)));
+
+const dateOf = (at: Ms): string => new Date(at).toISOString().slice(0, 10);
+
+const taskLine = (read: Reader, task: TaskView): Record<string, unknown> => {
+  const { id, title, role, kind, state, priority, dependsOn, headSha, wait, progressNote, lastError, correctivePasses } = task;
+  return {
+    id,
+    title: cut(title, SHORT),
+    role,
+    state,
+    headSha,
+    ...compact({
+      reportsTo: isOwnersTask(read, task) ? 'owner' : null,
+      reviewedBy: !task.leadReviews && !isOver(task) ? 'the owner' : null,
+      endsIn: kind === 'report' ? 'a report' : null,
+      priority: priority === 0 ? null : priority,
+      // What an earlier turn ran with isn't stored, so nothing is claimed about a task that is over.
+      ...(!isOver(task) && modelFacts(read, task)),
+      dependsOn,
+      waitsFor: wait.map(reason => cut(reason.text, SHORT)),
+      workerSays: progressNote,
+      lastError: lastError && cut(lastError, SHORT),
+      correctivePassesUsed: correctivePasses === 0 ? null : correctivePasses,
+    }),
+  };
+};
+
+const accountLine = ({ alias, provider, status, enabled, limitedUntil, blocked, readings }: AccountView, now: Ms): Record<string, unknown> => ({
+  name: alias,
+  provider,
+  ...compact({
+    paused: enabled ? null : true,
+    signedOut: status === 'ready' ? null : true,
+    limitedUntil: limitedUntil !== null && limitedUntil > now ? clockTime(limitedUntil, now) : null,
+    cannotStart: blocked.map(({ model, reason }) => `${model ?? 'default model'}: ${cut(reason, SHORT)}`),
+    used: readings
+      .filter(reading => reading.usedPct !== null && readingApplies(reading, now))
+      .map(({ label, usedPct, resetsAt }) => `${label} ${Math.floor(usedPct as number)} %${resetsAt === null ? '' : `, resets ${clockTime(resetsAt, now)}`}`),
+  }),
+});
+
+/** What the Manager can choose, so nothing for a role whose models are fixed. One that several accounts have is named once. */
+const modelLines = (read: Reader, role: Role): Record<string, unknown>[] =>
+  [...Map.groupBy(latestOf(choicesOf(read, role)), ({ model }) => model.id)].map(([id, same]) => {
+    const about = same[0]?.model.description ?? '';
+    return compact({
+      id,
+      account: same.map(({ alias }) => alias).join(', '),
+      about: about.length <= ABOUT ? about : `${about.slice(0, ABOUT).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…`,
+      usual: same.some(({ model }) => model.isDefault) || null,
+    });
+  });
+
+/** `reader`: only the Manager gives out tasks, so only it learns who takes them, and which questions are its own. */
+export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now: Ms): Record<string, unknown> => {
+  const project = needProject(read, projectId);
+  const roles = read.roles(projectId);
+  // Only what this team works with. The owner's other accounts and projects are none of its business.
+  const bound = new Set(roles.flatMap(role => role.bindings.map(({ accountId }) => accountId)));
+  const accounts = read.accountViews().filter(({ id }) => bound.has(id));
+  const names = new Map(accounts.map(({ id, alias }) => [id, alias]));
+
+  const tasks = read.tasks({ projectId }).map(({ id }) => need(read.taskView(id), 'task')).sort((a, b) => a.createdAt - b.createdAt);
+  const open = tasks.filter(task => !isOver(task));
+  const finished = tasks.filter(isOver);
+  const shownFinished = finished.slice(-MAX_FINISHED);
+  const sessions = read.sessionViews({ projectId, archived: false }).filter(({ taskId, runningTurn }) => taskId !== null && runningTurn !== null);
+
+  return {
+    project: { name: project.name, baseBranch: project.baseBranch, mergePolicy: project.mergePolicy, gates: project.config.gates },
+    ...(reader === 'lead' && {
+      roles: roles
+        .filter(role => role.name !== LEAD_ROLE && role.active && !isOwnersRole(role))
+        .map(role => ({
+          name: role.name,
+          title: role.title,
+          ...compact({ onlyReports: role.access === 'read' || null }),
+          accounts: role.bindings.flatMap(({ accountId }) => names.get(accountId) ?? []),
+          ...compact(some('models', modelLines(read, role), MAX_LIST, line => line)),
+        })),
+    }),
+    tasks: [...shownFinished, ...open.slice(0, MAX_OPEN)].map(task => taskLine(read, task)),
+    ...(open.length > MAX_OPEN && { openTasksLeftOut: open.length - MAX_OPEN }),
+    ...(finished.length > shownFinished.length && { olderFinishedTasksLeftOut: finished.length - shownFinished.length }),
+    ...some('holds', read.activeHolds({ projectId }, now), MAX_LIST, ({ taskId, kind, reason, expiresAt }) =>
+      compact({ taskId: taskId ?? 'all tasks', kind, reason, until: expiresAt === null ? null : clockTime(expiresAt, now) }),
+    ),
+    ...some('questions', read.openQuestions({ projectId }), MAX_LIST, question => {
+      const { id, audience, askedRole, askedBy, body, options, taskIds } = need(read.questionView(question.id), 'question');
+      return compact({ id, audience: askedRole === null ? audience : roleAddress(askedRole), askedBy: askedBy === 'lead' && reader === 'lead' ? 'you' : askedBy, body: cut(body, LONG), options, holds: taskIds });
+    }),
+    running: sessions.map(({ taskId, accountId }) => compact({ taskId, account: names.get(accountId) })),
+    accounts: accounts.map(account => accountLine(account, now)),
+  };
+};
+
+export const taskAnswer = (read: Reader, taskId: Id, now: Ms): Record<string, unknown> => {
+  const { task, brief, acceptance, baseSha, submissionSummary, report, handoff, gateRuns, questions, messages } = need(read.taskDetail(taskId), 'task');
+  const runs = gateRuns.filter(run => run.sha === task.headSha);
+  const lastMessages = messages.slice(-MAX_MESSAGES);
+  return {
+    ...taskLine(read, task),
+    title: task.title,
+    brief,
+    acceptance,
+    ...compact({ branch: task.branch, baseSha, flags: task.flags.map(({ kind, path }) => `${kind}: ${path}`) }),
+    gateRuns: runs.map(({ gate, status, exitCode }) => compact({ gate, status, exitCode })),
+    ...compact({
+      // A claim, not evidence.
+      submissionByWorker: submissionSummary,
+      report,
+      handoff: handoff && { ...handoff, at: clockTime(handoff.at, now), commits: handoff.commits.map(({ sha, subject }) => `${sha.slice(0, 12)} ${cut(subject, SHORT)}`) },
+      questions: questions.map(question => compact({ id: question.id, audience: question.askedRole === null ? question.audience : roleAddress(question.askedRole), body: cut(question.body, LONG), answer: question.answer && cut(question.answer, LONG) })),
+      // A message of only a picture would look empty, and the Manager judges the result against what was asked.
+      messages: lastMessages.map(({ sender, recipient, body, pictures }) => ({ from: sender, to: recipient, body: [cut(body, LONG), pictures && '(with pictures)'].filter(Boolean).join(' ') })),
+    }),
+    ...(messages.length > lastMessages.length && { olderMessagesLeftOut: messages.length - lastMessages.length }),
+  };
+};
+
+/** `since`: as it was asked for. */
+export const diffAnswer = ({ baseSha, headSha, files, patch, nextCursor, flags }: DiffPage & { flags: ReviewFlag[] }, since?: Sha): Record<string, unknown> => ({
+  headSha,
+  baseSha,
+  ...some('files', files, MAX_FILES, ({ path, status, oldPath, added, removed }) => compact({ path, status, oldPath, added: added ?? 'binary', removed })),
+  flags: flags.map(({ kind, path }) => `${kind}: ${path}`),
+  patch,
+  nextCursor,
+  ...compact({
+    note: [
+      ...(since !== undefined && since !== baseSha ? ['This is the whole diff: it can not be shown from the commit in "since".'] : []),
+      ...(nextCursor !== null ? ['There is more. Call get_diff again with this cursor and otherwise the same input before you decide.'] : []),
+    ].join(' '),
+  }),
+});
+
+/** The line of each match comes first. A worker's own changes aren't in the index, and it has to know that. */
+export const searchAnswer = (hits: ProjectSearchHit[], isWorker: boolean): Record<string, unknown> => ({
+  files: hits.map(({ path, matches }) => compact({ path, matches: matches.map(({ text, line }) => `${line}: ${cut(text, SHORT)}`) })),
+  ...(hits.length === 0 && { note: `No path, symbol or heading has these words.${isWorker ? ' Your own changes are not in this index.' : ''} It does not search inside the text of files.` }),
+});
+
+export const notesAnswer = ({ notes, total }: { notes: Note[]; total: number }): Record<string, unknown> => ({
+  notes: notes.map(({ id, projectId, text, author, pinned, updatedAt }) =>
+    compact({ id, text, by: author.by === 'owner' ? 'the owner' : author.role, taskId: author.by === 'agent' ? author.taskId : null, date: dateOf(updatedAt), pinned: pinned || null, forAllProjects: projectId === null || null }),
+  ),
+  ...(total > notes.length && { notesLeftOut: total - notes.length }),
+  ...(total === 0 && { note: 'No note has any of these words.' }),
+});

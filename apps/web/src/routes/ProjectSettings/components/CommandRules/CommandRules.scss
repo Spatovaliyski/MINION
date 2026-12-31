@@ -1,0 +1,61 @@
+@use 'styles/variables' as *;
+
+// Belongs to the row above, so no line stands between the two.
+.list {
+  min-width: 0;
+  margin: 0;
+  padding: 0 $space-lg;
+  list-style: none;
+}
+
+.rule {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  padding-bottom: $space-md;
+
+  & + & {
+    padding-top: $space-md;
+    border-top: $border-width solid $color-border;
+  }
+}
+
+.command {
+  // No limit on the height: a rest out of sight would go unnoticed.
+  margin: 0;
+  padding: $space-sm $space-md;
+  border-radius: $radius-sm;
+  background: $color-surface-field;
+  color: $color-ink;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-sm;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2xs $space-md;
+  min-width: 0;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  overflow-wrap: anywhere;
+}
+
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm $space-md;
+  padding: 0 $space-lg $space-md;
+}

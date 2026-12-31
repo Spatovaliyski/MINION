@@ -1,0 +1,27 @@
+@use 'styles/variables' as *;
+
+// The element too, to be stronger than IconButton's square.
+button.trigger {
+  gap: $space-sm;
+  width: auto;
+  padding: 0 $space-xs;
+  color: $color-ink;
+
+  @include touch {
+    width: auto;
+  }
+}
+
+.chevron {
+  color: $color-ink-subtle;
+}
+
+.corner {
+  position: fixed;
+  top: 0;
+  left: max(#{$space-md}, #{$title-start});
+  z-index: $z-menu;
+  display: flex;
+  align-items: center;
+  height: $header-height;
+}

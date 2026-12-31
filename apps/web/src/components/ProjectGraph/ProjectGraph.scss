@@ -1,0 +1,17 @@
+@use 'styles/variables' as *;
+
+.host {
+  position: absolute;
+  inset: 0;
+
+  // The map runs to the edge of its card, where an outline outside of it would be cut off.
+  :focus-visible {
+    outline-offset: -$focus-width;
+    border-radius: inherit;
+  }
+}
+
+// Keep in sync with the sheet in SidePanel.scss. Its round corners lie on the map.
+.above-sheet {
+  bottom: calc(55% - #{$radius-xl});
+}

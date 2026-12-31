@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="content-security-policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Preview of your app</title>
+    <link rel="stylesheet" href="preview.css" />
+  </head>
+  <body>
+    <header>
+      <form id="go">
+        <input id="address" type="text" aria-label="Address of your app" placeholder="Address of your app, such as localhost:5173" autocomplete="off" spellcheck="false" required />
+        <button type="submit">Open</button>
+        <button id="reload" type="button">Reload</button>
+        <button id="mark" type="button" class="primary" disabled>Mark a spot</button>
+      </form>
+      <p id="status" role="status"></p>
+    </header>
+
+    <main id="marking" hidden>
+      <div id="stage">
+        <canvas id="shot" tabindex="0" aria-label="Picture of your app. Click the spot you mean, or move to it with the arrow keys."></canvas>
+      </div>
+      <form id="note">
+        <label for="text">Click the spot in the picture, or move to it with the arrow keys. Then say what to do there.</label>
+        <textarea id="text" rows="3" maxlength="4000" placeholder="Your note"></textarea>
+        <p>The picture and the note go into your message box in MINION. Nothing is sent until you press Send there.</p>
+        <p id="problem" role="alert" hidden></p>
+        <div>
+          <button id="add" type="submit" class="primary" disabled>Add to message</button>
+          <button id="cancel" type="button">Cancel</button>
+        </div>
+      </form>
+    </main>
+    <script src="preview.js"></script>
+  </body>
+</html>

@@ -1,0 +1,42 @@
+@use 'styles/variables' as *;
+
+// The square to scan, with what to know about it beside it where there is room.
+.code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-lg $space-2xl;
+}
+
+.about {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: min(100%, #{$card-min-width});
+}
+
+.hint {
+  color: $color-ink-muted;
+}
+
+.address {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  max-width: 100%;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+
+  > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.added {
+  padding: $space-md;
+  border-radius: $radius-lg;
+  background: $color-ok-soft;
+  color: $color-ok-ink;
+}

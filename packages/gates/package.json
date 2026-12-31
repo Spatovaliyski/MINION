@@ -1,0 +1,19 @@
+{
+  "name": "@orc/gates",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@orc/contracts": "workspace:*",
+    "picomatch": "4.0.7"
+  },
+  "devDependencies": {
+    "@orc/platform": "workspace:*",
+    "@types/picomatch": "4.0.3"
+  }
+}

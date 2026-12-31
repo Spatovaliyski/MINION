@@ -1,0 +1,109 @@
+@use 'styles/variables' as *;
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+  min-width: 0;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-2xs $space-md;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.conversation {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-2xs;
+  min-height: $control-height-sm;
+  margin-left: auto;
+  color: $color-ink;
+  font-weight: $weight-medium;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+// Can quote an agent or a program: plain text.
+.line {
+  max-height: $code-max-height;
+  overflow: auto;
+  color: $color-ink;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hold,
+.newer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm $space-md;
+  padding: $space-sm $space-md;
+  border-radius: $radius-lg;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+  line-height: 1.5;
+}
+
+.grow {
+  flex: 1 1 60%;
+  min-width: 0;
+}
+
+.flags {
+  padding: $space-md;
+  border: $border-width solid $color-warn-bar;
+  border-radius: $radius-lg;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+
+  > ul {
+    margin: $space-2xs 0 0;
+    padding-left: $space-xl;
+  }
+
+  code {
+    font-family: $font-family-mono;
+    font-size: $font-sm;
+  }
+}
+
+.flags-title {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  color: $color-warn-ink;
+  font-weight: $weight-semibold;
+}
+
+.note {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+// The empty live region must not take a gap of its own.
+.body > [role='status']:empty {
+  display: none;
+}
+
+.views {
+  flex: none;
+}
+
+// What follows the tabs comes in anew when another one is chosen.
+.views ~ * {
+  @include arrive;
+}

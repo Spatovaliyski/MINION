@@ -1,0 +1,87 @@
+import type { AccountView, Id, Ms, Role, RoleBinding } from '@orc/contracts';
+import classnames from 'classnames';
+import { AccountLine } from 'components/AccountLine';
+import { BrandMark } from 'components/BrandMark';
+import { Elapsed } from 'components/Elapsed';
+import { TaskProgress } from 'components/TaskProgress';
+import { TaskState } from 'components/TaskState';
+import { Button } from 'components/ui/Button';
+import { Card } from 'components/ui/Card';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+import type { ManagerState } from 'utils/managerState';
+import { FOCUS_COMPOSER, paths } from 'utils/paths';
+import { lineText, waitLines, type Line } from 'utils/taskLine';
+import type { ShownStatus, TaskStatus } from 'utils/taskStatus';
+import cssClasses from './ManagerCard.scss';
+
+/** The Manager is no task, but it shows its state like one: the same icon and colour say whose move it is. */
+const STATUS: Record<ManagerState['kind'], ShownStatus> = {
+  working: 'working',
+  // Waiting for its workers is an agent's move too.
+  workers: 'working',
+  paused: 'needs_you',
+  waiting: 'waiting',
+  idle: 'waiting',
+  none: 'waiting',
+};
+
+const linesOf = (state: ManagerState, now: Ms): Line[] => {
+  if (state.kind === 'waiting') return waitLines(state.reasons, now);
+  return state.kind === 'paused' ? [{ text: state.reason }] : [];
+};
+
+/** Who plans the project's work, what it is doing now and how far the project's tasks are. */
+export function ManagerCard({ projectId, name, state, account, choice, contacts, statuses, now, isCompact }: ManagerCard.Props) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const word = state.kind === 'workers' ? t('teamMap.state.workers', { count: state.count }) : t(`teamMap.state.${state.kind}`);
+
+  return (
+    <Card className={cssClasses.card} data-manager>
+      <div className={cssClasses.header}>
+        <BrandMark />
+        <div className={cssClasses.about}>
+          <h3 className={cssClasses.name}>{name}</h3>
+          <div className={cssClasses.state}>
+            <TaskState status={STATUS[state.kind]} label={word} />
+            {state.kind === 'working' && <Elapsed since={state.since} label={t('board.working_for')} inMinutes />}
+          </div>
+        </div>
+        {/* A phone has no room for it, but it must say that the Manager can't work. */}
+        <AccountLine account={account} choice={choice} className={account && cssClasses.account} />
+        {/* A Manager that has not started yet is written its first goal right away. */}
+        <Button size="sm" onClick={() => void navigate(paths.lead(projectId), { state: state.kind === 'none' ? FOCUS_COMPOSER : undefined })}>
+          {t(isCompact ? 'sidebar.chat' : 'teamMap.open_chat')}
+        </Button>
+      </div>
+      {linesOf(state, now).map(line => (
+        // Orange only for what is the owner's to lift: a wait ends by itself.
+        <p key={lineText(line, t)} className={classnames(cssClasses.reason, state.kind === 'paused' && cssClasses.paused)}>
+          {lineText(line, t)}
+        </p>
+      ))}
+      {contacts.length > 0 && <p className={cssClasses.contacts}>{t('teamMap.contacts', { names: contacts.map(({ title }) => title).join(', ') })}</p>}
+      <TaskProgress statuses={statuses} variant="wide" className={cssClasses.progress} />
+    </Card>
+  );
+}
+
+export namespace ManagerCard {
+  export interface Props {
+    projectId: Id;
+    /** What the owner calls it. */
+    name: string;
+    state: ManagerState;
+    account?: AccountView;
+    /** The model and effort it uses that account with. */
+    choice?: RoleBinding;
+    /** The roles it may ask directly. */
+    contacts: readonly Role[];
+    /** One for each of the project's tasks. */
+    statuses: readonly TaskStatus[];
+    now: Ms;
+    /** A phone or a narrow window. */
+    isCompact: boolean;
+  }
+}

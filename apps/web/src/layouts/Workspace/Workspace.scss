@@ -1,0 +1,519 @@
+@use 'styles/variables' as *;
+
+.shell {
+  // Holds what is positioned but hidden, such as a label for screen readers far down a column.
+  // Without this it makes the whole window scroll, under the window controls of the desktop app.
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  // Excludes a phone browser's collapsing toolbars.
+  height: 100dvh;
+  overflow: hidden;
+  background: $color-surface-sidebar;
+}
+
+.skip {
+  @include visually-hidden;
+
+  &:focus {
+    position: fixed;
+    top: $space-sm;
+    left: $space-sm;
+    z-index: $z-tooltip;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: $space-sm $space-md;
+    clip-path: none;
+    background: $color-surface-raised;
+  }
+}
+
+// Below the title row: the side bar and the page.
+.columns {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+// Only the width changes between the two sizes. What is inside has the width of its size from the
+// start and is uncovered, so no line of it wraps on the way.
+.sidebar {
+  flex: none;
+  width: $sidebar-width;
+  // Not hidden, which a field that gets the focus could still scroll sideways.
+  overflow: clip;
+  transition: width $duration-slow $ease-out;
+}
+
+.side,
+.rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.side {
+  width: $sidebar-width;
+  height: 100%;
+  // At the top just enough for the focus ring: the title row above has room of its own.
+  padding: $space-2xs $space-md $space-md;
+  overflow-x: hidden;
+}
+
+.small {
+  width: $sidebar-width-small;
+
+  .side {
+    width: $sidebar-width-small;
+    padding-right: $space-sm;
+    padding-left: $space-sm;
+  }
+}
+
+// One line across the window. In the desktop app it is the title bar too, so what is in it shares
+// its middle with the window's own buttons.
+.header {
+  display: flex;
+  flex: none;
+
+  @include compact {
+    background: $color-surface;
+    border-bottom: $border-width solid $color-border;
+  }
+}
+
+// As wide as the open side bar, whatever that is now, so nothing in the row moves with it. The mark
+// stands above the icons of the small one.
+.lead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-2xs;
+  // Only a Mac's window buttons may leave too little room, and then nothing is cut off.
+  min-width: $sidebar-width;
+  padding: 0 $space-md 0 ($space-md + $space-xs);
+  color: $color-ink;
+  font-size: $font-brand;
+  font-weight: $weight-semibold;
+  letter-spacing: -0.01em;
+}
+
+// The name, or the desktop app's menu behind it.
+.name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: $space-md;
+  min-width: 0;
+}
+
+// The page is a panel on the window's ground.
+.center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: $color-surface;
+
+  @media (min-width: $breakpoint-compact) {
+    margin: 0 $panel-gap $panel-gap 0;
+    border: $border-width solid $color-border;
+    border-radius: $radius-xl;
+    overflow: hidden;
+  }
+}
+
+.bar {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: $space-sm;
+  min-width: 0;
+  // What is in it gives way by its width, which the window controls take from.
+  container: top-bar / inline-size;
+  // Zoomed out, the window controls are taller than the row would be, and must not reach the panel.
+  min-height: max(#{$header-height}, #{$title-height});
+  // It starts where the page's text does beside the open side bar, and ends with the panel or
+  // before the window controls.
+  padding: 0 calc(#{$title-end} + #{$space-sm}) 0 ($space-xl + $border-width);
+
+  @include compact {
+    min-height: calc(#{$header-height-touch} + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) calc(#{$space-sm} + env(safe-area-inset-right) + #{$title-end}) 0
+      calc(#{$space-lg} + env(safe-area-inset-left) + #{$title-start});
+  }
+}
+
+.place,
+.title,
+.subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// A long name gives way long before a tab does, hence the large shrink.
+.place {
+  flex: 0 100 auto;
+  min-width: 0;
+  max-width: $place-max-width;
+  margin-right: $space-sm;
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+
+  @container top-bar (max-width: #{$header-words-width}) {
+    margin-right: 0;
+  }
+
+  // The side bar names the project too.
+  &:has(+ .tabs) {
+    @container top-bar (max-width: #{$header-place-width}) {
+      @include visually-hidden;
+    }
+  }
+}
+
+// They scroll where a narrow window has no room for all of them.
+.tabs {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: $segment-gap;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  .link {
+    flex: none;
+    height: $control-height-sm;
+    padding: 0 $control-inset;
+    border-radius: $radius-md;
+
+    &:hover {
+      background: $color-hover;
+    }
+
+    &:focus-visible {
+      outline-offset: -$focus-width;
+    }
+
+    @container top-bar (max-width: #{$header-tight-width}) {
+      padding: 0 $space-sm;
+    }
+
+    // As beside the window controls of a small desktop window.
+    @container top-bar (max-width: #{$header-place-width}) {
+      padding: 0 $space-xs;
+    }
+
+    @media (pointer: coarse) {
+      height: $touch-target;
+    }
+  }
+
+  .link-icon {
+    display: none;
+  }
+
+  .active,
+  .active:hover {
+    background: $color-selected;
+    color: $color-ink;
+  }
+}
+
+.divider {
+  flex: none;
+  width: $border-width;
+  height: $space-lg;
+  margin: 0 $space-xs;
+  background: $color-border-control;
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  color: $color-ink-muted;
+  font-weight: $weight-medium;
+  text-decoration: none;
+}
+
+.count {
+  font-size: $font-xs;
+  font-variant-numeric: tabular-nums;
+}
+
+.heading {
+  flex: 1;
+  min-width: 0;
+}
+
+// Beside the tabs there is room for the title only. The project is named before them, and the
+// side bar and the chat itself say what the agent does.
+@media (min-width: $breakpoint-compact) {
+  .heading .title {
+    color: $color-ink-muted;
+    font-size: $font-md;
+  }
+
+  .heading .subtitle,
+  .unseen {
+    @include visually-hidden;
+  }
+
+  // A line of its own before it, or it would read as one more tab, and a long one.
+  .named {
+    display: flex;
+    align-items: center;
+    gap: $space-md;
+    // The side bar marks the conversation, so its title gives way before the project and the tabs do.
+    flex: 0 1000 auto;
+    margin-right: $space-sm;
+
+    &::before {
+      content: '';
+      flex: none;
+      width: $border-width;
+      height: $space-lg;
+      margin-left: $space-2xs;
+      background: $color-border-control;
+    }
+
+    // The side bar marks the conversation, and the tabs need the room.
+    @container top-bar (max-width: #{$header-tight-width}) {
+      @include visually-hidden;
+    }
+  }
+}
+
+.title {
+  min-width: 0;
+  color: $color-ink;
+  font-size: $font-dialog;
+  font-weight: $weight-semibold;
+}
+
+.subtitle {
+  min-width: 0;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+.end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-sm;
+  margin-left: auto;
+}
+
+// The blocks go first, see TaskProgress. The words follow only where they would squeeze the tabs.
+.progress {
+  @container top-bar (max-width: #{$header-words-width}) {
+    display: none;
+  }
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+// The room of the scroll bar is always kept, so nothing moves sideways between a short page and a
+// long one. It comes off the page edge, here and in Page.
+.steady {
+  @media (pointer: fine) {
+    scrollbar-gutter: stable;
+
+    .page-header {
+      padding-right: $space-xl - $scrollbar-size;
+    }
+  }
+}
+
+// The page edge. What is below the title starts at the same place.
+.page-header {
+  flex: none;
+  width: 100%;
+  max-width: $page-max-width;
+  padding: 0 $space-xl;
+}
+
+.full-width {
+  max-width: none;
+}
+
+.rail {
+  width: $rail-width;
+  gap: $space-md;
+  padding: $space-lg $space-lg $space-xl;
+  border-left: $border-width solid $color-border;
+}
+
+.rail-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-sm;
+  min-height: $icon-button;
+}
+
+.rail-title {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+}
+
+.rail-settings {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: $icon-button;
+  height: $icon-button;
+  border-radius: $radius-md;
+  color: $color-ink-muted;
+
+  &:hover {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  @include touch {
+    width: $touch-target;
+    height: $touch-target;
+  }
+}
+
+.drawer {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+  min-height: 100%;
+}
+
+// The sections of a phone that its bottom bar has no room for.
+.more {
+  display: flex;
+  flex-direction: column;
+
+  .link {
+    gap: $space-md;
+    min-height: $touch-target;
+    padding: 0 $space-sm;
+    border-radius: $radius-md;
+    color: $color-ink;
+  }
+
+  .link-icon {
+    display: flex;
+  }
+
+  .count {
+    margin-left: auto;
+    color: $color-ink-muted;
+  }
+
+  .active {
+    background: $color-selected;
+  }
+}
+
+.bottom {
+  display: grid;
+  flex: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: $color-surface-sidebar;
+  border-top: $border-width solid $color-border;
+
+  .link {
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+    gap: $space-2xs;
+    min-width: 0;
+    min-height: $header-height-touch;
+    padding: $space-2xs;
+    border: 0;
+    background: transparent;
+    font-size: $font-xs;
+    cursor: pointer;
+
+    > span {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    // The count sits on the icon instead of adding a third line.
+    > .count {
+      position: absolute;
+      top: $space-xs;
+      left: calc(50% + #{$space-md});
+    }
+
+    &:focus-visible {
+      outline-offset: -$focus-width;
+    }
+  }
+
+  .link-icon {
+    display: flex;
+  }
+
+  .active {
+    color: $color-ink;
+  }
+}
+
+// Motion, in rules of its own.
+// A page, and what replaces its placeholder, settles into place. From above, because from below
+// it would flash a scrollbar.
+.main > * {
+  @include arrive($y: -$motion-shift);
+}
+
+// In the desktop app the title row moves the window: the strip of global.scss lies on it, and only
+// what can be pressed is cut out.
+.desktop {
+  .lead {
+    // The menu's button has an inset of its own. A Mac's window buttons come before it.
+    padding-left: max(#{$space-md - $border-width}, #{$title-start});
+  }
+
+  // Also below the side bar's width the line shares its middle with the window controls.
+  .bar {
+    @include compact {
+      min-height: max(#{$header-height}, #{$title-height});
+    }
+  }
+
+  // Too narrow to share the line with the window controls, so the row goes below them.
+  @media (max-width: ($breakpoint-title - 0.02px)) {
+    .bar {
+      min-height: calc(#{$header-height} + #{$title-height});
+      padding-top: $title-height;
+      padding-right: $space-md;
+    }
+  }
+}

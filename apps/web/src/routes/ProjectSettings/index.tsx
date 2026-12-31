@@ -1,0 +1,102 @@
+import { Group } from 'components/Group';
+import { ManualRow } from 'components/ManualRow';
+import { SectionLayout } from 'components/SectionLayout';
+import { useEnvironment } from 'hooks/useEnvironment';
+import * as React from 'react';
+import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router';
+import { ProjectPage } from 'routes/Team/components/ProjectPage';
+import type { ProjectData } from 'utils/liveViews';
+import { Access } from './components/Access';
+import { Checks } from './components/Checks';
+import { General } from './components/General';
+import { Merging } from './components/Merging';
+import { Remove } from './components/Remove';
+import { SaveBar } from './components/SaveBar';
+import { Tokens } from './components/Tokens';
+import { useProjectActions } from './hooks/useProjectActions';
+import { useProjectDraft, type ProjectField } from './hooks/useProjectDraft';
+import cssClasses from './ProjectSettings.scss';
+
+/** The groups of the page, in their order. Each is also an address within it. */
+const SECTIONS = ['general', 'manual', 'merging', 'checks', 'access', 'tokens', 'remove'] as const;
+
+/** How the save bar names what changed. */
+const FIELDS: Record<ProjectField, string> = {
+  name: 'projectSettings.general.name',
+  turns: 'projectSettings.general.turns',
+  policy: 'projectSettings.merge.title',
+};
+
+function ProjectSettings({ data }: { data: ProjectData }) {
+  const { t } = useTranslation();
+  const { hash } = useLocation();
+  const { isLocal } = useEnvironment();
+  const { project } = data;
+  const { busy, update, setCopyFiles } = useProjectActions(project.id);
+  const draft = useProjectDraft(project);
+  const formId = React.useId();
+  const current = hash.slice(1) || SECTIONS[0];
+  // Once there is one, it is beside the project's rules only.
+  const hasNoManual = data.brain.manual === 'missing';
+
+  return (
+    <>
+      {/* The fields of General belong to it from where they are, so that Enter in one saves. */}
+      <form
+        id={formId}
+        hidden
+        noValidate
+        onSubmit={event => {
+          event.preventDefault();
+          if (draft.isValid && draft.changed.length > 0) void update(draft.change);
+        }}
+      />
+      <SectionLayout
+        isJump
+        label={t('projectSettings.sections')}
+        items={SECTIONS.filter(id => id !== 'manual' || hasNoManual).map(id => ({ to: { hash: `#${id}` }, label: t(`projectSettings.nav.${id}`), isCurrent: id === current }))}
+      >
+        <General
+          titleId="general"
+          formId={formId}
+          name={draft.name}
+          turns={draft.turns}
+          isNameValid={draft.isNameValid}
+          isCountValid={draft.isCountValid}
+          onName={draft.setName}
+          onTurns={draft.setTurns}
+        />
+        {hasNoManual && (
+          <Group titleId="manual" title={t('manual.title')}>
+            <ManualRow data={data} />
+          </Group>
+        )}
+        <Merging
+          titleId="merging"
+          project={project}
+          policy={draft.policy}
+          isLocal={isLocal}
+          busy={busy}
+          onPolicy={draft.setPolicy}
+          onReview={leadReviews => update({ leadReviews })}
+        />
+        <Checks titleId="checks" project={project} />
+        <Access titleId="access" project={project} isLocal={isLocal} busy={busy} onCopyFiles={setCopyFiles} />
+        <Tokens titleId="tokens" data={data} />
+        <Remove titleId="remove" project={project} />
+      </SectionLayout>
+      <SaveBar fields={draft.changed.map(field => t(FIELDS[field]))} formId={formId} isValid={draft.isValid} busy={busy} onDiscard={draft.discard} />
+    </>
+  );
+}
+
+/** How one project is run: merging, access, commands, checks and worktrees. */
+export function ProjectSettingsPage() {
+  const { t } = useTranslation();
+  return (
+    <ProjectPage title={t('projectSettings.title')} description={data => t('projectSettings.description', { name: data.project.name })} className={cssClasses.page}>
+      {data => <ProjectSettings data={data} />}
+    </ProjectPage>
+  );
+}

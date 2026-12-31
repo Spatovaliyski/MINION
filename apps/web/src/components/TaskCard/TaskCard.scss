@@ -1,0 +1,123 @@
+@use 'styles/variables' as *;
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: $border-width solid $color-border;
+  border-radius: $radius-lg;
+  background: $color-surface-card;
+  transition:
+    border-color $duration-fast $ease-out,
+    scale $duration-fast $ease-out;
+
+  &:hover {
+    border-color: $color-border-control;
+  }
+
+  // Pressed only when its own link is, which covers the whole card.
+  &:has(.title:active) {
+    scale: 0.99;
+  }
+
+  // A card is new when it is added or moves to another column, and at no other time.
+  @include arrive;
+}
+
+// The orange edge says that it waits for the owner, also under the mouse.
+.attention,
+.attention:hover {
+  border-color: $color-warn-bar;
+}
+
+.head,
+.state {
+  display: flex;
+  flex-direction: column;
+  padding: $card-inset $space-md;
+}
+
+.head {
+  gap: $space-2xs;
+}
+
+.state {
+  gap: $space-2xs;
+  border-top: $border-width solid $color-border;
+}
+
+.heading {
+  font-size: $font-md;
+  font-weight: $weight-medium;
+  line-height: $line-sm;
+}
+
+.title {
+  color: $color-ink;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+
+  // The card is the target, for a finger as well as for a mouse.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: $radius-lg;
+  }
+
+  &:focus-visible {
+    outline: none;
+
+    &::after {
+      outline: $focus-width solid $color-accent;
+    }
+  }
+}
+
+.who,
+.status {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  min-width: 0;
+}
+
+.who {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+// The time goes below the state where a narrow lane has no room for both.
+.status {
+  flex-wrap: wrap;
+}
+
+.names {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Often an agent's own words: plain text, and only the start of a long one.
+.line {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}
+
+// It says what the owner has to do, often with the names of files.
+.attention .line {
+  -webkit-line-clamp: 8;
+}
+
+// Above the link that covers the card, or a press would only reach that.
+.action {
+  position: relative;
+  align-self: flex-start;
+  margin-top: $space-2xs;
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@orc/provider-fake",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@orc/contracts": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.3"
+  }
+}

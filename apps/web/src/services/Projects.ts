@@ -1,0 +1,86 @@
+import { LEAD_ROLE, type ApprovalMode, type CloneView, type FirstCommitPreview, type Id, type NewTeam, type ProjectMode, type ProjectUsage, type ProjectView, type SessionView } from '@orc/contracts';
+import { HttpClient } from 'utils/http';
+
+/** Git reads every file of the folder for these, which takes longer than other requests may. */
+const LOOK_TIMEOUT_MS = 2 * 60_000;
+const COMMIT_TIMEOUT_MS = 15 * 60_000;
+
+export class ProjectsService extends HttpClient {
+  /** `rootPath` is a folder on the PC, anywhere inside the repository. */
+  add(project: ProjectsService.NewProject): Promise<ProjectView> {
+    return this.call('addProject', { body: project });
+  }
+
+  /** Only starts it. Ask `clone` how it goes. */
+  startClone(clone: ProjectsService.NewClone): Promise<CloneView> {
+    return this.call('startClone', { body: clone });
+  }
+
+  /** The clone that runs, or how the latest one ended. */
+  async clone(): Promise<CloneView | null> {
+    return (await this.call('getClone')).clone;
+  }
+
+  /** Stops this one and deletes what it fetched, or forgets it when it has ended. Never another one. */
+  async stopClone(id: Id): Promise<void> {
+    await this.call('stopClone', { params: { id } });
+  }
+
+  previewFirstCommit(rootPath: string): Promise<FirstCommitPreview> {
+    return this.call('previewFirstCommit', { body: { rootPath } }, { timeoutMs: LOOK_TIMEOUT_MS });
+  }
+
+  async makeFirstCommit(commit: ProjectsService.FirstCommit): Promise<void> {
+    await this.call('makeFirstCommit', { body: commit }, { timeoutMs: COMMIT_TIMEOUT_MS });
+  }
+
+  /** Sessions that have ended, archived or not, newest first. Open ones come with the overview. */
+  async earlierSessions(projectId: Id, q?: string): Promise<SessionView[]> {
+    const read = async (archived: boolean) =>
+      (await this.call('listSessions', { params: { id: projectId }, query: { archived, q: q || undefined } })).sessions;
+    const all = (await Promise.all([read(false), read(true)])).flat();
+    return [...new Map(all.map(session => [session.id, session])).values()]
+      .filter(session => session.endedAt !== null || session.archivedAt !== null)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  /** Who answers in its chat. What the other side has begun goes on. */
+  async setMode(projectId: Id, mode: ProjectMode): Promise<void> {
+    await this.call('updateProject', { params: { id: projectId }, body: { mode } });
+  }
+
+  /** The PC only. Counts from the next turn of each agent. */
+  async setApprovalMode(projectId: Id, mode: ApprovalMode): Promise<void> {
+    await this.call('setApprovalMode', { params: { id: projectId }, body: { mode } });
+  }
+
+  /** Takes the project out of the app. The repository stays. */
+  async remove(id: Id): Promise<void> {
+    await this.call('removeProject', { params: { id } });
+  }
+
+  usage(projectId: Id): Promise<ProjectUsage> {
+    return this.call('projectUsage', { params: { id: projectId } });
+  }
+
+  /** The conversation with the Manager or another role goes on after a pause. */
+  async resumeChat(projectId: Id, role: string): Promise<void> {
+    if (role === LEAD_ROLE) await this.call('resumeLead', { params: { id: projectId } });
+    else await this.call('resumeRole', { params: { id: projectId, name: role } });
+  }
+
+  /** Ends its session. The next message starts a new one from the handoff. */
+  async startNewChat(projectId: Id, role: string): Promise<void> {
+    if (role === LEAD_ROLE) await this.call('newLeadSession', { params: { id: projectId } });
+    else await this.call('newRoleSession', { params: { id: projectId, name: role } });
+  }
+}
+
+export namespace ProjectsService {
+  /** At most one of `copyTeamFrom` and `team`. With neither, it gets the standard team. */
+  export type NewProject = { rootPath: string; name?: string; baseBranch?: string; copyTeamFrom?: Id; team?: NewTeam; acceptRunsApp?: true };
+  /** A new folder `name` is made inside `parent`. */
+  export type NewClone = { address: string; parent: string; name: string };
+  /** `fingerprint` of the preview that the owner said yes to. */
+  export type FirstCommit = { rootPath: string; fingerprint: string; includeLarge: boolean };
+}

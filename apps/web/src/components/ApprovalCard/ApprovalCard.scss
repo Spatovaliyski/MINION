@@ -1,0 +1,184 @@
+@use 'styles/variables' as *;
+
+// Its parts are divided by lines that run from edge to edge.
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border-color: $color-warn-bar;
+}
+
+.header,
+.decided {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-width: 0;
+}
+
+.header {
+  flex-wrap: wrap;
+  column-gap: $control-inset;
+  padding: $space-md $card-pad;
+
+  > svg {
+    flex: none;
+    color: $color-warn-ink;
+  }
+}
+
+// On a phone the commit takes a line of its own before the title gets too narrow to read.
+.heading {
+  display: flex;
+  flex: 1 1 $row-about-width * 0.75;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kind {
+  color: $color-warn-ink;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+}
+
+.decided {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.title {
+  color: $color-ink;
+  font-weight: $weight-semibold;
+  overflow-wrap: anywhere;
+}
+
+// The card's heading, so it stands out from the rows below it.
+.header .title {
+  font-size: $font-lg;
+  line-height: $line-lg;
+}
+
+.decided .title {
+  min-width: 0;
+  color: inherit;
+  font-weight: $weight-regular;
+}
+
+.sha {
+  margin-left: auto;
+  color: $color-ink-muted;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+}
+
+.body,
+.facts {
+  padding: $control-inset $card-pad;
+  border-top: $border-width solid $color-border;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-xs $space-sm;
+  color: $color-ink-body;
+  font-variant-numeric: tabular-nums;
+}
+
+// Holds the hidden words, so that they can't widen the page.
+.spoken {
+  @include visually-hidden;
+}
+
+.added {
+  color: $color-ok-ink;
+}
+
+.removed {
+  color: $color-danger-ink;
+}
+
+.checks {
+  color: $color-ink-muted;
+}
+
+.code {
+  max-height: $code-max-height;
+  margin: 0;
+  padding: $space-md;
+  overflow: auto;
+  border-radius: $radius-sm;
+  background: $color-surface-tile;
+  color: $color-ink;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+  // The whole command has to be readable before it is allowed.
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+// Before a command is allowed for good, nothing of it may wait below the edge of a box.
+.whole {
+  max-height: none;
+}
+
+.note {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+  overflow-wrap: anywhere;
+}
+
+.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file {
+  font-size: $font-sm;
+  overflow-wrap: anywhere;
+
+  > summary {
+    padding: $space-xs 0;
+    cursor: pointer;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+  padding: $control-inset $card-pad;
+  border-top: $border-width solid $color-border;
+}
+
+// A link that looks like a quiet button, at the far end.
+.changes {
+  display: inline-flex;
+  align-items: center;
+  min-height: $control-height;
+  margin-left: auto;
+  padding: 0 $space-md;
+  border-radius: $radius-md;
+  color: $color-ink-muted;
+  font-weight: $weight-medium;
+  text-decoration: none;
+
+  &:hover {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}

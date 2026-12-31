@@ -1,0 +1,55 @@
+@use 'styles/variables' as *;
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: $control-inset;
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm $space-lg;
+}
+
+.about {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $text-gap;
+  min-width: 0;
+}
+
+.title {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+}
+
+.description {
+  max-width: $measure;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+}
+
+.card {
+  min-width: 0;
+  border-radius: $radius-lg;
+  background: $color-surface-card;
+
+  > * + * {
+    border-top: $border-width solid $color-border;
+  }
+}

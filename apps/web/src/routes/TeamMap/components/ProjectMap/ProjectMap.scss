@@ -1,0 +1,224 @@
+@use 'styles/variables' as *;
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+
+  & + & {
+    padding-top: $space-xl;
+    border-top: $border-width solid $color-border;
+  }
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: $space-2xs $space-md;
+  font-size: $font-sm;
+
+  > h2 {
+    color: $color-ink;
+    font-size: $font-lg;
+    font-weight: $weight-semibold;
+    overflow-wrap: anywhere;
+  }
+
+  > a {
+    color: $color-ink-muted;
+
+    &:hover {
+      color: $color-ink;
+    }
+  }
+}
+
+// The lines run in the middle of the gaps, see useConnectors.
+.map {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xl;
+
+  @include compact {
+    gap: $space-md;
+  }
+}
+
+// Behind the cards, and never in the way of a click.
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+
+  > path {
+    fill: none;
+    // As the line around a control, but opaque: where lines run together they must not add up.
+    stroke: color-mix(in srgb, $color-ink 17%, $color-surface);
+    stroke-width: $focus-width;
+    stroke-linejoin: round;
+  }
+
+  > .working {
+    stroke: $color-accent-ink;
+  }
+
+  // One column has no room beside the cards, and the cards say it as well.
+  @include compact {
+    display: none;
+  }
+}
+
+// The column beside the Manager: the roles that report to the owner, and the legend.
+$aside-width: clamp(#{$map-card-width}, 25%, #{$map-aside-width});
+
+.you {
+  position: relative;
+  display: flex;
+  align-items: center;
+  // Above the middle of the Manager and not of the page, so that the line between them is straight.
+  align-self: center;
+  margin-right: calc(#{$aside-width} + #{$space-lg});
+  gap: $space-sm;
+  min-height: $control-height;
+  padding: 0 $card-pad;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-pill;
+  background: $color-surface-card;
+  color: $color-ink;
+
+  // The "Needs you" bar is right above there.
+  @include compact {
+    display: none;
+  }
+}
+
+.name {
+  font-weight: $weight-semibold;
+}
+
+.needs {
+  color: $color-warn-ink;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+}
+
+.columns {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-lg;
+
+  @include compact {
+    flex-direction: column;
+    align-items: stretch;
+    gap: $space-md;
+  }
+}
+
+.team {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-2xl;
+  min-width: 0;
+
+  @include compact {
+    gap: $space-md;
+  }
+}
+
+.aside {
+  display: flex;
+  flex: 0 0 $aside-width;
+  flex-direction: column;
+  gap: $space-xl;
+
+  @include compact {
+    flex: none;
+
+    &:empty {
+      display: none;
+    }
+  }
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(#{$map-card-width}, 100%), 1fr));
+  align-items: start;
+  // Room between the rows for the lines to a card further down.
+  gap: $space-2xl $space-lg;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    min-width: 0;
+  }
+
+  @include compact {
+    grid-template-columns: minmax(0, 1fr);
+    gap: $space-md;
+  }
+}
+
+.owners {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xl;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  @include compact {
+    gap: $space-md;
+  }
+}
+
+.legend {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  font-size: $font-sm;
+
+  > ul {
+    display: flex;
+    flex-direction: column;
+    gap: $space-sm;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: $space-sm;
+  }
+
+  // The cards of a phone say the words beside every colour.
+  @include compact {
+    display: none;
+  }
+}
+
+.legend-title {
+  color: $color-ink-muted;
+  font-weight: $weight-medium;
+}
+
+.empty {
+  color: $color-ink-muted;
+  line-height: $line-md;
+  text-align: center;
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xl;
+}

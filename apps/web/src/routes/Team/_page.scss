@@ -1,0 +1,30 @@
+@use 'styles/variables' as *;
+
+// What the Team, Memory and Project pages share.
+// Only mixins: every stylesheet that uses this file would otherwise emit them again.
+
+@mixin card {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+  padding: $space-lg;
+}
+
+@mixin heading {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+  overflow-wrap: anywhere;
+}
+
+@mixin hint {
+  color: $color-ink-subtle;
+  line-height: 1.5;
+}
+
+@mixin row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+}

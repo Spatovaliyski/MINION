@@ -1,0 +1,44 @@
+@use 'styles/variables' as *;
+
+.member {
+  display: grid;
+  gap: $space-xs $space-sm;
+}
+
+// One line where there is room for it.
+@container (min-width: #{$editor-row}) {
+  .member {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 5fr);
+    align-items: center;
+  }
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-width: 0;
+}
+
+// As wide without a switch, so that the names start below each other.
+.switch {
+  flex: none;
+  width: $switch-width;
+
+  @include touch {
+    width: $touch-target;
+  }
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  color: $color-ink;
+  font-weight: $weight-medium;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.off .title {
+  color: $color-ink-muted;
+}

@@ -1,0 +1,85 @@
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { createSetup } from '@orc/gates';
+import { type Git, taskBranch, worktreeDir, worktreeEnv } from '@orc/git';
+import { OrcError, type Id, type ProjectConfig, type ProjectRecord, type Sha, type TaskRecord } from '@orc/contracts';
+import type { Core } from '../core.ts';
+import { emitTask } from './steps.ts';
+import { cutStart } from './text.ts';
+
+const MAX_TAIL = 4000;
+
+export interface Workspace {
+  /**
+   * Where a report is written: the project's own folder, as for the Manager. Its agent can only read there, so
+   * nothing has to be made, set up or cleaned away for it, and it sees what the owner sees.
+   */
+  forReading(project: ProjectRecord): string;
+  /**
+   * The folder a task is worked on in, complete with the files the owner chose and the project's
+   * setup. Safe to repeat after a crash at any point: whatever is there already is kept. Throws
+   * when it can't be made ready, and as soon as `signal` aborts.
+   */
+  prepare(project: ProjectRecord, taskId: Id, config: ProjectConfig, signal: AbortSignal): Promise<string>;
+}
+
+const ifMissing = (error: unknown): null => {
+  if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+  throw error;
+};
+
+export const createWorkspace = ({ store, platform, clock, dataDir }: Core, git: Git): Workspace => {
+  const setup = createSetup({ platform });
+
+  /** The names are chosen before anything is made, so that a crash can't leave a folder nobody knows. */
+  const place = async (project: ProjectRecord, task: TaskRecord): Promise<{ dir: string; branch: string; base: Sha }> => {
+    const dir = task.worktree ?? worktreeDir(store.read.settings().machine.worktreesDir ?? path.join(dataDir, 'worktrees'), task.id);
+    const branch = task.branch ?? taskBranch(task.id, task.title);
+    const base = task.baseSha ?? (await git.head(project.rootPath, project.baseBranch));
+    store.tx(w => {
+      const at = clock();
+      w.updateTask(task.id, { worktree: dir, branch, baseSha: base }, at);
+      emitTask(w, task.id, at);
+    });
+    return { dir, branch, base };
+  };
+
+  /**
+   * Written when a folder is finished: a setup that was cut off leaves one that only looks ready.
+   * Another folder in the same place, or another command, and everything has to be done again.
+   */
+  const stamp = async (dir: string, { setup: line }: ProjectConfig): Promise<string> => {
+    const { ino, birthtimeMs } = await stat(dir);
+    return JSON.stringify({ ino, birthtimeMs, setup: line });
+  };
+
+  return {
+    forReading: ({ rootPath }) => rootPath,
+    prepare: async (project, taskId, config, signal) => {
+      const task = store.read.task(taskId);
+      if (!task) throw new OrcError('not_found', 'This task does not exist');
+      const { dir, branch, base } = await place(project, task);
+      const readyFile = path.join(dataDir, 'setup', `${taskId}.json`);
+      const done = await readFile(readyFile, 'utf8').catch(ifMissing);
+      // Finished before. It may be on the wrong branch by now, which its worker is told to put right.
+      if (done !== null && done === (await stamp(dir, config).catch(ifMissing))) return dir;
+      signal.throwIfAborted();
+
+      await git.addWorktree(project.rootPath, dir, branch, base);
+      signal.throwIfAborted();
+      if (project.copyFiles.length > 0) await git.copyIgnored(project.rootPath, dir, project.copyFiles);
+      signal.throwIfAborted();
+      const logPath = path.join(dataDir, 'logs', 'setup', `${taskId}.log`);
+      const result = await setup(config, { cwd: dir, env: { ...worktreeEnv }, logPath, signal });
+      signal.throwIfAborted();
+      if (result !== null && result.status !== 'passed') {
+        const how = result.status === 'timeout' ? `took longer than ${config.setupTimeoutSec} s` : result.exitCode === null ? 'failed' : `failed with exit code ${result.exitCode}`;
+        const said = result.tail.trim() === '' ? 'It printed nothing.' : `The end of its output:\n${cutStart(result.tail.trimEnd(), MAX_TAIL)}`;
+        throw new OrcError('rule_broken', `The setup command of the project ${how}. ${said}`);
+      }
+      await mkdir(path.dirname(readyFile), { recursive: true });
+      await writeFile(readyFile, await stamp(dir, config));
+      return dir;
+    },
+  };
+};

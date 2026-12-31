@@ -1,0 +1,93 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  font-size: $font-sm;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: $space-sm;
+  color: $color-ink-body;
+}
+
+.value {
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+// Native progress, because widths can't be set without inline styles.
+.bar {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: $bar-height;
+  overflow: hidden;
+  border: 0;
+  border-radius: $radius-pill;
+  background: $color-track;
+
+  &::-webkit-progress-bar {
+    background: $color-track;
+  }
+
+  &::-webkit-progress-value {
+    background: $color-accent-bar;
+    border-radius: $radius-pill;
+  }
+
+  &::-moz-progress-bar {
+    background: $color-accent-bar;
+    border-radius: $radius-pill;
+  }
+}
+
+.unknown {
+  height: $bar-height;
+  border-radius: $radius-pill;
+  background: repeating-linear-gradient(135deg, $color-track 0 4px, $color-border-control 4px 8px);
+}
+
+.note {
+  color: $color-ink-muted;
+}
+
+.level {
+  font-weight: $weight-medium;
+}
+
+.normal .level {
+  color: $color-ink-subtle;
+}
+
+// The two vendor selectors can't share a rule: a browser drops a list it half knows.
+.warn {
+  .bar::-webkit-progress-value {
+    background: $color-warn-bar;
+  }
+
+  .bar::-moz-progress-bar {
+    background: $color-warn-bar;
+  }
+
+  .level {
+    color: $color-warn-ink;
+  }
+}
+
+.stop {
+  .bar::-webkit-progress-value {
+    background: $color-danger-bar;
+  }
+
+  .bar::-moz-progress-bar {
+    background: $color-danger-bar;
+  }
+
+  .level {
+    color: $color-danger-ink;
+  }
+}

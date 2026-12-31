@@ -1,0 +1,150 @@
+@use 'styles/variables' as *;
+
+.strip {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $needs-height;
+  padding: $space-2xs $control-inset $space-2xs $space-xl;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+
+  > strong {
+    flex: none;
+    font-weight: $weight-semibold;
+  }
+
+  @include compact {
+    min-height: $touch-target;
+    padding: $space-2xs $space-md $space-2xs $space-lg;
+    font-size: $font-body;
+  }
+}
+
+.icon {
+  flex: none;
+}
+
+.text,
+.total {
+  flex: 1;
+  min-width: 0;
+  color: $color-ink-body;
+}
+
+.total,
+.chevron {
+  display: none;
+}
+
+// On a phone the whole strip opens the list.
+@include compact {
+  .text {
+    display: none;
+  }
+
+  .total {
+    display: block;
+  }
+
+  .word {
+    @include visually-hidden;
+  }
+
+  .chevron {
+    display: block;
+  }
+
+  button.open {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: $color-ink-muted;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+    }
+  }
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xl;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 $space-md;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.kind {
+  color: $color-ink;
+  font-weight: $weight-semibold;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+}
+
+.title {
+  color: $color-ink;
+  font-weight: $weight-medium;
+  overflow-wrap: anywhere;
+}
+
+// Can quote an agent or a program: plain text.
+.reason {
+  max-height: $code-max-height;
+  overflow: auto;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.link {
+  color: $color-ink;
+
+  @include touch {
+    display: inline-flex;
+    align-items: center;
+    min-height: $touch-target;
+  }
+}
+
+.meta > .link {
+  margin-left: auto;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-sm;
+}

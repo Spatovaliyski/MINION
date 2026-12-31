@@ -1,0 +1,21 @@
+{
+  "name": "@orc/brain",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@orc/contracts": "workspace:*",
+    "@vscode/tree-sitter-wasm": "0.3.1",
+    "web-tree-sitter": "0.27.3",
+    "picomatch": "4.0.7",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/picomatch": "4.0.3"
+  }
+}

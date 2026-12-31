@@ -1,0 +1,30 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex: 1;
+  padding: 0 $space-md;
+  border-top: $border-width solid $color-border;
+
+  @include compact {
+    flex-direction: column;
+    border-top: 0;
+  }
+}
+
+.column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-md;
+  padding: $space-md;
+  border-right: $border-width solid $color-border;
+
+  &:last-child {
+    border-right: 0;
+  }
+
+  @include compact {
+    border-right: 0;
+  }
+}

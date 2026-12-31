@@ -1,0 +1,7 @@
+// Design-system tokens first; app tokens below only when the system lacks one.
+@import '{{designSystemTokens}}';
+
+// Each app token says what it fits. Move it upstream once a second app needs it.
+$header-height: 64px;
+$nav-width: 240px;
+$content-max-width: 1920px;

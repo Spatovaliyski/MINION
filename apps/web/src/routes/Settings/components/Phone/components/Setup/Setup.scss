@@ -1,0 +1,104 @@
+@use 'styles/variables' as *;
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  margin: 0;
+  padding: $space-sm;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  gap: $space-md;
+  padding: $space-sm $space-md;
+  border-radius: $radius-md;
+  color: $color-ink-subtle;
+}
+
+.current {
+  background: $color-accent-softer;
+  color: $color-ink-body;
+}
+
+.mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: $switch-height;
+  height: $switch-height;
+  border-radius: $radius-pill;
+  background: $color-surface-tile;
+  font-size: $font-xs;
+  font-weight: $weight-semibold;
+}
+
+.current .mark {
+  background: $color-accent-fill;
+  color: $color-on-accent;
+}
+
+.mark.ticked {
+  background: $color-ok-soft;
+  color: $color-ok-ink;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: 0;
+  padding-top: $space-2xs;
+}
+
+.current .name {
+  color: $color-ink;
+  font-weight: $weight-semibold;
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-sm;
+  line-height: 1.5;
+}
+
+.note {
+  color: $color-warn-ink;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-md;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-2xs;
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.address {
+  font-family: $font-family-mono;
+}
+
+.awake {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: $text-gap;
+}

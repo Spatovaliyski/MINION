@@ -1,0 +1,27 @@
+import { OrcError, type ErrorCode } from '@orc/contracts';
+import { useToast } from 'hooks/useToast';
+import * as React from 'react';
+import { useTranslation } from 'react-i18next';
+
+// Codes the owner can act on in a specific way, so they get their own wording.
+const SPECIFIC_ERRORS: readonly ErrorCode[] = ['unauthorized', 'forbidden', 'conflict', 'offline'];
+
+/**
+ * The one way a hook tells the user a call failed: a translated message chosen by error
+ * code. Never shows the error's own text, which can leak internals.
+ */
+export const useErrorToast = () => {
+  const { t } = useTranslation();
+  const { addToast } = useToast();
+
+  const toastError = React.useCallback(
+    (error: unknown) => {
+      const code = error instanceof OrcError ? error.code : null;
+      const key = code === null ? 'errors.code.unknown' : SPECIFIC_ERRORS.includes(code) ? `errors.specific.${code}` : `errors.code.${code}`;
+      addToast({ kind: 'error', message: t(key) });
+    },
+    [addToast, t],
+  );
+
+  return { toastError };
+};

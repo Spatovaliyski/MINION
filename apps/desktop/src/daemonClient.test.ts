@@ -1,0 +1,69 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { startDaemon } from './daemonClient.ts';
+
+const folder = mkdtempSync(path.join(os.tmpdir(), 'daemon-client-'));
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+/** A stand-in for the daemon that speaks the same messages. */
+const standIn = (name: string, code: string) => {
+  const file = path.join(folder, `${name}.mjs`);
+  writeFileSync(file, code);
+  return file;
+};
+
+const good = standIn(
+  'good',
+  `process.on('message', message => {
+     if (message.type === 'link') process.send({ type: 'link', url: 'http://minion.localhost:1/pair#code=x' });
+     if (message.type === 'working') process.send({ type: 'working', agents: 3 });
+     if (message.type === 'stop') process.exit(0);
+     if (message.type !== 'link') return;
+   });
+   process.send({ type: 'ready', port: 4400 });`,
+);
+
+const start = (entry: string, onCrash = vi.fn()) => startDaemon({ node: process.execPath, entry, env: process.env, onCrash, stopTimeoutMs: 2_000 });
+
+describe('startDaemon', () => {
+  it('asks for links and working agents, and stops it without calling that a crash', async () => {
+    const onCrash = vi.fn();
+    const daemon = await start(good, onCrash);
+
+    expect(daemon.port).toBe(4400);
+    expect(await daemon.newLink()).toBe('http://minion.localhost:1/pair#code=x');
+    expect(await daemon.workingAgents()).toBe(3);
+    await daemon.stop();
+    await expect(daemon.workingAgents()).rejects.toThrow('not running');
+    expect(onCrash).not.toHaveBeenCalled();
+  });
+
+  it('passes on why it could not start', async () => {
+    const entry = standIn('running', `process.send({ type: 'failed', reason: 'already_running', message: 'twice' });`);
+
+    await expect(start(entry)).rejects.toMatchObject({ reason: 'already_running', message: 'twice' });
+  });
+
+  it('shows what it printed when it ends before it is ready', async () => {
+    const entry = standIn('broken', `console.error('no such module'); process.exit(1);`);
+
+    await expect(start(entry)).rejects.toMatchObject({ reason: 'other', message: expect.stringContaining('no such module') });
+  });
+
+  it('reports one that ends by itself', async () => {
+    const entry = standIn('crash', `process.send({ type: 'ready', port: 1 }); setTimeout(() => process.exit(3), 50);`);
+    const onCrash = vi.fn();
+    await start(entry, onCrash);
+
+    await vi.waitFor(() => expect(onCrash).toHaveBeenCalledWith(expect.stringContaining('3')), 5_000);
+  });
+
+  it('ends one that ignores the request to stop', async () => {
+    const entry = standIn('deaf', `process.send({ type: 'ready', port: 1 }); setInterval(() => {}, 1000); process.on('message', () => {});`);
+    const daemon = await startDaemon({ node: process.execPath, entry, env: process.env, onCrash: vi.fn(), stopTimeoutMs: 100 });
+
+    await daemon.stop();
+  });
+});

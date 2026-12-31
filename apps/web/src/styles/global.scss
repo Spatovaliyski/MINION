@@ -1,0 +1,202 @@
+@use 'styles/variables' as *;
+
+// Linked from index.html: imported from code, the .scss plugin would turn it into a CSS
+// module, and the production build then drops it. Element selectors only.
+
+@mixin theme($colors) {
+  @each $name, $value in $colors {
+    --color-#{$name}: #{$value};
+  }
+}
+
+// data-theme on <html> overrides the system setting in either direction.
+:root {
+  @include theme($light);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    @include theme($dark);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  @include theme($dark);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+// The wide light one of Windows, with its arrow buttons, would run through the dark page. Chromium
+// ignores these rules where the standard ones are set, so those are for the other browsers only.
+@media (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: $scrollbar-size;
+    height: $scrollbar-size;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    // The clear border keeps the bar thin and what can be caught with the mouse wider.
+    border: 3px solid transparent;
+    border-radius: $radius-pill;
+    background: $color-border-control content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: $color-ink-subtle;
+  }
+
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: $color-border-control transparent;
+    }
+  }
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: $color-surface;
+  color: $color-ink-body;
+  font-family: $font-family;
+  font-size: $font-md;
+  line-height: $line-tight;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: $color-accent;
+}
+
+// What is ticked or picked is what you chose.
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: $color-accent-bar;
+}
+
+:focus-visible {
+  outline: $focus-width solid $color-accent;
+  outline-offset: $focus-width;
+}
+
+// Hover, press and focus ease instead of jumping, on every page. :where() weighs nothing, so a
+// component's own transition wins.
+:where(a, button, summary, input, textarea, select) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+  transition-duration: $duration-fast;
+  transition-timing-function: $ease-out;
+}
+
+// A bar glides to its new value. One rule each, because a browser drops a list it half knows.
+progress::-webkit-progress-value {
+  transition:
+    width $duration-slow $ease-out,
+    background-color $duration-slow $ease-out;
+}
+
+progress::-moz-progress-bar {
+  transition:
+    width $duration-slow $ease-out,
+    background-color $duration-slow $ease-out;
+}
+
+// Nothing moves where the system asks for that. New motion needs no rule of its own, unless it
+// is on a pseudo-element that `*` doesn't reach.
+@mixin still {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+}
+
+// In the desktop app this strip moves the window, on every page. It takes no room, and what can
+// be pressed is cut out of it. It has to come before those in the document, so it is on the body.
+body::before {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  top: env(titlebar-area-y, 0px);
+  left: $title-start;
+  width: env(titlebar-area-width, 0px);
+  // The whole title row, also zoomed in, where the window controls are lower than it.
+  height: max(#{$title-height}, #{$header-height});
+  -webkit-app-region: drag;
+}
+
+a,
+button,
+input,
+select,
+textarea,
+label,
+summary,
+dialog,
+[role='menu'] {
+  -webkit-app-region: no-drag;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    @include still;
+  }
+
+  ::backdrop {
+    @include still;
+  }
+
+  ::picker(select) {
+    @include still;
+  }
+
+  ::picker-icon {
+    @include still;
+  }
+
+  ::-webkit-progress-value {
+    @include still;
+  }
+
+  ::-moz-progress-bar {
+    @include still;
+  }
+}

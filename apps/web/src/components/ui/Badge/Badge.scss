@@ -1,0 +1,44 @@
+@use 'styles/variables' as *;
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-2xs;
+  min-height: $badge-height;
+  padding: 0 $space-xs;
+  border-radius: $radius-xs;
+  font-size: $font-xs;
+  font-weight: $weight-medium;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.neutral {
+  background: $color-surface-tile;
+  color: $color-ink-muted;
+}
+
+.accent {
+  background: $color-accent-softer;
+  color: $color-accent-ink;
+}
+
+.ok {
+  background: $color-ok-soft;
+  color: $color-ok-ink;
+}
+
+.warn {
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+}
+
+.review {
+  background: $color-review-soft;
+  color: $color-review-ink;
+}
+
+.danger {
+  background: $color-danger-soft;
+  color: $color-danger-ink;
+}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="content-security-policy" content="default-src 'none'; script-src 'self'; style-src 'self'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Connect MINION</title>
+    <link rel="stylesheet" href="connect.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Where does MINION run?</h1>
+      <p id="problem" role="alert" hidden></p>
+
+      <section>
+        <h2>On this computer</h2>
+        <p>Your projects and agents are here. Other computers can connect to this one.</p>
+        <button id="local" type="button">Use this computer</button>
+      </section>
+
+      <section>
+        <h2>On another computer</h2>
+        <p>This computer only shows it. Projects and agents stay over there.</p>
+        <form id="remote">
+          <label for="address">Address or pairing link</label>
+          <input id="address" name="address" type="text" autocomplete="off" spellcheck="false" required />
+          <button type="submit">Connect</button>
+        </form>
+        <p class="hint">On that computer, open Settings, then Phone or Home network. A pairing link works for one minute.</p>
+      </section>
+    </main>
+    <script src="connect.js"></script>
+  </body>
+</html>

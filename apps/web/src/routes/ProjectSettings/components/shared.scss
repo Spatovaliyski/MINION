@@ -1,0 +1,210 @@
+@use 'styles/variables' as *;
+
+// What the groups of this page have in common.
+
+// A row whose label is one short word: its field stays beside it on far narrower cards.
+.short > :first-child {
+  flex-basis: $row-label-short;
+}
+
+// A field at the end of a row.
+.field {
+  width: $field-width;
+  max-width: 100%;
+}
+
+// A short one. Its message may be wider than the field, so it is lined up with its end.
+.number {
+  align-items: flex-end;
+  max-width: 100%;
+
+  input {
+    width: $field-width-narrow;
+  }
+}
+
+// A line of a group that is only words.
+.text {
+  @include group-text;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-sm;
+}
+
+// Small words about the rows above, such as what the checks risk.
+.note {
+  @include group-text;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+// Something to think about first.
+.warning {
+  @include group-text;
+  color: $color-warn-ink;
+}
+
+.error {
+  @include group-text;
+  color: $color-danger-ink;
+}
+
+// The same two inside a line that has its own room.
+.warn {
+  color: $color-warn-ink;
+}
+
+.failure {
+  color: $color-danger-ink;
+}
+
+// A second sentence of a hint, on its own line.
+.why {
+  display: block;
+}
+
+.choices,
+.files {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  @include visually-hidden;
+}
+
+// One of a few choices that each need a sentence, as a row of its own.
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-md;
+  padding: $space-md $space-lg;
+  color: $color-ink;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+
+  & + & {
+    border-top: $border-width solid $color-border;
+  }
+
+  &:has(input:checked) {
+    background: $color-accent-soft;
+  }
+
+  &:has(input:disabled) {
+    cursor: default;
+    opacity: 0.55;
+  }
+
+  // Drawn here, so that it looks the same everywhere. A thick ring marks the chosen one.
+  input {
+    appearance: none;
+    flex: none;
+    width: $radio-size;
+    height: $radio-size;
+    margin: $space-2xs * 0.5 0 0;
+    border: $border-width solid $color-ink-placeholder;
+    border-radius: $radius-pill;
+    background: $color-surface-field;
+    cursor: inherit;
+
+    &:checked {
+      border: $radio-mark solid $color-accent-bar;
+    }
+  }
+
+  small {
+    display: block;
+    color: $color-ink-muted;
+    font-size: $font-sm;
+    line-height: $line-sm;
+  }
+}
+
+.name {
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+}
+
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+}
+
+.file {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  color: $color-ink;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+
+  input {
+    flex: none;
+    margin: $space-2xs * 0.5 0 0;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.code {
+  align-self: stretch;
+  max-height: $code-max-height;
+  margin: 0;
+  padding: $space-sm $space-md;
+  overflow: auto;
+  border-radius: $radius-sm;
+  background: $color-surface-field;
+  color: $color-ink;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.gates {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-2xs $control-inset;
+    min-height: $touch-target;
+    padding: $space-xs $space-lg;
+    overflow-wrap: anywhere;
+
+    > svg {
+      flex: none;
+      color: $color-ink-muted;
+    }
+
+    > span {
+      min-width: $gate-name-width;
+    }
+  }
+
+  li + li {
+    border-top: $border-width solid $color-border;
+  }
+
+  code {
+    min-width: 0;
+    color: $color-ink-muted;
+    font-family: $font-family-mono;
+    font-size: $font-sm;
+  }
+}

@@ -1,0 +1,90 @@
+import type { GateRunView, SystemView } from '@orc/contracts';
+import { approval, hold, project, T0, task } from '../../testing/fixtures';
+import { cardLines, taskLine, waitOf } from '../taskLine';
+
+const run = (o: Partial<GateRunView> = {}): GateRunView => ({
+  id: 'g1',
+  taskId: 't1',
+  phase: 'verify',
+  gate: 'test',
+  sha: 'abc1234',
+  configHash: 'h',
+  status: 'running',
+  exitCode: null,
+  startedAt: T0,
+  endedAt: null,
+  ...o,
+});
+const machine = (inUse: number, o: Partial<SystemView> = {}) =>
+  ({ slots: { lead: { total: 1, inUse: 0 }, worker: { total: 2, inUse } }, resourceBlock: null, ...o }) as SystemView;
+const nothing = { project: project(), tasks: [], gateRuns: [], holds: [], approvals: [] };
+const verifying = task({ state: 'verifying' });
+const merging = task({ state: 'merging' });
+
+describe('waitOf', () => {
+  it('should be nothing while a check runs, whatever else is full', () => {
+    const views = { ...nothing, gateRuns: [run()] };
+    expect(waitOf(verifying, views, machine(2), T0)).toEqual([]);
+    expect(taskLine(verifying, null, views, machine(2), T0)).toEqual([{ key: 'board.line.checking_now', values: { name: 'test' } }]);
+  });
+
+  it('should say that every slot is in use, or what the computer lacks', () => {
+    expect(waitOf(verifying, nothing, machine(2), T0)).toEqual([{ key: 'board.wait.slot', values: { total: '2' } }]);
+    const block = { code: 'resources' as const, text: 'Less than 2 GB of memory is free', until: null };
+    expect(waitOf(verifying, nothing, machine(0, { resourceBlock: block }), T0)).toEqual([{ text: block.text }]);
+    expect(waitOf(verifying, nothing, machine(1), T0)).toEqual([]);
+  });
+
+  it('should prefer what the daemon says to the numbers of the computer', () => {
+    const wait = [{ code: 'slots' as const, text: 'The last free worker slot goes to an agent first', until: null }];
+    expect(waitOf({ ...verifying, wait }, nothing, machine(1), T0)).toEqual([{ text: wait[0]!.text }]);
+    expect(waitOf({ ...verifying, wait }, { ...nothing, gateRuns: [run()] }, machine(1), T0)).toEqual([]);
+  });
+
+  it('should name the task that merges first', () => {
+    const other = task({ id: 't2', title: 'Prices', state: 'merging' });
+    const turn = [{ key: 'board.wait.turn', values: { title: 'Prices' } }];
+    const checked = { ...nothing, tasks: [merging, other], gateRuns: [run({ taskId: 't2', phase: 'merge' })] };
+    expect(waitOf(merging, checked, null, T0)).toEqual(turn);
+    expect(waitOf(merging, { ...nothing, tasks: [merging, { ...other, mergeSha: 'def5678' }] }, null, T0)).toEqual(turn);
+    // Its own merge has begun, so the other one is behind it.
+    expect(waitOf({ ...merging, mergeSha: 'abc1234' }, { ...nothing, tasks: [other] }, null, T0)).toEqual([]);
+    expect(waitOf(merging, { ...checked, gateRuns: [], holds: [hold({ taskId: 't2' })] }, null, T0)).toEqual([]);
+    expect(waitOf(merging, { ...nothing, tasks: [{ ...other, mergeSha: 'def5678' }], approvals: [approval({ taskId: 't2' })] }, null, T0)).toEqual([]);
+  });
+
+  it("should give the reason of a pause, but not of a question that doesn't keep a check", () => {
+    expect(waitOf(verifying, { ...nothing, holds: [hold({ kind: 'owner_testing', expiresAt: null })] }, null, T0)).toEqual([{ key: 'board.wait.owner_testing' }]);
+    const asked = { ...nothing, holds: [hold({ kind: 'lead_question', taskId: 't1' })] };
+    expect(waitOf(verifying, asked, null, T0)).toEqual([]);
+    expect(waitOf(merging, asked, null, T0)).toEqual([{ key: 'board.wait.lead_question' }]);
+  });
+
+  it('should say why the Manager does not look at a result yet', () => {
+    const wait = { code: 'turn_cap' as const, text: 'Next turn 23:35', until: null };
+    const review = task({ state: 'review' });
+    expect(waitOf(review, nothing, null, T0)).toEqual([]);
+    expect(waitOf(review, { ...nothing, project: project({ leadWait: [wait] }) }, null, T0)).toEqual([{ key: 'board.wait.manager', values: { reason: wait.text } }]);
+    expect(waitOf(review, { ...nothing, project: project({ leadPausedReason: 'Three errors' }) }, null, T0)).toEqual([
+      { key: 'board.wait.manager_paused', values: { reason: 'Three errors' } },
+    ]);
+  });
+
+  it('should say that the owner declined the merge, whatever the Manager waits for', () => {
+    const declined = task({ state: 'review', lastError: 'The merge was declined' });
+    const views = { ...nothing, project: project({ leadPausedReason: 'Three errors' }) };
+    expect(taskLine(declined, null, views, null, T0)).toEqual([{ key: 'board.wait.declined' }]);
+  });
+
+  it('should repeat what the daemon says about a merge that it tries again', () => {
+    const views = { ...nothing, holds: [hold({ kind: 'base_blocked', taskId: 't1', reason: 'main has moved 3 times', expiresAt: T0 + 1 })] };
+    expect(waitOf(merging, views, null, T0)).toEqual([{ text: 'main has moved 3 times' }]);
+  });
+});
+
+describe('cardLines', () => {
+  it('should leave out a line that only repeats the state, and keep what says more', () => {
+    const lines = [{ key: 'board.line.working' }, { key: 'board.line.cancelled' }, { key: 'board.line.review' }, { text: 'Writes the form' }];
+    expect(cardLines(lines)).toEqual([{ key: 'board.line.review' }, { text: 'Writes the form' }]);
+  });
+});

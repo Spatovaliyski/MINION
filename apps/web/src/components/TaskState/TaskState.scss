@@ -1,0 +1,59 @@
+@use 'styles/variables' as *;
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-xs;
+  min-width: 0;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+  white-space: nowrap;
+}
+
+// Holds the hidden word. Only here: a positioned state covers the link that makes a whole row clickable.
+.iconOnly {
+  position: relative;
+}
+
+.icon {
+  flex: none;
+}
+
+// Stands still where the system asks for no motion, as global.scss does for all that moves.
+.spin {
+  animation: spin $duration-spin linear infinite;
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+.agent {
+  color: $color-accent-ink;
+}
+
+.pipe {
+  color: $color-pipe-ink;
+}
+
+.you {
+  color: $color-warn-ink;
+}
+
+.done {
+  color: $color-ok-ink;
+}
+
+.broken {
+  color: $color-danger-ink;
+}
+
+.nobody {
+  color: $color-ink-muted;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

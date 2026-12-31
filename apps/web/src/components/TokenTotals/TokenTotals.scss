@@ -1,0 +1,80 @@
+@use 'styles/variables' as *;
+
+// A side note: the same size and ink as the receipt of a message.
+.totals {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+  line-height: 1.5;
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  min-height: $space-xl;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  > svg {
+    flex: none;
+    transition: transform $duration-fast ease;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.open {
+  transform: rotate(90deg);
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  max-width: 100%;
+  padding: $space-sm $space-md;
+  border: $border-width solid $color-border;
+  border-radius: $radius-lg;
+  overflow-x: auto;
+
+  table {
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+
+  th,
+  td {
+    padding: $space-2xs 0 $space-2xs $space-md;
+    text-align: right;
+  }
+
+  th:first-child {
+    padding-left: 0;
+    text-align: left;
+  }
+
+  th {
+    font-weight: $weight-semibold;
+  }
+
+  p {
+    max-width: 60ch;
+    margin: 0;
+  }
+}
+
+.warning {
+  color: $color-warn-ink;
+}

@@ -1,0 +1,69 @@
+@use 'styles/variables' as *;
+
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-sm;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  position: relative;
+}
+
+// A fixed size, so that a picture that arrives later moves nothing in a chat.
+.thumbnail {
+  display: block;
+  width: $thumbnail-size;
+  height: $thumbnail-size;
+  padding: 0;
+  overflow: hidden;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-md;
+  background: $color-surface-tile;
+  cursor: zoom-in;
+
+  > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+// On the corner of its picture. Two classes, to be stronger than the size of an icon button.
+.item > .remove {
+  position: absolute;
+  top: -$space-2xs;
+  right: -$space-2xs;
+  width: $remove-size;
+  height: $remove-size;
+  border-radius: $radius-pill;
+  // It lies over a picture of any colour, so it is never see-through, hovered or not.
+  background: $color-surface-raised;
+
+  &:hover:enabled {
+    background: color-mix(in srgb, $color-ink 10%, $color-surface-raised);
+  }
+
+  &:active:enabled {
+    background: color-mix(in srgb, $color-ink 18%, $color-surface-raised);
+  }
+
+  @include touch {
+    width: $control-height-sm;
+    height: $control-height-sm;
+  }
+}
+
+// Wider than other dialogs: a screenshot has to stay readable.
+dialog.viewer {
+  width: min(#{$viewer-width}, calc(100vw - #{2 * $space-lg}));
+}
+
+.full {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}

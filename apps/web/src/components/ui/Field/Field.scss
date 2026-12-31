@@ -1,0 +1,84 @@
+@use 'styles/variables' as *;
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  min-width: 0;
+}
+
+.label {
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: $space-xs;
+}
+
+.note {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+.control {
+  width: 100%;
+  min-height: $control-height;
+  padding: $space-2xs $control-inset;
+  background: $color-surface-field;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-md;
+  color: $color-ink;
+
+  &::placeholder {
+    color: $color-ink-placeholder;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+    font-size: $font-touch-input;
+  }
+}
+
+textarea.control {
+  padding: $control-inset $space-md;
+  line-height: $line-md;
+  resize: vertical;
+}
+
+.invalid {
+  border-color: $color-danger-bar;
+}
+
+.hint,
+.error {
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.hint {
+  color: $color-ink-muted;
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-xs;
+  color: $color-danger-ink;
+
+  > svg {
+    flex: none;
+    // In the middle of the first line.
+    margin-top: ($line-sm - $icon-size-sm) * 0.5;
+  }
+}

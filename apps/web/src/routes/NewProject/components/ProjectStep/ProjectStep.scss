@@ -1,0 +1,94 @@
+@use 'styles/variables' as *;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+
+  // One question, so its fields are taller than elsewhere.
+  input:not([type='radio']) {
+    min-height: $control-height-lg;
+
+    @include touch {
+      min-height: $touch-target;
+    }
+  }
+}
+
+.source {
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+// As wide as its words.
+.own {
+  align-self: flex-start;
+}
+
+.hint {
+  color: $color-ink-muted;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+}
+
+.folder {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+}
+
+.mono {
+  input {
+    font-family: $font-family-mono;
+    font-size: $font-sm;
+
+    @include touch {
+      font-size: $font-touch-input;
+    }
+  }
+}
+
+.found {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  color: $color-ok-ink;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+  line-height: $line-sm;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.repositories {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li + li {
+    margin-top: $space-sm;
+  }
+
+  button {
+    max-width: 100%;
+    height: auto;
+    overflow-wrap: anywhere;
+    text-align: left;
+    white-space: normal;
+  }
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, #{$field-width}), 1fr));
+  align-items: start;
+  gap: $space-lg;
+}

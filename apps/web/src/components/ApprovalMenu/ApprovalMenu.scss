@@ -1,0 +1,38 @@
+@use 'styles/variables' as *;
+
+// Plain words until pointed at, like the other choices around the message box.
+// The element too, to be stronger than IconButton's square.
+button.trigger {
+  gap: $space-xs;
+  width: auto;
+  padding: 0 $space-sm;
+  font-size: $font-md;
+
+  @include touch {
+    width: auto;
+    min-width: $touch-target;
+  }
+}
+
+button.open,
+button.open:hover:enabled,
+button.open[aria-expanded='true'] {
+  color: $color-danger-ink;
+}
+
+.name {
+  white-space: nowrap;
+}
+
+.chevron {
+  color: $color-ink-subtle;
+}
+
+.folding {
+  .name,
+  .chevron {
+    @media (max-width: $breakpoint-approvals) {
+      display: none;
+    }
+  }
+}

@@ -1,0 +1,178 @@
+import type { Ms, ProviderId } from './common.ts';
+
+const SECOND: Ms = 1000;
+const MINUTE: Ms = 60 * SECOND;
+const HOUR: Ms = 60 * MINUTE;
+const GB = 1024 ** 3;
+
+// Quota -------------------------------------------------------------------
+
+/** The lead is told, so it can plan around the account while there is still room. */
+export const QUOTA_TELL_LEAD_PCT = 80;
+/** Enough left for a running agent to commit, write a handoff and stop cleanly. */
+export const QUOTA_WIND_DOWN_PCT = 90;
+/** Not 100: a turn started above this would probably be cut off half way through. */
+export const QUOTA_STOP_PCT = 97;
+/** Three missed refreshes. An older number says little about an account in use. */
+export const QUOTA_STALE_MS = 15 * MINUTE;
+/** Providers update slowly, and each check starts a program. */
+export const QUOTA_REFRESH_MS = 5 * MINUTE;
+/** A limit without a reset time would otherwise be retried in a tight loop. Doubles up to the maximum. */
+export const LIMIT_RETRY_FIRST_MS = 15 * MINUTE;
+export const LIMIT_RETRY_MAX_MS = 2 * HOUR;
+/** Logins expire without telling anyone. */
+export const ACCOUNT_CHECK_MS = 24 * HOUR;
+
+export type QuotaLevel = 'unknown' | 'normal' | 'warn' | 'wind_down' | 'stop';
+
+export const quotaLevel = (usedPct: number | null): QuotaLevel => {
+  if (usedPct === null) return 'unknown';
+  if (usedPct >= QUOTA_STOP_PCT) return 'stop';
+  if (usedPct >= QUOTA_WIND_DOWN_PCT) return 'wind_down';
+  if (usedPct >= QUOTA_TELL_LEAD_PCT) return 'warn';
+  return 'normal';
+};
+
+export const isStale = (observedAt: Ms, now: Ms): boolean => now - observedAt > QUOTA_STALE_MS;
+
+/**
+ * Whether a reading still says something about now. Usage only falls at a reset, so an old
+ * reading holds until its own reset time; without one it is trusted only while fresh.
+ */
+export const readingApplies = (reading: { observedAt: Ms; resetsAt: Ms | null }, now: Ms): boolean =>
+  reading.resetsAt === null ? !isStale(reading.observedAt, now) : reading.resetsAt > now;
+
+// Pictures ----------------------------------------------------------------
+
+/** Per message or task. */
+export const MAX_PICTURES = 5;
+/** Both providers take more. More would only be scaled down there, after being paid for on the way. */
+export const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
+/** Of one message or task together. */
+export const MAX_PICTURES_BYTES = 10 * 1024 * 1024;
+/** Claude refuses a longer side. */
+export const MAX_PICTURE_SIDE = 8000;
+/** The long side that the app scales a picture to where it has to. Agents look at no more, so it would only cost time. */
+export const SHRUNK_PICTURE_SIDE = 2576;
+/** What one turn hands to an agent. Messages with more wait for the next one. */
+export const MAX_TURN_PICTURES = 10;
+export const MAX_TURN_PICTURE_BYTES = 20 * 1024 * 1024;
+/** After this many turns that the provider refused because of a picture, it is left out, or it would block its chat for good. */
+export const MAX_PICTURE_FAILURES = 2;
+/** For a request with pictures, which a phone may send over a slow network: the page and the daemon wait this long. */
+export const UPLOAD_TIMEOUT_MS = 3 * 60_000;
+
+// Loops -------------------------------------------------------------------
+
+/** Five workers finishing together should cost one lead turn. Owner messages skip the wait. */
+export const MESSAGE_BATCH_MS = 10 * SECOND;
+/** Gate failure, merge failure and lead change requests each use one. The next goes to the owner. */
+export const MAX_CORRECTIVE_PASSES = 2;
+/** One retry for a crash. A second failure in a row is rarely chance. */
+export const MAX_ERROR_RETRIES = 1;
+/** One reminder for a turn that ended without a result or a question. */
+export const MAX_NUDGES = 1;
+/** Interruptions in a row that nobody asked for, such as a crash of the app. Then the owner has a look. */
+export const MAX_UNASKED_INTERRUPTIONS = 3;
+/** The same failure before an agent said anything, on one account and model, across all tasks. */
+export const MAX_START_FAILURES = 3;
+/**
+ * A turn without any sign of life ends as a failure instead of holding its slot for hours. The
+ * time an approval or a tool is open doesn't count. A starting point: thinking can be long.
+ */
+export const TURN_SILENCE_MS = 15 * MINUTE;
+/** Counted since the last owner message, task state change or resume, so ordinary chat never triggers it. */
+export const MAX_LEAD_TURNS_IN_A_ROW = 3;
+/** Turns of the Manager that only read what a role answered it. It was told to wait for those, so they have a limit of their own. */
+export const MAX_ROLE_ANSWERS_IN_A_ROW = 10;
+/** A starting point, not a measurement. It stops a runaway loop from emptying an account overnight. */
+export const DEFAULT_TURNS_PER_HOUR = 30;
+/** Moving to another account loses the conversation, so a short wait is cheaper. */
+export const SESSION_AFFINITY_MS = 30 * MINUTE;
+/** Workers only: a Manager's turn comes on top, so workers can never keep it from answering. */
+export const DEFAULT_MAX_PARALLEL = 2;
+
+// Slots and machine -------------------------------------------------------
+
+/** A slot is one running turn or one gate run, not a process: Codex runs many turns in one. */
+export const DEFAULT_LEAD_SLOTS = 2;
+/**
+ * Conversations with other roles use the Managers' slots, since they need as little of the machine
+ * and must never take one from a worker. The last slot stays free for a Manager, unless it is the
+ * only one: then the conversation comes after the Managers that wait.
+ */
+export const adviserSlots = (leadSlots: number): number => Math.max(1, leadSlots - 1);
+/** A Manager runs no tests, so it needs far less than a worker. An estimate as well. */
+export const RAM_PER_LEAD_BYTES = GB / 2;
+/** Work must always be able to continue, even on a full machine. The resource guard is what stops it. */
+export const MIN_WORKER_SLOTS = 1;
+/** Above this, test suites compete more than agents gain. The owner can override it. */
+export const MAX_WORKER_SLOTS = 3;
+/** An agent plus the tests it runs. An estimate, to be tuned on real projects. */
+export const RAM_PER_AGENT_BYTES = 2 * GB;
+export const MIN_FREE_RAM_BYTES = 2 * GB;
+/** Worktrees with their own node_modules fill a disk quickly. */
+export const MIN_FREE_DISK_BYTES = 10 * GB;
+
+/** What the app's own files may take before it cleans up early and, if that isn't enough, starts nothing new. */
+export const DEFAULT_DISK_LIMIT_GB = 20;
+/** Temporary files of agents. A session that goes on the next morning may still look for them. */
+export const KEEP_AGENT_TEMP_MS = 24 * 3_600_000;
+/** Folders of cancelled tasks. Their work is on the branch by then, and the branch stays. */
+export const KEEP_CANCELLED_FOLDER_MS = 7 * 24 * 3_600_000;
+/** Measuring reads the size of every file, so not more often than this. */
+export const STORAGE_CHECK_MS = 10 * 60_000;
+
+/**
+ * Memory used by our own processes counts as available. Counting only free memory would
+ * lower the number of slots each time an agent starts.
+ */
+export const workerSlots = (
+  ram: { ramFree: number; ramOurs: number },
+  override: number | null = null,
+  leadSlots: number = DEFAULT_LEAD_SLOTS,
+): number => {
+  if (override !== null) return override;
+  const fits = Math.floor((ram.ramFree + ram.ramOurs - leadSlots * RAM_PER_LEAD_BYTES) / RAM_PER_AGENT_BYTES);
+  return Math.min(MAX_WORKER_SLOTS, Math.max(MIN_WORKER_SLOTS, fits));
+};
+
+// Streams -----------------------------------------------------------------
+
+/** Fast enough to read as live, slow enough that a long answer isn't thousands of rows. */
+export const TEXT_BATCH_MS = 100;
+/** A client this far behind is closed with `slow_client` instead of growing the daemon's memory. */
+export const SOCKET_MAX_BUFFER_BYTES = 8 * 1024 ** 2;
+/** Page scripts can't see protocol pings, so the stream has a frame of its own. */
+export const SOCKET_PING_MS = 10 * SECOND;
+/** Three missed frames and a little. The page then connects again. */
+export const SOCKET_SILENCE_MS = 35 * SECOND;
+/** Machine numbers are polled, because storing them as events would drown the log. */
+export const SYSTEM_POLL_MS = 5 * SECOND;
+export const TIMELINE_PAGE_DEFAULT = 50;
+export const TIMELINE_PAGE_MAX = 200;
+/** What a worker gets to see of a failed gate. The full log stays on disk. */
+export const GATE_TAIL_LINES = 200;
+
+// Access and holds --------------------------------------------------------
+
+/** Long enough to scan a QR code, short enough that a photo of it is worthless. */
+export const ONE_TIME_CODE_TTL_MS = 60 * SECOND;
+/** Long enough to walk to the other PC and type it. */
+export const TYPED_CODE_TTL_MS = 5 * 60 * SECOND;
+/** The longest browsers allow. Without it the cookie ends with the browser, and a phone would need pairing again. */
+export const DEVICE_COOKIE_MAX_AGE_SEC = 400 * 24 * 3600;
+/** A forgotten "I'm testing" must not freeze a project for a day. */
+export const OWNER_TESTING_DEFAULT_MINUTES = 60;
+export const OWNER_TESTING_MAX_MINUTES = 480;
+
+// Programs ----------------------------------------------------------------
+
+/**
+ * Codex: the oldest version tested here. Claude: the first that accepts MCP servers over
+ * stdin; older ones would need the token on the command line, where other programs can read it.
+ */
+export const MIN_PROGRAM_VERSION: Record<ProviderId, string> = { claude: '2.1.326', codex: '0.162.1' };
+
+/** Of a task that the owner or the Manager writes. */
+export const TASK_BRIEF_MAX_CHARS = 20_000;

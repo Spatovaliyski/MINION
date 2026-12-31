@@ -1,0 +1,111 @@
+@use 'styles/variables' as *;
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+  min-width: 0;
+  color: $color-ink-body;
+  font-size: $font-body;
+  line-height: $line-body;
+  // Long paths and hashes have no spaces to break at.
+  overflow-wrap: anywhere;
+
+  p,
+  ul,
+  ol,
+  pre,
+  blockquote {
+    margin: 0;
+  }
+
+  h3,
+  h4,
+  h5,
+  h6,
+  strong {
+    margin: 0;
+    color: $color-ink;
+    font-size: inherit;
+    font-weight: $weight-semibold;
+  }
+
+  h3 {
+    font-size: $font-lg;
+  }
+
+  ul,
+  ol {
+    padding-left: $space-xl;
+  }
+
+  li > ul,
+  li > ol {
+    margin-top: $space-2xs;
+  }
+
+  code {
+    padding: 0 $space-2xs;
+    border-radius: $space-2xs;
+    background: $color-surface-tile;
+    font-family: $font-family-mono;
+    font-size: $font-sm;
+  }
+
+  pre {
+    padding: $space-md;
+    overflow: auto;
+    border: $border-width solid $color-border;
+    border-radius: $radius-md;
+    background: $color-surface-subtle;
+    line-height: 1.5;
+    overflow-wrap: normal;
+
+    code {
+      padding: 0;
+      background: transparent;
+    }
+  }
+
+  blockquote {
+    padding-left: $space-md;
+    border-left: $focus-width solid $color-border-control;
+    color: $color-ink-muted;
+  }
+
+  hr {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-top: $border-width solid $color-border;
+  }
+}
+
+// Both wrap the elements above, so they stand outside that block.
+.table {
+  max-width: 100%;
+  overflow-x: auto;
+
+  table {
+    border-collapse: collapse;
+    overflow-wrap: normal;
+  }
+
+  th,
+  td {
+    padding: $space-2xs $space-md;
+    border: $border-width solid $color-border-control;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th {
+    background: $color-surface-subtle;
+    color: $color-ink;
+    font-weight: $weight-semibold;
+  }
+}
+
+.mark {
+  color: $color-ink-muted;
+}

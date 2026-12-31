@@ -1,0 +1,43 @@
+@use 'styles/variables' as *;
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  padding: $space-md;
+  border: $border-width solid $color-border;
+  border-radius: $radius-lg;
+
+  h3 {
+    color: $color-ink;
+    font-weight: $weight-medium;
+  }
+
+  .hint {
+    color: $color-ink-subtle;
+    font-size: $font-sm;
+  }
+
+  dl {
+    display: flex;
+    flex-direction: column;
+    gap: $space-xs;
+    margin: 0;
+  }
+
+  dl > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 $space-sm;
+  }
+
+  dt {
+    color: $color-ink-subtle;
+  }
+
+  dd {
+    margin: 0;
+    color: $color-ink;
+    overflow-wrap: anywhere;
+  }
+}

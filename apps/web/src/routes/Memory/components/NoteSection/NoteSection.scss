@@ -1,0 +1,16 @@
+@use 'styles/variables' as *;
+
+.deleted {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-sm;
+  padding: $space-sm $control-inset $space-sm $space-lg;
+  color: $color-ink-body;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

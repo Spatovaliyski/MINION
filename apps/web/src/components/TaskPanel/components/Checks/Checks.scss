@@ -1,0 +1,78 @@
+@use 'styles/variables' as *;
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: 0;
+
+  & + & {
+    margin-top: $space-xl;
+  }
+}
+
+.title {
+  color: $color-ink;
+  font-size: $font-md;
+  font-weight: $weight-semibold;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: 0;
+  padding: $space-md;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-lg;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-2xs $space-md;
+  color: $color-ink;
+}
+
+.name {
+  font-weight: $weight-semibold;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.toggle {
+  align-self: flex-start;
+}
+
+// A program's own output: plain text with its line breaks.
+.log {
+  max-height: $code-max-height;
+  margin: 0;
+  padding: $space-md;
+  overflow: auto;
+  border-radius: $radius-sm;
+  background: $color-surface-tile;
+  color: $color-ink;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+  line-height: 1.5;
+}
+
+.empty {
+  color: $color-ink-subtle;
+  line-height: 1.5;
+}

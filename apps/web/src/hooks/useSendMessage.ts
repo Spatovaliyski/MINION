@@ -1,0 +1,37 @@
+import type { AgentAddress, Id } from '@orc/contracts';
+import { useAction } from 'hooks/useAction';
+import * as React from 'react';
+import { SessionsService } from 'services/Sessions';
+import { randomKey } from 'utils/randomKey';
+
+const samePictures = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((data, at) => data === b[at]);
+
+/** Sends the owner's messages to one agent. `send` resolves false when it failed, after telling the user. */
+export const useSendMessage: (
+  projectId: Id,
+  to: AgentAddress,
+) => {
+  sending: boolean;
+  /** `pictures`: each file in base64. */
+  send: (body: string, mode: SessionsService.Mode, pictures?: string[]) => Promise<boolean>;
+} = (projectId, to) => {
+  const { busy, run } = useAction();
+  const [service] = React.useState(() => new SessionsService());
+  // A failed attempt may have arrived all the same, so trying it again must use its key. A
+  // changed text or picture needs a new one: under the old key the daemon would answer with the old.
+  const unconfirmed = React.useRef<SessionsService.Outgoing | null>(null);
+
+  const send = async (body: string, mode: SessionsService.Mode, pictures: string[] = []) => {
+    const last = unconfirmed.current;
+    const isRepeat = last !== null && last.body === body && last.mode === mode && last.to === to && samePictures(last.pictures ?? [], pictures);
+    const message = isRepeat ? last : { idempotencyKey: randomKey(), to, body, mode, ...(pictures.length > 0 && { pictures }) };
+    const sent = await run(() => {
+      unconfirmed.current = message;
+      return service.send(projectId, message);
+    });
+    if (sent) unconfirmed.current = null;
+    return sent !== null;
+  };
+
+  return { sending: busy, send };
+};

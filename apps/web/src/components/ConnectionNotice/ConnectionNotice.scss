@@ -1,0 +1,21 @@
+@use 'styles/variables' as *;
+
+.notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-md;
+  min-height: $strip-height;
+  padding: $space-2xs $control-inset $space-2xs $space-xl;
+  background: $color-danger-soft;
+  color: $color-danger-ink;
+
+  > button {
+    flex: none;
+  }
+
+  @include compact {
+    padding: $space-2xs $space-md $space-2xs $space-lg;
+  }
+}

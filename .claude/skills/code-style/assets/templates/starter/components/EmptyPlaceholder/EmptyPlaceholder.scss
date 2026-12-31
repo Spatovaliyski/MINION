@@ -1,0 +1,13 @@
+@import '{{styleTokens}}';
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $space-md;
+  padding: $space-xl;
+}
+
+.description {
+  text-align: center;
+}

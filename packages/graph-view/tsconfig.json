@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ],
+    "lib": [
+      "es2024",
+      "dom",
+      "dom.iterable",
+      "webworker"
+    ]
+  },
+  "include": [
+    "src"
+  ]
+}

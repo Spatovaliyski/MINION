@@ -1,0 +1,45 @@
+@use 'styles/variables' as *;
+
+.programs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.program {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-md;
+  min-height: $group-row-height;
+  padding: $control-inset $space-md $control-inset $space-lg;
+
+  & + & {
+    border-top: $border-width solid $color-border;
+  }
+}
+
+.icon {
+  flex: none;
+  color: $color-ink;
+}
+
+// Narrower than this, the state and the button go below.
+.text {
+  display: flex;
+  flex: 1 1 $row-label-short;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.detail {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}

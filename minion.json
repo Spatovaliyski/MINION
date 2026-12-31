@@ -1,0 +1,35 @@
+{
+  "baseBranch": "main",
+  "setup": "pnpm install --frozen-lockfile",
+  "setupTimeoutSec": 300,
+  "gates": [
+    { "name": "typecheck", "run": "pnpm typecheck", "timeoutSec": 180 },
+    { "name": "boundaries", "run": "pnpm boundaries", "timeoutSec": 60 },
+    { "name": "test-quick", "run": "pnpm test:quick", "timeoutSec": 300, "exclusive": true },
+    { "name": "test-system", "run": "pnpm test:system", "timeoutSec": 600, "exclusive": true },
+    { "name": "test-app", "run": "pnpm test:app", "timeoutSec": 1800, "exclusive": true },
+    { "name": "test-crash", "run": "pnpm test:crash", "timeoutSec": 900, "exclusive": true }
+  ],
+  "protectedPaths": [
+    "minion.json",
+    ".github/**",
+    "**/.env*",
+    "package.json",
+    "vitest.config.ts",
+    "scripts/**",
+    "apps/daemon/src/merging/**",
+    "packages/contracts/src/commands.ts",
+    "packages/contracts/src/roles.ts",
+    "packages/core/src/merge.ts",
+    "packages/core/src/instructions.ts",
+    "packages/gates/**",
+    "packages/git/**",
+    "packages/platform/src/agentPackages.ts",
+    "packages/provider-claude/src/guard.ts",
+    "packages/provider-claude/src/session.ts",
+    "packages/provider-codex/src/config.ts",
+    "packages/provider-codex/src/requests.ts",
+    "packages/provider-codex/src/sandbox.ts",
+    "packages/provider-codex/src/turn.ts"
+  ]
+}

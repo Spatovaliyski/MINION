@@ -1,0 +1,61 @@
+@use 'styles/variables' as *;
+
+.setup {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+}
+
+// The agent's own choices go below the switch only where they don't fit beside it.
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-xs $space-sm;
+}
+
+.agent {
+  min-width: 0;
+  max-width: 100%;
+}
+
+// Unfolds in place and never over the chat. A large team scrolls in it, so that the messages keep most of the height.
+.team {
+  max-height: $chat-team-height;
+  overflow: auto;
+  border: $border-width solid $color-border;
+  border-radius: $radius-lg;
+  background: $color-surface-card;
+
+  // Or the message box would no longer fit on a phone.
+  @include compact {
+    max-height: $chat-team-height-compact;
+  }
+}
+
+// Measured by its own width: a member takes one line only where there is room for it.
+.members {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  margin: 0;
+  padding: $space-sm $space-md;
+  list-style: none;
+}
+
+.hint {
+  padding: 0 $space-md $space-sm;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.chevron {
+  transition: rotate $duration-fast $ease-out;
+}
+
+.unfolded {
+  rotate: 180deg;
+}

@@ -1,0 +1,55 @@
+@use 'styles/variables' as *;
+
+.bar,
+.buttons {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-sm;
+}
+
+.comments {
+  max-height: $comments-max-height;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+
+  > li {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: $space-sm;
+    padding: $space-xs 0;
+    border-bottom: $border-width solid $color-border;
+  }
+}
+
+.place {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.words {
+  color: $color-ink;
+  white-space: pre-wrap;
+}
+
+.commit {
+  flex: 1;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+  white-space: nowrap;
+}
+
+.ask {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-md;
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

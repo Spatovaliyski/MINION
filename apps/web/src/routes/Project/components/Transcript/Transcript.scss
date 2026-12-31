@@ -1,0 +1,250 @@
+@use 'styles/variables' as *;
+
+.empty {
+  flex: 1;
+}
+
+.wrapper {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.row {
+  @include transcript-column;
+}
+
+.older,
+.jump {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+// Over the list, not in it, so that showing it moves nothing.
+.older {
+  top: $space-sm;
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  padding: $space-xs $space-md;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-pill;
+  background: $color-surface-raised;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  white-space: nowrap;
+}
+
+.jump {
+  bottom: $space-md;
+  border-radius: $radius-pill;
+  box-shadow: $shadow-overlay;
+
+  // It lies over the list, so it is never see-through, hovered or not.
+  &.jump {
+    background-color: $color-surface-raised;
+  }
+
+  &.jump:hover:enabled {
+    background-color: color-mix(in srgb, $color-ink 10%, $color-surface-raised);
+  }
+}
+
+.agent {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+}
+
+// The mark takes the room that the indent below it leaves free.
+.header > :first-child {
+  margin-right: $space-2xs;
+}
+
+.author {
+  min-width: 0;
+  overflow: hidden;
+  color: $color-ink;
+  font-size: $font-md;
+  font-weight: $weight-semibold;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Gives way first, because the name says more than the title of the task.
+.task {
+  flex-shrink: 100;
+  min-width: 0;
+  overflow: hidden;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time {
+  flex: none;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.copy {
+  margin-left: auto;
+}
+
+// Lines up with the author's name, after the mark.
+.body,
+.indented {
+  padding-left: $message-indent;
+
+  @include compact {
+    padding-left: 0;
+  }
+}
+
+.note {
+  margin-top: $space-sm;
+  color: $color-warn-ink;
+  font-size: $font-sm;
+}
+
+.owner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: $space-xs;
+}
+
+.attached {
+  justify-content: flex-end;
+}
+
+.tokens {
+  align-items: flex-end;
+}
+
+.bubble {
+  max-width: 84%;
+  padding: $control-inset $card-pad;
+  border-radius: $radius-xl;
+  background: $color-bubble;
+  color: $color-ink;
+  font-size: $font-body;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.receipt {
+  display: flex;
+  gap: $space-xs;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  min-height: $space-xl;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+  line-height: 1.5;
+
+  // As high as one line of text, so it sits beside the first one.
+  > svg {
+    flex: none;
+    height: 1.5em;
+  }
+}
+
+// One size for both, so the text stays where it is when the step is done.
+.step-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: $icon-size-sm;
+  height: 1.5em;
+}
+
+.step {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.report {
+  min-width: 0;
+}
+
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 $space-md;
+
+  a {
+    color: $color-ink;
+  }
+}
+
+// What others wrote is quoted line by line in here, so it stays apart from the app's own words.
+.details {
+  margin: $space-2xs 0 0;
+  padding-left: $space-md;
+  border-left: $border-width solid $color-border;
+}
+
+.failed {
+  color: $color-danger-ink;
+}
+
+.fold {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $space-xl;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  cursor: pointer;
+
+  > svg {
+    transition: transform $duration-fast ease;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.open {
+  transform: rotate(90deg);
+}
+
+// Only a row that has just arrived: the list builds its rows anew while you scroll.
+.arriving,
+.jump,
+.older {
+  @include arrive;
+}

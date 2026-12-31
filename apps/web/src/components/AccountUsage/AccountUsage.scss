@@ -1,0 +1,9 @@
+@use 'styles/variables' as *;
+
+.ages {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+  color: $color-ink-subtle;
+  font-size: $font-xs;
+}

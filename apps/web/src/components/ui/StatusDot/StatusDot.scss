@@ -1,0 +1,61 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-xs;
+}
+
+.dot {
+  position: relative;
+  flex: none;
+  width: $dot-size;
+  height: $dot-size;
+  border-radius: $radius-pill;
+}
+
+.ok {
+  background: $color-ok;
+}
+
+// A ring grows out of the dot and fades. Only size and opacity, which cost next to nothing.
+.busy {
+  background: $color-accent-bar;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: $radius-pill;
+    background: inherit;
+    animation: ripple $duration-pulse $ease-out infinite;
+  }
+}
+
+.warn {
+  background: $color-warn-bar;
+}
+
+.danger {
+  background: $color-danger-bar;
+}
+
+.off {
+  background: $color-ink-placeholder;
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+@keyframes ripple {
+  from {
+    opacity: 0.6;
+  }
+
+  75%,
+  to {
+    scale: 2.6;
+    opacity: 0;
+  }
+}

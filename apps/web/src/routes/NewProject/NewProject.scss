@@ -1,0 +1,22 @@
+@use 'styles/variables' as *;
+
+// What a later project still lacks, above the step.
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  padding: $space-md;
+  border-radius: $radius-lg;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+  line-height: $line-md;
+
+  > svg {
+    flex: none;
+    margin-top: $space-2xs * 0.5;
+  }
+
+  a {
+    color: inherit;
+  }
+}

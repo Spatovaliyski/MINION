@@ -1,0 +1,137 @@
+@use 'styles/variables' as *;
+
+// Above the lines of the map. Each part brings its own room, so that the lines between them reach
+// the card's edges.
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: 0;
+  padding: $space-md $card-pad;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-sm;
+}
+
+.name {
+  min-width: 0;
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+  overflow-wrap: anywhere;
+}
+
+.choose {
+  align-self: flex-start;
+}
+
+.muted {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+.tasks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task,
+.row {
+  padding: $card-inset $card-pad;
+  border-top: $border-width solid $color-border;
+}
+
+.task {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+
+  &:hover {
+    background: $color-hover;
+  }
+}
+
+.link {
+  color: $color-ink;
+  font-weight: $weight-medium;
+  line-height: $line-sm;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+
+  // The row is the target, for a finger as well as for a mouse.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  // Inside the row, as the card cuts off what reaches past it.
+  &:focus-visible {
+    outline: none;
+
+    &::after {
+      outline: $focus-width solid $color-accent;
+      outline-offset: -$focus-width;
+    }
+  }
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+}
+
+.line {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}
+
+.row {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+// A link in a row is neutral: the colours of the map say whose move it is.
+a.row {
+  text-decoration: none;
+
+  &:hover {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  // Inside the row, as the card cuts off what reaches past it.
+  &:focus-visible {
+    outline-offset: -$focus-width;
+  }
+
+  @include touch {
+    display: flex;
+    align-items: center;
+    min-height: $touch-target;
+  }
+}

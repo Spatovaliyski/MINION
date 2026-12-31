@@ -1,0 +1,57 @@
+@use 'styles/variables' as *;
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entry {
+  display: flex;
+  gap: $space-lg;
+  padding: $space-md 0;
+  line-height: 1.5;
+
+  & + & {
+    border-top: $border-width solid $color-border;
+  }
+
+  @include compact {
+    flex-direction: column;
+    gap: $space-2xs;
+  }
+}
+
+.time {
+  flex: none;
+  width: $history-time-width;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+  font-variant-numeric: tabular-nums;
+}
+
+.what {
+  flex: 1;
+  min-width: 0;
+}
+
+.link {
+  color: $color-ink;
+}
+
+.sender {
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+// Plain text with its own line breaks. The conversation has the rest of a long one.
+.message {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

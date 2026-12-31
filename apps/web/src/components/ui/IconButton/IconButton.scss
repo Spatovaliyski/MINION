@@ -1,0 +1,95 @@
+@use 'styles/variables' as *;
+
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: $icon-button;
+  height: $icon-button;
+  padding: 0;
+  border: $border-width solid transparent;
+  border-radius: $radius-md;
+  cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+
+  @include touch {
+    width: $touch-target;
+    height: $touch-target;
+  }
+}
+
+.ghost {
+  background: transparent;
+  color: $color-ink-muted;
+
+  &:hover:enabled {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  // Also what it opened or turned on.
+  &[aria-expanded='true'],
+  &[aria-pressed='true'] {
+    background: $color-selected;
+    color: $color-ink;
+  }
+
+  &:active:enabled {
+    background: $color-border-control;
+  }
+}
+
+.secondary {
+  background: $color-hover;
+  border-color: $color-border;
+  color: $color-ink;
+
+  &:hover:enabled {
+    background: $color-selected;
+  }
+
+  &:active:enabled {
+    background: $color-border-control;
+  }
+}
+
+// The one that sends is as high as the controls beside it.
+.primary,
+.stop {
+  width: $control-height;
+  height: $control-height;
+
+  @include touch {
+    width: $touch-target;
+    height: $touch-target;
+  }
+}
+
+.primary {
+  background: $color-accent-fill;
+  color: $color-on-accent;
+
+  &:hover:enabled {
+    background: $color-accent-fill-hover;
+  }
+
+  &:active:enabled {
+    background: color-mix(in srgb, $color-accent-fill 75%, $color-surface);
+  }
+
+  &:disabled {
+    background: $color-accent-disabled;
+    color: $color-on-accent-disabled;
+    opacity: 1;
+  }
+}
+
+.stop {
+  background: $color-ink;
+  color: $color-surface;
+}

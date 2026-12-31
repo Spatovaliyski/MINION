@@ -1,0 +1,51 @@
+@use 'styles/variables' as *;
+
+// Stays in sight at the foot of the page, and at the end of a short page lies there too.
+.bar {
+  position: sticky;
+  bottom: $space-lg;
+  z-index: $z-menu;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+  margin-top: auto;
+  padding: $space-sm $control-inset $space-sm $space-lg;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-xl;
+  background: $color-surface-raised;
+  box-shadow: $shadow-overlay;
+
+  @include arrive;
+
+  // The page must not show again in the gap below it.
+  &::after {
+    content: '';
+    position: absolute;
+    top: calc(100% + #{$border-width});
+    right: -$border-width;
+    left: -$border-width;
+    height: $space-lg;
+    background: $color-surface;
+  }
+}
+
+// After .bar, whose look and movement it takes back.
+.idle {
+  @include visually-hidden;
+  animation: none;
+}
+
+// Below the message together where there is no room beside it, then still at the right.
+.answers {
+  display: flex;
+  gap: $space-sm;
+  margin-left: auto;
+}
+
+.message {
+  flex: 1 1 $header-about-width;
+  color: $color-ink;
+  font-weight: $weight-medium;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,14 @@
+@use 'styles/variables' as *;
+
+// Fixed-width digits, so the line doesn't tremble every second.
+.time {
+  flex: none;
+  margin-left: auto;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  @include visually-hidden;
+}

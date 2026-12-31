@@ -1,0 +1,753 @@
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  AUTO_MODEL,
+  holdKindSchema,
+  modelFor,
+  QUOTA_STALE_MS,
+  QUOTA_STOP_PCT,
+  adviserSlots,
+  readingApplies,
+  DIRECT_ROLE,
+  roleChatId,
+  roleChatOf,
+  waitReasonSchema,
+  type AccountState,
+  type Candidate,
+  type QuotaReading,
+  type ScheduleResult,
+  type SchedulerInput,
+  type WaitCode,
+} from '@orc/contracts';
+import { clockTime, schedule } from '../index.ts';
+
+const MINUTE = 60_000;
+const now = 1_800_000_000_000;
+const affinity = 30 * MINUTE;
+
+const account = (patch: Partial<AccountState> = {}): AccountState => ({
+  alias: 'Codex Work',
+  enabled: true,
+  signedIn: true,
+  canWrite: true,
+  running: 0,
+  maxParallel: 2,
+  blocked: [],
+  readings: [],
+  budgetBlockedUntil: null,
+  limitedUntil: null,
+  ...patch,
+});
+const reading = (usedPct: number | null, resetsAt: number | null, observedAt = now, model: string | null = null): QuotaReading => ({
+  label: '5h',
+  minutes: 300,
+  usedPct,
+  resetsAt,
+  model,
+  observedAt,
+  source: 'test',
+});
+/** Served by account `a` alone, with this model. */
+const onA = (model: string | null): Candidate['bindings'] => [{ accountId: 'a', rank: 0, model }];
+const task = (id: string, patch: Partial<Candidate> = {}): Candidate => ({
+  lane: 'worker',
+  isOff: false,
+  id,
+  projectId: 'p1',
+  access: 'write',
+  fullAccess: false,
+  priority: 0,
+  createdAt: 0,
+  notBefore: null,
+  pausedReason: null,
+  boundAccountId: null,
+  bindings: onA(null),
+  holds: [],
+  unmergedDeps: [],
+  ...patch,
+});
+const lead = (patch: Partial<Candidate> = {}): Candidate => task('p1', { lane: 'lead', access: 'read', ...patch });
+/** Projects by the worker slots they use. */
+const usage = (used: Record<string, number>): SchedulerInput['projects'] =>
+  new Map(Object.entries(used).map(([id, workersRunning]) => [id, { turnsLeft: 30, capResetsAt: null, workersRunning }]));
+const run = (candidates: Candidate[], patch: Partial<SchedulerInput> = {}): ScheduleResult[] =>
+  schedule({
+    candidates,
+    accounts: new Map([['a', account()]]),
+    projects: usage({ p1: 0 }),
+    slots: { lead: { total: 1, inUse: 0, advisers: 0 }, worker: { total: 3, inUse: 0 } },
+    resourceBlock: null,
+    sessionAffinityMs: affinity,
+    now,
+    ...patch,
+  });
+const only = (candidate: Candidate, patch: Partial<SchedulerInput> = {}): ScheduleResult => {
+  const [result, ...rest] = run([candidate], patch);
+  if (!result || rest.length > 0) throw new Error('Expected one result');
+  return result;
+};
+const codes = (result: ScheduleResult | undefined): WaitCode[] | string =>
+  result?.kind === 'wait' ? result.reasons.map(r => r.code) : (result?.accountId ?? 'nothing');
+const withAccounts = (entries: Record<string, Partial<AccountState>>) => ({
+  accounts: new Map(Object.entries(entries).map(([id, patch]) => [id, account({ alias: id, ...patch })])),
+});
+const both = [
+  { accountId: 'b', rank: 1, model: null },
+  { accountId: 'a', rank: 0, model: null },
+];
+
+describe('order and slots', () => {
+  it('runs a ready task on its preferred account', () => {
+    expect(only(task('t1', { bindings: both }), withAccounts({ a: {}, b: {} }))).toEqual({ kind: 'run', lane: 'worker', id: 't1', accountId: 'a' });
+  });
+
+  it('fills slots by priority, then age, and answers in the order it was asked', () => {
+    const candidates = [task('young', { createdAt: 9 }), task('old', { createdAt: 1 }), task('urgent', { priority: 5, createdAt: 10 })];
+    const results = run(candidates, { slots: { lead: { total: 1, inUse: 0, advisers: 0 }, worker: { total: 3, inUse: 1 } } });
+    expect(results.map(r => [r.id, r.kind])).toEqual([['young', 'wait'], ['old', 'run'], ['urgent', 'run']]);
+    // The account takes two, so it is as full as the slots.
+    expect(codes(results[0])).toEqual(['account_busy']);
+  });
+
+  it('keeps the lead out of the way of workers and the other way round', () => {
+    const noWorkerSlots = { lead: { total: 1, inUse: 0, advisers: 0 }, worker: { total: 1, inUse: 4 } };
+    expect(run([task('t1'), lead()], { slots: noWorkerSlots }).map(codes)).toEqual([['slots'], 'a']);
+    const leadBusy = { lead: { total: 1, inUse: 1, advisers: 0 }, worker: { total: 1, inUse: 0 } };
+    expect(run([task('t1'), lead()], { slots: leadBusy }).map(codes)).toEqual(['a', ['slots']]);
+  });
+
+  it('never lets workers and the lead take each other a place on a shared account', () => {
+    const full = withAccounts({ a: { maxParallel: 1, running: 1 } });
+    expect(run([task('t1'), lead()], full).map(codes)).toEqual([['account_busy'], 'a']);
+    const free = withAccounts({ a: { maxParallel: 1 } });
+    expect(run([task('t1'), lead(), task('t2')], free).map(codes)).toEqual(['a', 'a', ['account_busy']]);
+  });
+
+  it('never starts the same work twice in one pass', () => {
+    const slots = { lead: { total: 5, inUse: 0, advisers: 0 }, worker: { total: 5, inUse: 0 } };
+    const same = task('t1');
+    const results = run([same, same, lead(), lead()], { ...withAccounts({ a: { maxParallel: 9 } }), slots });
+    expect(results.map(r => r.kind)).toEqual(['run', 'wait', 'run', 'wait']);
+  });
+
+  it('refuses to guess about a project it knows nothing of', () => {
+    expect(() => run([task('t1')], { projects: new Map() })).toThrow(/p1/);
+  });
+});
+
+describe('conversations with other roles', () => {
+  const adviser = (role: string, patch: Partial<Candidate> = {}): Candidate => {
+    const { projectId } = task('', patch);
+    return task(roleChatId(projectId, role), { lane: 'role', access: 'read', ...patch });
+  };
+  const leadSlots = (total: number, inUse = 0, advisers = 0) => ({ slots: { lead: { total, inUse, advisers }, worker: { total: 1, inUse: 0 } } });
+
+  it('take no slot from a worker, and no place on its account', () => {
+    const busy = withAccounts({ a: { maxParallel: 1 } });
+    expect(run([adviser('designer'), task('t1')], { ...busy, ...leadSlots(1) }).map(codes)).toEqual(['a', 'a']);
+    expect(run([adviser('designer')], { ...withAccounts({ a: { maxParallel: 1, running: 1 } }), ...leadSlots(1) }).map(codes)).toEqual(['a']);
+  });
+
+  it('come after the Managers, and leave them the last slot when there are several', () => {
+    expect(run([adviser('designer'), lead()], leadSlots(1)).map(codes)).toEqual([['slots'], 'a']);
+    expect(run([adviser('designer'), adviser('tester')], leadSlots(2)).map(codes)).toEqual(['a', ['slots']]);
+    expect(run([adviser('tester'), lead()], leadSlots(2, 1, 1)).map(codes)).toEqual([['slots'], 'a']);
+    expect(run([adviser('tester')], leadSlots(1, 1, 0)).map(codes)).toEqual([['slots']]);
+    // With one project there is no other Manager to blame.
+    expect(run([lead()], leadSlots(1, 1, 1))).toMatchObject([{ reasons: [{ text: 'Managers of other projects or other roles are at work' }] }]);
+  });
+
+  it('are several at once in one project, but each role only once', () => {
+    expect(run([adviser('designer'), adviser('tester'), adviser('tester')], leadSlots(4)).map(codes)).toEqual(['a', 'a', ['slots']]);
+  });
+
+  it('wait for nothing that holds tasks, but for their own pause', () => {
+    const holds = [{ id: 'h', kind: 'owner_testing' as const, reason: '', expiresAt: null }];
+    expect(codes(only(adviser('designer', { holds })))).toBe('a');
+    expect(codes(only(adviser('designer', { pausedReason: 'Stopped by you' })))).toEqual(['lead_paused']);
+  });
+
+  it('get a turn of the hour before the workers do', () => {
+    const projects = new Map([['p1', { turnsLeft: 1, capResetsAt: null, workersRunning: 0 }]]);
+    expect(run([task('t1'), adviser('designer')], { projects }).map(codes)).toEqual([['turn_cap'], 'a']);
+  });
+
+  it('start nothing while the owner has the role switched off, and its tasks neither', () => {
+    expect(run([adviser('designer', { isOff: true }), task('t1', { isOff: true })]).map(codes)).toEqual([['role_off'], ['role_off']]);
+  });
+
+  it('are found again by their id', () => expect(roleChatOf(roleChatId('p-1', 'front-end'))).toEqual({ projectId: 'p-1', role: 'front-end' }));
+});
+
+describe('an agent that works without the team', () => {
+  const direct = (patch: Partial<Candidate> = {}): Candidate => task(roleChatId('p1', DIRECT_ROLE), { lane: 'direct', ...patch });
+
+  it('has the place of a Manager, also the last one', () => {
+    const slots = { lead: { total: 1, inUse: 0, advisers: 0 }, worker: { total: 1, inUse: 0 } };
+    expect(run([direct(), task('t1')], { slots }).map(codes)).toEqual(['a', 'a']);
+    expect(run([direct()], { slots: { ...slots, lead: { total: 1, inUse: 1, advisers: 0 } } }).map(codes)).toEqual([['slots']]);
+  });
+
+  it('is not held up by the cap on turns, and takes none from the team', () => {
+    const projects = (turnsLeft: number) => ({ projects: new Map([['p1', { turnsLeft, capResetsAt: null, workersRunning: 0 }]]) });
+    expect(run([direct()], projects(0)).map(codes)).toEqual(['a']);
+    expect(run([direct(), task('t1')], projects(1)).map(codes)).toEqual(['a', 'a']);
+  });
+});
+
+describe('sharing between projects', () => {
+  const roomy = withAccounts({ a: { maxParallel: 9 } });
+  const of = (projectId: string, count: number, patch: Partial<Candidate> = {}) =>
+    Array.from({ length: count }, (_, i) => task(`${projectId}-${i}`, { projectId, createdAt: i, ...patch }));
+  const started = (results: ScheduleResult[]) => results.flatMap(result => (result.kind === 'run' ? [result.id] : []));
+  const slots = (free: number) => ({ slots: { lead: { total: 2, inUse: 0, advisers: 0 }, worker: { total: free, inUse: 0 } } });
+
+  it('gives a free slot to the project that uses the fewest, whatever the priorities', () => {
+    const candidates = [...of('p1', 2, { priority: 50 }), ...of('p2', 2)];
+    expect(started(run(candidates, { ...roomy, ...slots(1), projects: usage({ p1: 1, p2: 0 }) }))).toEqual(['p2-0']);
+    expect(started(run(candidates, { ...roomy, ...slots(1), projects: usage({ p1: 1, p2: 1 }) }))).toEqual(['p1-0']);
+  });
+
+  it('counts what it has just started itself', () => {
+    const candidates = [...of('p1', 5, { priority: 50 }), ...of('p2', 5), ...of('p3', 5)];
+    expect(started(run(candidates, { ...roomy, ...slots(3), projects: usage({ p1: 0, p2: 0, p3: 0 }) }))).toEqual(['p1-0', 'p2-0', 'p3-0']);
+    expect(started(run(candidates, { ...roomy, ...slots(3), projects: usage({ p1: 3, p2: 0, p3: 1 }) }))).toEqual(['p2-0', 'p2-1', 'p3-0']);
+  });
+
+  it('shares the places on one account in the same way', () => {
+    const candidates = [...of('p1', 3, { priority: 50 }), ...of('p2', 3)];
+    const results = run(candidates, { ...withAccounts({ a: { maxParallel: 2 } }), ...slots(3), projects: usage({ p1: 0, p2: 0 }) });
+    expect(started(results)).toEqual(['p1-0', 'p2-0']);
+  });
+
+  it('decides between projects with equal use by who has waited longer, not by priority', () => {
+    const even = { ...roomy, ...slots(1), projects: usage({ p1: 1, p2: 1 }) };
+    const urgent = task('p1-new', { projectId: 'p1', priority: 100, createdAt: 8 });
+    const waiting = task('p2-old', { projectId: 'p2', priority: -100, createdAt: 5 });
+    expect(started(run([urgent, waiting], even))).toEqual(['p2-old']);
+    // Inside a project priority goes first, so what counts is the task it would start next.
+    const leftOver = task('p1-low', { projectId: 'p1', createdAt: 1 });
+    expect(started(run([urgent, leftOver, waiting], even))).toEqual(['p2-old']);
+    // One that can't start hasn't waited for a slot.
+    const held = task('p1-held', { projectId: 'p1', priority: 200, createdAt: 0, holds: [{ id: 'h', kind: 'owner_paused', reason: '', expiresAt: null }] });
+    expect(started(run([urgent, held, waiting], even))).toEqual(['p2-old']);
+  });
+
+  it('lets projects that waited equally long take turns within a pass', () => {
+    const candidates = [...of('p1', 3, { createdAt: 0 }), ...of('p2', 3, { createdAt: 0 })];
+    expect(started(run(candidates, { ...roomy, ...slots(2), projects: usage({ p1: 0, p2: 1 }) }))).toEqual(['p1-0', 'p2-0']);
+  });
+
+  it('does not keep a slot free for a project that cannot use it', () => {
+    const paused = of('p2', 3, { holds: [{ id: 'h', kind: 'owner_paused', reason: '', expiresAt: null }] });
+    expect(started(run([...paused, ...of('p1', 3)], { ...roomy, ...slots(3), projects: usage({ p1: 0, p2: 0 }) }))).toEqual(['p1-0', 'p1-1', 'p1-2']);
+  });
+
+  it('lets the leads of several projects work, up to their own slots', () => {
+    const leads = ['p1', 'p2', 'p3'].map((id, i) => lead({ id, projectId: id, createdAt: 9 - i }));
+    const results = run(leads, { ...slots(0), projects: usage({ p1: 0, p2: 0, p3: 0 }) });
+    expect(results.map(codes)).toEqual([['slots'], 'a', 'a']);
+    expect(results[0]).toMatchObject({ reasons: [{ text: 'Managers of other projects are at work' }] });
+  });
+
+  // Many passes with a project that always has more, and more urgent, work than fits.
+  it('never starves the project beside a busy one', async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 2, max: 4 }), fc.array(fc.nat(3), { minLength: 20, maxLength: 20 }), (total, ends) => {
+        const running: string[] = [];
+        let next = 0;
+        let served = 0;
+        for (const end of ends) {
+          // One worker finishes, whichever it is.
+          if (running.length === total) running.splice(end % total, 1);
+          const candidates = [
+            ...Array.from({ length: 5 }, () => task(`p1-${next++}`, { projectId: 'p1', priority: 100 })),
+            task(`p2-${next++}`, { projectId: 'p2', priority: -100, createdAt: 99 }),
+          ];
+          const used = (id: string) => running.filter(project => project === id).length;
+          const results = run(candidates, {
+            ...roomy,
+            slots: { lead: { total: 1, inUse: 0, advisers: 0 }, worker: { total, inUse: running.length } },
+            projects: usage({ p1: used('p1'), p2: used('p2') }),
+          });
+          const projects = started(results).map(id => id.slice(0, 2));
+          running.push(...projects);
+          served += projects.filter(id => id === 'p2').length;
+          expect(running).toHaveLength(total);
+          expect(used('p2')).toBeGreaterThan(0);
+        }
+        expect(served).toBeGreaterThan(0);
+      }),
+    );
+  });
+
+  // With a single place the use is equal at every free moment, so only the waiting time can decide.
+  it.each([
+    ['one slot', 1, 9],
+    ['one place on a shared account', 3, 1],
+  ])('never starves a project when they share %s', async (_, total, maxParallel) => {
+    const arrival = fc.record({ p1: fc.array(fc.integer({ min: -5, max: 100 }), { minLength: 1, maxLength: 3 }), p2: fc.boolean() });
+    await fc.assert(
+      fc.property(fc.array(arrival, { minLength: 30, maxLength: 30 }), arrivals => {
+        // Work that p1 always has something more urgent than.
+        let ready = [task('p1-left', { projectId: 'p1', priority: -100, createdAt: 0 })];
+        let clock = 0;
+        arrivals.forEach(({ p1, p2 }, pass) => {
+          ready.push(...p1.map(priority => task(`p1-${++clock}`, { projectId: 'p1', priority, createdAt: clock })));
+          // The first one comes early enough to be judged.
+          if (p2 || pass === 0) ready.push(task(`p2-${++clock}`, { projectId: 'p2', priority: -100, createdAt: clock }));
+          const [first, ...rest] = started(run(ready, { ...withAccounts({ a: { maxParallel } }), ...slots(total), projects: usage({ p1: 0, p2: 0 }) }));
+          expect(rest).toEqual([]);
+          const start = ready.find(candidate => candidate.id === first);
+          const waiting = ready.filter(candidate => candidate.projectId === 'p2');
+          // Whoever goes before p2 was there before it, so p2 waits for a limited number of tasks.
+          if (start?.projectId === 'p1') for (const candidate of waiting) expect(start.createdAt).toBeLessThan(candidate.createdAt);
+          ready = ready.filter(candidate => candidate !== start);
+        });
+        expect(ready.some(candidate => candidate.projectId === 'p2' && candidate.createdAt <= 4)).toBe(false);
+      }),
+    );
+  });
+});
+
+describe('reasons in the work itself', () => {
+  it('names every hold, and ignores one that has expired', () => {
+    const holds: Candidate['holds'] = [
+      { id: 'h1', kind: 'owner_testing', reason: 'Testing the checkout', expiresAt: now + 5 },
+      { id: 'h2', kind: 'lead_question', reason: '', expiresAt: null },
+      { id: 'h3', kind: 'owner_paused', reason: 'Over', expiresAt: now },
+    ];
+    expect(only(task('t1', { holds }))).toEqual({
+      kind: 'wait',
+      lane: 'worker',
+      id: 't1',
+      reasons: [
+        { code: 'held', text: 'Testing the checkout', until: now + 5, holdId: 'h1' },
+        { code: 'held', text: "Waits for the Manager's answer", until: null, holdId: 'h2' },
+      ],
+      until: now + 5,
+    });
+  });
+
+  it('never holds the lead', () => {
+    const holds: Candidate['holds'] = [{ id: 'h1', kind: 'owner_testing', reason: 'x', expiresAt: now + 5 }];
+    expect(codes(only(lead({ holds })))).toBe('a');
+  });
+
+  it('tells a cancelled dependency from an open one', () => {
+    const unmergedDeps: Candidate['unmergedDeps'] = [
+      { id: 'd1', title: 'Schema', state: 'review' },
+      { id: 'd2', title: 'Login', state: 'cancelled' },
+    ];
+    const result = only(task('t1', { unmergedDeps }));
+    expect(result).toMatchObject({
+      reasons: [
+        { code: 'dependency_cancelled', taskIds: ['d2'], text: 'Depends on "Login", which was cancelled' },
+        { code: 'dependency', taskIds: ['d1'], text: 'Waits for "Schema"' },
+      ],
+      until: null,
+    });
+  });
+
+  it.each(['backoff', 'batching'] as const)('waits for %s, also as the lead', why => {
+    expect(only(lead({ notBefore: { at: now + 9, why } }))).toMatchObject({ reasons: [{ code: why, until: now + 9 }], until: now + 9 });
+    expect(codes(only(lead({ notBefore: { at: now, why } })))).toBe('a');
+  });
+
+  it('shows why the lead was paused', () => {
+    expect(only(lead({ pausedReason: 'Stopped by you' }))).toMatchObject({ reasons: [{ code: 'lead_paused', text: 'Stopped by you' }] });
+  });
+
+  it('says that nobody serves the role', () => {
+    expect(codes(only(task('t1', { bindings: [] })))).toEqual(['no_binding']);
+    expect(codes(only(task('t1', { bindings: [{ accountId: 'removed', rank: 0, model: null }] })))).toEqual(['no_binding']);
+  });
+});
+
+describe('accounts', () => {
+  const reset = now + 90 * MINUTE;
+
+  it.each<[string, Partial<AccountState>, WaitCode, number | null]>([
+    ['disabled', { enabled: false, signedIn: false }, 'account_disabled', null],
+    ['signed out', { signedIn: false }, 'signed_out', null],
+    ['no sandbox', { canWrite: false }, 'sandbox', null],
+    ['failed starts', { blocked: [{ model: null, reason: 'No program' }] }, 'start_failures', null],
+    ['budget', { budgetBlockedUntil: reset }, 'budget', reset],
+    ['limit', { limitedUntil: reset }, 'limit', reset],
+    ['quota', { readings: [reading(97, reset)] }, 'quota', reset],
+    ['busy', { running: 2 }, 'account_busy', null],
+  ])('waits: %s', (_, patch, code, until) => {
+    expect(only(task('t1'), withAccounts({ a: patch }))).toMatchObject({ reasons: [{ code, accountId: 'a' }], until });
+  });
+
+  it('says it the way the owner reads it', () => {
+    const result = only(task('t1'), { accounts: new Map([['a', account({ readings: [reading(97.6, reset)] })]]) });
+    expect(result).toMatchObject({ reasons: [{ text: `Codex Work at 97%, resets ${clockTime(reset, now)}` }] });
+  });
+
+  it.each<[string, Partial<AccountState>]>([
+    ['a limit that is over', { limitedUntil: now }],
+    ['a budget that starts again', { budgetBlockedUntil: now }],
+    ['just below the stop', { readings: [reading(96.9, reset)] }],
+    ['an unknown reading', { readings: [reading(null, reset)] }],
+    ['a window that has reset', { readings: [reading(100, now)] }],
+    ['a stale reading without a reset time', { readings: [reading(100, null, now - QUOTA_STALE_MS - 1)] }],
+  ])('runs: %s', (_, patch) => expect(codes(only(task('t1'), withAccounts({ a: patch })))).toBe('a'));
+
+  it('counts a window for one model only for that model', () => {
+    const opusFull = withAccounts({ a: { readings: [reading(99, reset, now, 'opus'), reading(10, reset)] } });
+    const withModel = (model: string | null) => only(task('t1', { bindings: onA(model) }), opusFull);
+    expect(codes(withModel('claude-sonnet-5'))).toBe('a');
+    expect(withModel('Claude-Opus-5')).toMatchObject({ reasons: [{ code: 'quota', text: `a at 99% for opus, resets ${clockTime(reset, now)}` }] });
+    // Nobody knows which model the provider takes.
+    expect(codes(withModel(null))).toEqual(['quota']);
+    // The lead's own model counts for the lead.
+    expect(run([lead({ bindings: onA('opus') }), task('t1', { bindings: onA('sonnet') })], opusFull).map(codes)).toEqual([['quota'], 'a']);
+  });
+
+  it('counts failed starts only for their model, and says what to do', () => {
+    const blockedOn = (model: string | null) => withAccounts({ a: { blocked: [{ model, reason: 'Program\nnot found.' }] }, b: {} });
+    const start = (model: string | null, blocked: string | null) => only(task('t1', { bindings: onA(model) }), blockedOn(blocked));
+    expect(codes(start('claude-opus-5', 'Claude-Opus-5'))).toEqual(['start_failures']);
+    expect(codes(start('sonnet', 'opus'))).toBe('a');
+    expect(codes(start(null, null))).toEqual(['start_failures']);
+    // The provider's default says nothing about a model that was picked.
+    expect(codes(start('sonnet', null))).toBe('a');
+    // The default may be the one that fails.
+    expect(codes(start(null, 'opus'))).toEqual(['start_failures']);
+    expect(start('opus', 'opus')).toMatchObject({
+      reasons: [{ text: 'Work with opus on a failed to start 3 times: Program not found. Check the account to try again', until: null }],
+      until: null,
+    });
+    // Another account of the role can go on, and an open session doesn't wait for this one.
+    expect(codes(only(task('t1', { bindings: both, boundAccountId: 'a' }), blockedOn(null)))).toBe('b');
+  });
+
+  it('lets a task on Auto start while only the window of another model family is full', () => {
+    const models = [{ id: 'opus' }, { id: 'haiku' }];
+    const opusFull = withAccounts({ a: { readings: [reading(99, reset, now, 'opus')] } });
+    const onAuto = (taskModel: string | null) => codes(only(task('t1', { bindings: onA(modelFor(AUTO_MODEL, taskModel, models)) }), opusFull));
+    expect(onAuto('haiku')).toBe('a');
+    expect(onAuto('opus')).toEqual(['quota']);
+    // Nobody chose, so the provider may take the one that is used up.
+    expect(onAuto(null)).toEqual(['quota']);
+  });
+
+  it('judges each account of a role by the model it has there', () => {
+    const bindings = [{ accountId: 'claude', rank: 0, model: 'opus' }, { accountId: 'codex', rank: 1, model: 'gpt-5-codex' }];
+    const start = (claude: Partial<AccountState>, codex: Partial<AccountState> = {}) => only(task('t1', { bindings }), withAccounts({ claude, codex }));
+    const opusFull = { readings: [reading(99, reset, now, 'opus')] };
+    const codexFull = { readings: [reading(99, reset, now, 'codex')] };
+    expect(codes(start({}))).toBe('claude');
+    expect(codes(start(opusFull))).toBe('codex');
+    expect(start(opusFull, codexFull)).toMatchObject({ reasons: [{ code: 'quota', accountId: 'claude' }, { code: 'quota', accountId: 'codex' }] });
+    // The other account's model never counts.
+    expect(codes(start(codexFull))).toBe('claude');
+    const blockedOn = (model: string) => ({ blocked: [{ model, reason: 'Unknown model' }] });
+    expect(codes(start(blockedOn('opus')))).toBe('codex');
+    expect(codes(start(blockedOn('gpt-5-codex')))).toBe('claude');
+    expect(codes(start(blockedOn('opus'), blockedOn('gpt-5-codex')))).toEqual(['start_failures', 'start_failures']);
+  });
+
+  it('believes an old reading until its window resets', () => {
+    expect(codes(only(task('t1'), withAccounts({ a: { readings: [reading(100, reset, 0)] } })))).toEqual(['quota']);
+  });
+
+  it('looks again when a reading without a reset time goes stale', () => {
+    const at = { a: { readings: [reading(100, null, now - 5)] } };
+    const result = only(task('t1'), withAccounts(at));
+    expect(result).toMatchObject({ reasons: [{ code: 'quota' }], until: now - 5 + QUOTA_STALE_MS + 1 });
+    expect(codes(only(task('t1'), { ...withAccounts(at), now: result.kind === 'wait' ? (result.until ?? 0) : 0 }))).toBe('a');
+  });
+
+  it('waits for the last of several full windows', () => {
+    const readings = [reading(99, now + 5), reading(98, reset), reading(100, now + 9)];
+    expect(only(task('t1'), withAccounts({ a: { readings } }))).toMatchObject({ reasons: [{ code: 'quota', until: reset }], until: reset });
+  });
+
+  it('lets a read role, or a project with full access, do without the sandbox', () => {
+    const noSandbox = withAccounts({ a: { canWrite: false } });
+    expect(codes(only(lead(), noSandbox))).toBe('a');
+    expect(codes(only(task('t1', { fullAccess: true }), noSandbox))).toBe('a');
+  });
+
+  it('gives each account its own reason and time', () => {
+    const result = only(task('t1', { bindings: both }), withAccounts({ a: { signedIn: false }, b: { limitedUntil: reset } }));
+    expect(result).toMatchObject({
+      reasons: [
+        { code: 'signed_out', accountId: 'a', until: null },
+        { code: 'limit', accountId: 'b', until: reset },
+      ],
+      until: reset,
+    });
+  });
+
+  it('gives one reason per account: the one that ends last', () => {
+    const patch = { limitedUntil: now + 5, readings: [reading(100, reset)], running: 2 };
+    expect(only(task('t1'), withAccounts({ a: patch }))).toMatchObject({ reasons: [{ code: 'quota', until: reset }], until: reset });
+  });
+});
+
+describe('session affinity', () => {
+  const bound = task('t1', { bindings: both, boundAccountId: 'a' });
+  const open = (patch: Partial<AccountState>, options: Partial<SchedulerInput> = {}) => codes(only(bound, { ...withAccounts({ a: patch, b: {} }), ...options }));
+
+  it('stays with its conversation although a preferred account is free', () => {
+    expect(codes(only({ ...bound, boundAccountId: 'b' }, withAccounts({ a: {}, b: {} })))).toBe('b');
+  });
+
+  it('waits while its account is busy or back soon', () => {
+    expect(open({ running: 2 })).toEqual(['account_busy']);
+    expect(open({ limitedUntil: now + affinity })).toEqual(['limit']);
+    expect(open({ readings: [reading(99, now + affinity)] })).toEqual(['quota']);
+    expect(open({ limitedUntil: now + 5, running: 2 })).toEqual(['limit']);
+  });
+
+  it('moves when its account is out for longer, or for nobody knows how long', () => {
+    expect(open({ limitedUntil: now + affinity + 1 })).toBe('b');
+    expect(open({ limitedUntil: now + 5, readings: [reading(99, now + affinity + 1)] })).toBe('b');
+    expect(open({ readings: [reading(99, null, now - QUOTA_STALE_MS + 5)] })).toBe('b');
+    expect(open({ enabled: false })).toBe('b');
+    expect(open({ signedIn: false })).toBe('b');
+    expect(open({ canWrite: false })).toBe('b');
+    expect(open({ limitedUntil: now + 5 }, { sessionAffinityMs: 0 })).toBe('b');
+  });
+
+  it('leaves an account that no longer serves the role', () => {
+    expect(codes(only({ ...bound, bindings: [{ accountId: 'b', rank: 0, model: null }] }, withAccounts({ a: {}, b: {} })))).toBe('b');
+  });
+});
+
+describe('caps', () => {
+  it('spends the last turn of the hour on the lead', () => {
+    const projects = new Map([['p1', { turnsLeft: 1, capResetsAt: now + 7, workersRunning: 0 }]]);
+    const [worker, first] = run([task('t1'), lead()], { projects });
+    expect(codes(first)).toBe('a');
+    expect(worker).toMatchObject({ reasons: [{ code: 'turn_cap', until: now + 7 }], until: now + 7 });
+  });
+
+  it('starts nothing on a full machine, and still says what else is wrong', () => {
+    const resourceBlock = { code: 'resources', text: 'Low disk', until: null } as const;
+    expect(codes(only(lead(), { resourceBlock }))).toEqual(['resources']);
+    expect(codes(only(task('t1'), { resourceBlock, ...withAccounts({ a: { signedIn: false } }) }))).toEqual(['resources', 'signed_out']);
+  });
+});
+
+// Properties --------------------------------------------------------------
+
+const accountIds = ['a', 'b', 'c', 'd'];
+const projectIds = ['p1', 'p2', 'p3'];
+const near = fc.integer({ min: -60, max: 60 }).map(minutes => now + minutes * MINUTE);
+const maybe = <T>(value: fc.Arbitrary<T>) => fc.option(value, { freq: 1 });
+const rarely = fc.integer({ min: 0, max: 9 }).map(n => n === 0);
+
+const anyAccount: fc.Arbitrary<AccountState> = fc.record({
+  alias: fc.constantFrom('Claude Main', 'Codex Work'),
+  enabled: rarely.map(off => !off),
+  signedIn: rarely.map(off => !off),
+  canWrite: rarely.map(off => !off),
+  running: fc.nat(3),
+  maxParallel: fc.integer({ min: 1, max: 4 }),
+  blocked: rarely.chain(yes => (yes ? fc.constantFrom(null, 'opus').map(model => [{ model, reason: 'No program' }]) : fc.constant([]))),
+  readings: fc.array(
+    fc.record({
+      label: fc.constantFrom('5h', 'weekly'),
+      minutes: fc.constant(null),
+      usedPct: fc.constantFrom(null, 10, 80, 97, 100),
+      resetsAt: fc.option(near),
+      model: fc.constantFrom(null, 'opus'),
+      observedAt: fc.integer({ min: 0, max: 30 }).map(minutes => now - minutes * MINUTE),
+      source: fc.constant('test'),
+    }),
+    { maxLength: 2 },
+  ),
+  budgetBlockedUntil: fc.constant(null),
+  limitedUntil: fc.option(near, { freq: 1 }),
+});
+const anyCandidate: fc.Arbitrary<Candidate> = fc
+  .record({
+    lane: fc.constantFrom('lead' as const, 'role' as const, 'direct' as const, 'worker' as const, 'worker' as const, 'worker' as const),
+    isOff: rarely,
+    id: fc.uuid(),
+    projectId: fc.constantFrom(...projectIds),
+    access: fc.constantFrom('read' as const, 'write' as const),
+    fullAccess: fc.boolean(),
+    priority: fc.integer({ min: -2, max: 2 }),
+    createdAt: fc.nat(3),
+    notBefore: rarely.chain(yes => (yes ? fc.record({ at: near, why: fc.constantFrom('backoff' as const, 'batching' as const) }) : fc.constant(null))),
+    pausedReason: rarely.map(yes => (yes ? 'Paused' : null)),
+    boundAccountId: maybe(fc.constantFrom(...accountIds)),
+    bindings: fc
+      .tuple(fc.shuffledSubarray([...accountIds, 'removed']), fc.array(fc.constantFrom(null, 'claude-opus-5', 'claude-sonnet-5'), { minLength: 5, maxLength: 5 }))
+      .map(([ids, models]) => ids.map((accountId, rank) => ({ accountId, rank, model: models[rank] ?? null }))),
+    holds: rarely.chain(yes =>
+      fc.array(fc.record({ id: fc.uuid(), kind: fc.constantFrom(...holdKindSchema.options), reason: fc.constantFrom('', 'Why'), expiresAt: fc.option(near) }), {
+        maxLength: yes ? 2 : 0,
+      }),
+    ),
+    unmergedDeps: rarely.map(yes => (yes ? [{ id: 'dep', title: 'Dep', state: 'review' as const }] : [])),
+  })
+  .map(c => (c.lane === 'worker' ? c : { ...c, id: c.lane === 'lead' ? c.projectId : c.id, access: 'read' as const }));
+const slotUse = fc.record({ total: fc.nat(4), inUse: fc.nat(4) });
+const leadSlotUse = fc.record({ total: fc.nat(4), inUse: fc.nat(4), advisers: fc.nat(4) }).map(use => ({ ...use, advisers: Math.min(use.advisers, use.inUse) }));
+/** What is left for one kind of work, after what this pass has started. */
+const freeFor = (lane: Candidate['lane'], { slots: { lead: leads, worker } }: SchedulerInput, runs: readonly Pick<Candidate, 'lane'>[]): number => {
+  const started = (...lanes: Candidate['lane'][]) => runs.filter(r => lanes.includes(r.lane)).length;
+  const forLeads = leads.total - leads.inUse - started('lead', 'role', 'direct');
+  if (lane === 'worker') return worker.total - worker.inUse - started('worker');
+  return lane === 'lead' || lane === 'direct' ? forLeads : Math.min(forLeads, adviserSlots(leads.total) - leads.advisers - started('role'));
+};
+const anyInput: fc.Arbitrary<SchedulerInput> = fc.record({
+  candidates: fc.array(anyCandidate, { maxLength: 14 }),
+  accounts: fc.tuple(...accountIds.map(() => anyAccount)).map(list => new Map(list.map((value, i) => [accountIds[i] ?? '', value]))),
+  projects: fc
+    .tuple(...projectIds.map(() => fc.record({ turnsLeft: fc.nat(6), capResetsAt: fc.option(near), workersRunning: fc.nat(3) })))
+    .map(list => new Map(list.map((value, i) => [projectIds[i] ?? '', value]))),
+  slots: fc.record({ lead: leadSlotUse, worker: slotUse }),
+  resourceBlock: rarely.map(yes => (yes ? { code: 'resources' as const, text: 'Low disk', until: null } : null)),
+  sessionAffinityMs: fc.constantFrom(0, affinity),
+  now: fc.constant(now),
+});
+
+/** An independent and simpler statement of when an account may take a turn. */
+const accepts = (candidate: Candidate, model: string | null, a: AccountState, workers: number): boolean =>
+  a.enabled &&
+  a.signedIn &&
+  (candidate.access === 'read' || candidate.fullAccess || a.canWrite) &&
+  !(a.limitedUntil !== null && a.limitedUntil > now) &&
+  !a.blocked.some(b => model === b.model || (b.model !== null && (model ?? b.model).includes(b.model))) &&
+  !a.readings.some(r => (r.model === null || (model ?? r.model).includes(r.model)) && r.usedPct !== null && r.usedPct >= QUOTA_STOP_PCT && readingApplies(r, now)) &&
+  (candidate.lane !== 'worker' || workers < a.maxParallel);
+const unhindered = (c: Candidate): boolean =>
+  !c.isOff &&
+  c.pausedReason === null &&
+  !(c.notBefore !== null && c.notBefore.at > now) &&
+  (c.lane !== 'worker' || (c.unmergedDeps.length === 0 && c.holds.every(h => h.expiresAt !== null && h.expiresAt <= now)));
+
+describe('schedule, for any input', () => {
+  const check = (test: (input: SchedulerInput, pairs: { candidate: Candidate; result: ScheduleResult }[]) => void) =>
+    fc.assert(
+      fc.property(anyInput, input => {
+        const results = schedule(input);
+        expect(results).toHaveLength(input.candidates.length);
+        test(input, input.candidates.map((candidate, i) => ({ candidate, result: results[i] as ScheduleResult })));
+      }),
+      { numRuns: 1000 },
+    );
+  const count = <T>(list: T[], where: (item: T) => boolean) => list.filter(where).length;
+
+  it('answers every candidate exactly once, with a usable reason for each wait', async () => {
+    await check((_, pairs) => {
+      for (const { candidate, result } of pairs) {
+        expect([result.lane, result.id]).toEqual([candidate.lane, candidate.id]);
+        if (result.kind === 'run') continue;
+        expect(result.reasons.length).toBeGreaterThan(0);
+        for (const reason of result.reasons) {
+          waitReasonSchema.parse(reason);
+          expect(reason.text.trim()).not.toBe('');
+          if (reason.until !== null) expect(reason.until).toBeGreaterThan(now);
+        }
+        const times = result.reasons.flatMap(r => (r.until === null ? [] : [r.until]));
+        expect(result.until).toBe(times.length > 0 ? Math.min(...times) : null);
+      }
+    });
+  });
+
+  it('never exceeds slots, accounts or turn caps, and runs one lead per project', async () => {
+    await check((input, pairs) => {
+      const runs = pairs.filter(p => p.result.kind === 'run');
+      for (const lane of ['lead', 'role', 'direct', 'worker'] as const) {
+        if (runs.some(r => r.candidate.lane === lane)) expect(freeFor(lane, input, runs.map(r => r.candidate))).toBeGreaterThanOrEqual(0);
+      }
+      for (const [id, project] of input.projects) {
+        expect(count(runs, r => r.candidate.projectId === id && r.candidate.lane !== 'direct')).toBeLessThanOrEqual(project.turnsLeft);
+        expect(count(runs, r => r.candidate.projectId === id && r.candidate.lane === 'lead')).toBeLessThanOrEqual(1);
+      }
+      for (const [id, a] of input.accounts) {
+        const added = count(runs, r => r.candidate.lane === 'worker' && r.result.kind === 'run' && r.result.accountId === id);
+        if (added > 0) expect(a.running + added).toBeLessThanOrEqual(a.maxParallel);
+      }
+    });
+  });
+
+  it('starts only what may start, where it may start', async () => {
+    await check((input, pairs) => {
+      for (const { candidate, result } of pairs) {
+        if (result.kind !== 'run') continue;
+        expect(input.resourceBlock).toBeNull();
+        expect(unhindered(candidate)).toBe(true);
+        const binding = candidate.bindings.find(b => b.accountId === result.accountId);
+        const a = input.accounts.get(result.accountId);
+        expect(binding && a && accepts(candidate, binding.model, a, a.running)).toBe(true);
+      }
+    });
+  });
+
+  it('leaves nothing waiting that could have started', async () => {
+    let judged = 0;
+    await check((input, pairs) => {
+      const runs = pairs.flatMap(p => (p.result.kind === 'run' ? [{ ...p.candidate, accountId: p.result.accountId }] : []));
+      for (const { candidate, result } of pairs) {
+        if (result.kind === 'run' || input.resourceBlock || !unhindered(candidate)) continue;
+        if (freeFor(candidate.lane, input, runs) <= 0) continue;
+        if (candidate.lane !== 'direct' && count(runs, r => r.projectId === candidate.projectId && r.lane !== 'direct') >= (input.projects.get(candidate.projectId)?.turnsLeft ?? 0)) continue;
+        if (candidate.lane === 'lead' && runs.some(r => r.lane === 'lead' && r.projectId === candidate.projectId)) continue;
+        // One that stays with its conversation waits by choice.
+        if (candidate.bindings.some(b => b.accountId === candidate.boundAccountId)) continue;
+        judged++;
+        for (const { accountId, model } of candidate.bindings) {
+          const a = input.accounts.get(accountId);
+          if (a) expect(accepts(candidate, model, a, a.running + count(runs, r => r.lane === 'worker' && r.accountId === accountId))).toBe(false);
+        }
+      }
+    });
+    expect(judged).toBeGreaterThan(50);
+  });
+
+  it('passes no project over that uses fewer slots and has a task that could start', async () => {
+    let judged = 0;
+    await check((input, pairs) => {
+      const workers = pairs.filter(p => p.candidate.lane === 'worker');
+      const usedAfter = (id: string) =>
+        (input.projects.get(id)?.workersRunning ?? 0) + count(workers, p => p.candidate.projectId === id && p.result.kind === 'run');
+      const runs = workers.filter(p => p.result.kind === 'run');
+      for (const { candidate, result } of workers) {
+        // Only the lack of a slot keeps it: everything else is not a question of sharing.
+        if (result.kind !== 'wait' || result.reasons.some(r => r.code !== 'slots')) continue;
+        for (const other of runs) {
+          if (other.candidate.projectId === candidate.projectId) continue;
+          judged++;
+          // The other one's last start came when it used no more than this one does.
+          expect(usedAfter(other.candidate.projectId) - 1).toBeLessThanOrEqual(usedAfter(candidate.projectId));
+        }
+      }
+    });
+    expect(judged).toBeGreaterThan(10);
+  });
+
+  it('lets one busy project use every slot when it is alone', async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 8 }), fc.nat(8), fc.nat(12), (total, inUse, tasks) => {
+        const results = run(
+          Array.from({ length: tasks }, (_, i) => task(`t${i}`)),
+          { ...withAccounts({ a: { maxParallel: 99 } }), slots: { lead: { total: 1, inUse: 1, advisers: 0 }, worker: { total, inUse } }, projects: usage({ p1: inUse, idle: 0 }) },
+        );
+        expect(count(results, r => r.kind === 'run')).toBe(Math.min(tasks, Math.max(0, total - inUse)));
+      }),
+    );
+  });
+
+  it('gives the same answers whatever order the candidates come in, and changes no input', async () => {
+    await fc.assert(
+      fc.property(anyInput, fc.array(fc.nat(), { minLength: 14, maxLength: 14 }), (raw, keys) => {
+        // Two candidates with the same id would be interchangeable.
+        const input = { ...raw, candidates: [...new Map(raw.candidates.map(c => [c.id, c])).values()] };
+        const before = structuredClone(input);
+        const shuffled = input.candidates.map((c, i) => ({ c, key: keys[i] ?? 0 })).sort((a, b) => a.key - b.key).map(x => x.c);
+        const byId = (results: ScheduleResult[]) => new Map(results.map(r => [r.id, r]));
+        expect(byId(schedule({ ...input, candidates: shuffled }))).toEqual(byId(schedule(input)));
+        expect(input).toEqual(before);
+      }),
+    );
+  });
+});

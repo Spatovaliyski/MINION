@@ -1,0 +1,31 @@
+{
+  "name": "@orc/daemon",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "dev": "tsx watch src/index.ts --print --web-port 4318",
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.6",
+    "@fastify/static": "11.0.0",
+    "@fastify/websocket": "11.3.8",
+    "@orc/brain": "workspace:*",
+    "@orc/contracts": "workspace:*",
+    "@orc/core": "workspace:*",
+    "@orc/db": "workspace:*",
+    "@orc/gates": "workspace:*",
+    "@orc/git": "workspace:*",
+    "@orc/mcp": "workspace:*",
+    "@orc/platform": "workspace:*",
+    "@orc/provider-claude": "workspace:*",
+    "@orc/provider-codex": "workspace:*",
+    "@orc/provider-fake": "workspace:*",
+    "fastify": "5.12.10",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2"
+  }
+}

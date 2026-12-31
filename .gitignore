@@ -1,0 +1,12 @@
+node_modules/
+dist/
+apps/desktop/stage/
+apps/desktop/release/
+.pnpm-store/
+*.log
+*.db
+*.db-shm
+*.db-wal
+.env*
+.claude/settings.local.json
+.claude/worktrees/

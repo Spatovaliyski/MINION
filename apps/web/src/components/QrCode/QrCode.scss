@@ -1,0 +1,19 @@
+@use 'styles/variables' as *;
+
+// Big enough to scan from arm's length off a monitor.
+.code {
+  display: block;
+  width: min(320px, 100%);
+  height: auto;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-lg;
+}
+
+// The same in both themes: the contrast is what a camera reads.
+.paper {
+  fill: $qr-paper;
+}
+
+.ink {
+  fill: $qr-ink;
+}

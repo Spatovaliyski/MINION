@@ -1,0 +1,32 @@
+import type { ProviderId } from '@orc/contracts';
+
+export default {
+  cpu: 'CPU',
+  memory: 'Memory',
+  percent: '{{pct}}%',
+  free: '{{disk}} disk free · {{memory}} memory free',
+  workers: '{{inUse}} of {{total}} workers',
+  slots: 'Workers: {{inUse}} of {{total}} slots in use',
+  resources_paused: 'New turns paused: {{reason}}',
+  accounts: 'Accounts',
+  refresh: 'Refresh',
+  no_accounts: 'No accounts yet.',
+  manage: 'Manage accounts',
+  provider: { claude: 'Claude Code', codex: 'Codex' } satisfies Record<ProviderId, string>,
+  api_key: 'API key',
+  manager: 'Manager',
+  window: { '5h': '5 hours', weekly: 'Weekly', 'weekly-opus': 'Weekly · Opus', 'weekly-sonnet': 'Weekly · Sonnet' },
+  usage: 'Usage',
+  updated: 'Usage updated {{age}}',
+  checked: 'Access checked {{age}}',
+  status: {
+    ready: 'Ready',
+    paused: 'Paused',
+    limited: 'Limit reached until {{time}}',
+    expired: 'Signed out by the provider. Sign in again on the PC.',
+    signing_in: 'Signing in',
+    signed_out: 'Not signed in',
+    needs_setup: "Can't change files yet: its sandbox needs setting up on the PC",
+    blocked: 'Some work is blocked after repeated start failures',
+  },
+};

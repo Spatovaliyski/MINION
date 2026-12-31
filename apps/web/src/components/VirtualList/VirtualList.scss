@@ -1,0 +1,32 @@
+@use 'styles/variables' as *;
+
+.scroller {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden auto;
+  // The virtualizer keeps the position itself; both at once would correct twice.
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  // On both sides, so the rows stay in line with what is centred below the list.
+  scrollbar-gutter: stable both-edges;
+
+  &:focus-visible {
+    outline-offset: -$focus-width;
+  }
+}
+
+// While the rows don't fill the view they stand at its end, so the newest is next to what follows the list.
+.sizer {
+  position: relative;
+  flex: none;
+  margin-top: auto;
+}
+
+// The virtualizer sets `top`.
+.row {
+  position: absolute;
+  right: 0;
+  left: 0;
+}

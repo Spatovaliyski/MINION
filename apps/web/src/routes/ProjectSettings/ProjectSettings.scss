@@ -1,0 +1,8 @@
+@use 'styles/variables' as *;
+
+// As high as the window at least, so that the save bar lies at its foot on a short page too.
+.page {
+  flex: 1 0 auto;
+  gap: $space-lg;
+  padding-bottom: $space-lg;
+}

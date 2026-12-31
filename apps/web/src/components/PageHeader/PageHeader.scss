@@ -1,0 +1,40 @@
+@use 'styles/variables' as *;
+
+.header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-lg;
+  padding: ($space-lg + $space-2xs) 0 $space-lg;
+}
+
+// Narrower than this, what can be done goes below the title.
+.about {
+  display: flex;
+  flex: 1 1 $header-about-width;
+  flex-direction: column;
+  gap: $text-gap;
+  min-width: 0;
+}
+
+.title {
+  color: $color-ink;
+  font-size: $font-title;
+  font-weight: $weight-semibold;
+  letter-spacing: -0.015em;
+  line-height: $line-title;
+  overflow-wrap: anywhere;
+}
+
+.description {
+  color: $color-ink-muted;
+  line-height: $line-md;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+}

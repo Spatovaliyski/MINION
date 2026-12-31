@@ -1,0 +1,46 @@
+@use 'styles/variables' as *;
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm $space-lg;
+  min-height: $group-row-height;
+  // With the line above it, the row is as much room as 12 would be.
+  padding: ($space-md - $border-width) $space-lg;
+}
+
+// Narrower than this beside the control, the control goes below.
+.about {
+  display: flex;
+  flex: 1 1 $row-about-width;
+  flex-direction: column;
+  gap: $text-gap;
+  min-width: 0;
+}
+
+.label {
+  color: $color-ink;
+  font-weight: $weight-medium;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}
+
+.control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+  max-width: 100%;
+}
+
+// A switch is small enough to stay beside the words, however narrow the row is.
+.row:has(input[role='switch']) > .about {
+  flex-basis: 0;
+}

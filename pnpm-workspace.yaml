@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  esbuild: true
+  "@parcel/watcher": false
+  electron-winstaller: false
+minimumReleaseAgeExclude:
+  - "@tanstack/react-virtual@3.15.5"
+  - "@tanstack/virtual-core@3.22.3"
+overrides:
+  "vite>sass:peer": "^1.70.0 || ^2.0.0"

@@ -1,0 +1,201 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+// Both classes, to weigh more than the look every field shares.
+.wrapper > .select {
+  appearance: none;
+  // The text ends before the arrow, so a long name doesn't run under it.
+  padding-right: $chevron-room;
+  text-overflow: ellipsis;
+  cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+  }
+
+  &:hover:enabled {
+    border-color: $color-ink-placeholder;
+  }
+}
+
+.chevron {
+  position: absolute;
+  top: 50%;
+  right: $chevron-inset;
+  translate: 0 -50%;
+  color: $color-ink-muted;
+  pointer-events: none;
+}
+
+.select:disabled + .chevron {
+  opacity: 0.5;
+}
+
+// The customizable select: the list becomes part of the page, and behaves as it always did.
+@supports (appearance: base-select) {
+  .chevron {
+    display: none;
+  }
+
+  .chosen {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wrapper > .select {
+    appearance: base-select;
+    align-items: center;
+    gap: $space-sm;
+    min-width: 0;
+    overflow: hidden;
+    padding-right: $chevron-inset;
+    line-height: inherit;
+    white-space: nowrap;
+
+    &:open {
+      border-color: $color-accent-bar;
+    }
+
+    &::picker-icon {
+      content: '';
+      flex: none;
+      width: $chevron-size;
+      height: $chevron-size;
+      margin-inline: auto $space-2xs;
+      border: solid $color-ink-muted;
+      border-width: 0 $chevron-stroke $chevron-stroke 0;
+      rotate: 45deg;
+      translate: 0 -25%;
+      transition:
+        rotate $duration-medium $ease-out,
+        translate $duration-medium $ease-out;
+    }
+
+    &:open::picker-icon {
+      rotate: 225deg;
+      translate: 0 25%;
+    }
+  }
+
+  .wrapper > .select::picker(select) {
+    appearance: base-select;
+    min-width: anchor-size(width);
+    max-width: min(#{$picker-width}, calc(100vw - #{2 * $space-lg}));
+    margin-block: $space-2xs;
+    color: $color-ink;
+
+    @include popup;
+
+    // Out of the field it belongs to, and back into it.
+    opacity: 0;
+    translate: 0 (-$motion-shift);
+    transition-property: opacity, translate, overlay, display;
+    transition-duration: $duration-fast;
+    transition-timing-function: $ease-in;
+    transition-behavior: allow-discrete;
+  }
+
+  .wrapper > .select:open::picker(select) {
+    opacity: 1;
+    translate: 0 0;
+    transition-duration: $duration-medium;
+    transition-timing-function: $ease-out;
+  }
+
+  @starting-style {
+    .wrapper > .select:open::picker(select) {
+      opacity: 0;
+      translate: 0 (-$motion-shift);
+    }
+  }
+
+  .wrapper > .select option {
+    @include popup-row;
+
+    // A long name takes a second line in place of widening the list.
+    flex: none;
+    padding-block: $space-2xs;
+    line-height: $line-tight;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    outline-offset: -$focus-width;
+
+    &:hover:enabled,
+    &:focus-visible {
+      background: $color-selected;
+    }
+
+    &:checked {
+      background: $color-accent-soft;
+      color: $color-accent-ink;
+      font-weight: $weight-medium;
+    }
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.5;
+    }
+
+    // The mark of the chosen one goes to the far side, where it moves no text.
+    &::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+    }
+  }
+}
+
+// Only words, until it is pointed at or open. As wide as they are, and as low as the small controls.
+.wrapper > .text {
+  width: auto;
+  max-width: 100%;
+  min-height: $control-height-sm;
+  padding: 0 $space-sm;
+  border-color: transparent;
+  background: transparent;
+  font-size: $font-md;
+  field-sizing: content;
+  transition: background-color $duration-fast $ease-out;
+
+  &:hover:enabled {
+    border-color: transparent;
+    background: $color-hover;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+@supports (appearance: base-select) {
+  .wrapper > .text {
+    &:open {
+      border-color: transparent;
+      background: $color-selected;
+    }
+
+    &::picker-icon {
+      display: none;
+    }
+
+    // Its mark says enough about the chosen one here.
+    option:checked {
+      background: transparent;
+      color: $color-ink;
+      font-weight: $weight-regular;
+
+      &:hover,
+      &:focus-visible {
+        background: $color-selected;
+      }
+    }
+  }
+}

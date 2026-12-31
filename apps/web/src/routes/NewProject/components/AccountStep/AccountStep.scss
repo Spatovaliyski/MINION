@@ -1,0 +1,135 @@
+@use 'styles/variables' as *;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xl;
+}
+
+.providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, #{$field-width}), 1fr));
+  gap: $space-md;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  @include visually-hidden;
+}
+
+.provider {
+  display: flex;
+  align-items: center;
+  gap: $space-md;
+  padding: $card-pad;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-lg;
+  background: $color-surface-card;
+  cursor: pointer;
+
+  > input {
+    @include radio-ring;
+  }
+
+  &:has(input:disabled) {
+    cursor: default;
+    opacity: 0.6;
+  }
+}
+
+.chosen {
+  border-color: $color-accent-bar;
+  background: $color-accent-soft;
+}
+
+.words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+}
+
+.alias {
+  width: $field-width;
+  max-width: 100%;
+
+  @include compact {
+    width: 100%;
+  }
+}
+
+// On a phone the field has a line of its own, as wide as the card.
+.name-row > :last-child {
+  @include compact {
+    flex-basis: 100%;
+  }
+}
+
+.found {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.info {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  max-width: $measure;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.warning {
+  padding: $space-md;
+  border-radius: $radius-lg;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+  line-height: $line-md;
+}
+
+.credential {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-md;
+  padding: $space-lg;
+
+  > form {
+    align-self: stretch;
+  }
+}
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-md;
+  min-height: $group-row-height;
+  padding: $control-inset $space-md $control-inset $space-lg;
+
+  .words {
+    flex-basis: $row-label-short;
+  }
+
+  .alias {
+    width: auto;
+    color: $color-ink;
+    font-weight: $weight-medium;
+    overflow-wrap: anywhere;
+  }
+}

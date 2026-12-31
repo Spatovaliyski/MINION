@@ -1,0 +1,166 @@
+@use 'styles/variables' as *;
+
+.summary {
+  // Holds the hidden words.
+  position: relative;
+  display: grid;
+  // The names take one width for all accounts, so the bars start in one line.
+  grid-template-columns: fit-content($quota-name-width) minmax(0, 1fr) auto;
+  gap: $space-sm;
+  width: 100%;
+  padding: $control-inset;
+  border: 0;
+  border-radius: $radius-lg;
+  background: $color-hover;
+  color: $color-ink-muted;
+  font-size: $font-xs;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: $color-selected;
+  }
+}
+
+.small {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: $sidebar-icon;
+  padding: $control-inset $space-xs;
+
+  @include touch {
+    width: $touch-target;
+  }
+}
+
+.short {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.head,
+.line {
+  grid-column: 1 / -1;
+  align-items: center;
+}
+
+// The workers go below a computer's name that leaves them no room.
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2xs $space-sm;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+// No wider than what the icon before it leaves.
+.computer {
+  flex: 1;
+  min-width: fit-content;
+  max-width: calc(100% - #{$icon-size-sm + $space-sm});
+  overflow: hidden;
+  color: $color-ink;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state {
+  flex: none;
+}
+
+.away {
+  color: $color-danger-ink;
+  font-weight: $weight-medium;
+}
+
+.alias {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Native progress, because widths can't be set without inline styles.
+.bar,
+.unknown {
+  width: 100%;
+  min-width: 0;
+  height: $quota-bar-height;
+  overflow: hidden;
+  border: 0;
+  border-radius: $radius-pill;
+}
+
+// The track is translucent: the usual one has nearly the colour of this block in the light theme.
+.bar {
+  appearance: none;
+  background: $color-selected;
+
+  // Once is enough: the element's own shows through.
+  &::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  &::-webkit-progress-value {
+    background: $color-accent-bar;
+    border-radius: $radius-pill;
+  }
+
+  &::-moz-progress-bar {
+    background: $color-accent-bar;
+    border-radius: $radius-pill;
+  }
+}
+
+.unknown {
+  background: repeating-linear-gradient(135deg, $color-selected 0 4px, $color-border-control 4px 8px);
+}
+
+.value {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-xs;
+  font-variant-numeric: tabular-nums;
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+// The two vendor selectors can't share a rule: a browser drops a list it half knows.
+.warn {
+  .bar::-webkit-progress-value {
+    background: $color-warn-bar;
+  }
+
+  .bar::-moz-progress-bar {
+    background: $color-warn-bar;
+  }
+
+  .value {
+    color: $color-warn-ink;
+    font-weight: $weight-medium;
+  }
+}
+
+.stop {
+  .bar::-webkit-progress-value {
+    background: $color-danger-bar;
+  }
+
+  .bar::-moz-progress-bar {
+    background: $color-danger-bar;
+  }
+
+  .value {
+    color: $color-danger-ink;
+    font-weight: $weight-medium;
+  }
+}

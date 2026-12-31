@@ -1,0 +1,38 @@
+@use 'styles/variables' as *;
+
+.meter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-sm;
+  min-width: 0;
+  margin-left: auto;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+// Short, so that they stay whole and the texts beside them wrap. A sentence about a missing number wraps too.
+.meter button,
+.share {
+  white-space: nowrap;
+}
+
+// Fixed-width digits, so the line doesn't move as the chat fills.
+.share {
+  font-variant-numeric: tabular-nums;
+}
+
+.short {
+  display: none;
+}
+
+// Where the line above and all of this don't fit side by side: a number and an icon do, so that no row is added.
+@container (max-width: #{$chat-meter-full}) {
+  .short {
+    display: inline;
+  }
+
+  .long {
+    @include visually-hidden;
+  }
+}

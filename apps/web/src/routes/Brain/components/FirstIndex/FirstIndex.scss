@@ -1,0 +1,53 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $space-md;
+  max-width: $dialog-width;
+  // Scrolls on a phone held sideways.
+  max-height: 100%;
+  overflow: auto;
+  margin: auto;
+  padding: $space-2xl $space-lg;
+  color: $brain-label;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.title {
+  color: $brain-title;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+}
+
+.text {
+  color: $brain-meta;
+}
+
+.error {
+  color: $color-danger-ink;
+  overflow-wrap: anywhere;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  margin: $space-sm 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  color: $brain-meta;
+}
+
+.reached {
+  color: $brain-title;
+}

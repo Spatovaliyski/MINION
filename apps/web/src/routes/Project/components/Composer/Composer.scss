@@ -1,0 +1,162 @@
+@use 'styles/variables' as *;
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-xl;
+  background: $color-surface-card;
+
+  &:focus-within {
+    border-color: $color-accent-bar;
+  }
+
+  // The modes stay beside the buttons, because an open keyboard leaves little height.
+  @include compact {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    // In the order of the keyboard's way through them.
+    grid-template-areas: 'input input' 'ask ask' 'modes buttons';
+    align-items: center;
+    row-gap: $space-sm;
+    padding: $space-md;
+  }
+}
+
+// A row of their own only while there are any, so that an empty one adds no gap.
+.with-pictures {
+  @include compact {
+    grid-template-areas: 'pictures pictures' 'input input' 'ask ask' 'modes buttons';
+  }
+}
+
+.pictures {
+  padding: $card-pad $space-lg 0;
+
+  &:empty {
+    display: none;
+  }
+
+  @include compact {
+    grid-area: pictures;
+    padding: 0;
+  }
+}
+
+// What happens to a message once it is sent. Outside the box, so that nobody tries to type in it.
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  padding: 0 $space-2xs;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: 1.5;
+
+  > svg {
+    flex: none;
+    // In the middle of the first line.
+    margin-top: 0.2em;
+  }
+
+  // A phone needs the height for the conversation.
+  @include compact {
+    font-size: $font-xs;
+  }
+}
+
+// Orange is the owner's move, so only a hint that asks something of them has it.
+.warn {
+  padding: $space-sm $space-md;
+  border-radius: $radius-md;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+
+  @include compact {
+    padding-block: $space-xs;
+  }
+}
+
+// Takes no room and no gap while there is nothing to say.
+.quiet {
+  @include visually-hidden;
+}
+
+.input {
+  width: 100%;
+  min-height: $composer-min-height;
+  max-height: $composer-max-height;
+  padding: $card-pad $space-lg 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: $color-ink;
+  font-size: $font-body;
+  line-height: 1.55;
+  resize: none;
+  // Grows with the text. Browsers without it scroll inside the smallest height.
+  field-sizing: content;
+
+  &::placeholder {
+    color: $color-ink-placeholder;
+  }
+
+  @include touch {
+    font-size: $font-touch-input;
+  }
+
+  // A phone needs the height for the conversation.
+  @include compact {
+    grid-area: input;
+    min-height: $touch-target;
+    padding: $space-2xs;
+  }
+}
+
+// One line of controls.
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+  padding: $space-sm $control-inset $control-inset;
+
+  @include compact {
+    display: contents;
+  }
+}
+
+.modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+  min-width: 0;
+
+  @include compact {
+    display: contents;
+
+    // Nobody else can be asked in a chat without a team, so there the modes are alone.
+    > :first-child:not(:only-child) {
+      grid-area: ask;
+      justify-self: start;
+    }
+
+    > :last-child {
+      grid-area: modes;
+      justify-self: start;
+    }
+  }
+}
+
+.buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-sm;
+  margin-inline-start: auto;
+
+  @include compact {
+    grid-area: buttons;
+  }
+}

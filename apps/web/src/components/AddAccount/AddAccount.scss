@@ -1,0 +1,30 @@
+@use 'styles/variables' as *;
+
+.step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-lg;
+
+  // Fields and choices take the whole width; buttons keep their own.
+  > div,
+  > fieldset {
+    align-self: stretch;
+  }
+}
+
+.warning {
+  align-self: stretch;
+  padding: $space-md;
+  border-radius: $radius-lg;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+  font-weight: $weight-medium;
+  line-height: 1.5;
+}
+
+.hint {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+  line-height: 1.5;
+}

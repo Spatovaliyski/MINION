@@ -1,0 +1,102 @@
+@use 'styles/variables' as *;
+
+// Stands in a group with the other accounts, with a line between each two.
+.account {
+  min-width: 0;
+
+  & + & {
+    border-top: $border-width solid $color-border;
+  }
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm $space-md;
+  padding: $space-md $control-inset $space-md $space-lg;
+}
+
+// Narrower than this beside the status and the buttons, they go below.
+.names {
+  display: flex;
+  flex: 1 1 $header-about-width;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.alias {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+}
+
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 $space-md;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  margin-left: auto;
+}
+
+.problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-sm;
+  padding: 0 $space-lg $space-md;
+  color: $color-warn-ink;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+}
+
+// The windows side by side where they fit, and below them how old the numbers are.
+.usage {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, #{$usage-width}), 1fr));
+  gap: $space-md $space-xl;
+  padding: 0 $space-lg $space-lg;
+
+  > div:last-child {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    column-gap: $space-md;
+
+    &:empty {
+      display: none;
+    }
+  }
+}
+
+.setting {
+  border-top: $border-width solid $color-border;
+}
+
+.workers {
+  width: $field-width-mini;
+}
+
+.budget {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: $space-sm;
+  max-width: 100%;
+
+  input {
+    width: $field-width-narrow;
+  }
+}

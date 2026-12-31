@@ -1,0 +1,26 @@
+/** The menu of the desktop app, behind the name at the start of the title row. */
+export default {
+  label: 'MINION menu',
+  connect: 'Connect to another computer…',
+  use_this_computer: 'Use this computer',
+  open_in_browser: 'Open in the browser',
+  at_sign_in: 'Start when I sign in',
+  check_for_update: 'Check for updates',
+  update_found: 'Update available',
+  update_ready: 'Relaunch to update',
+  update_waiting: 'Updates when the agents are done',
+  update_available: 'Get version {{version}}',
+  update_title: 'Version {{version}} of the desktop app',
+  check: {
+    nothing: 'You have the newest version, {{version}}.',
+    update: 'Version {{version}} is being downloaded. You can go on working.',
+    unpublished: 'No version of MINION has been published yet.',
+    error: "Couldn't get the update. Check the internet connection, or try again later.",
+  },
+  reload: 'Reload',
+  zoom_in: 'Zoom in',
+  zoom_out: 'Zoom out',
+  zoom_reset: 'Actual size',
+  quit: 'Quit',
+  quit_local: 'Quit and stop the agents',
+};

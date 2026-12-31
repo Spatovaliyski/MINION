@@ -1,0 +1,62 @@
+@use 'styles/variables' as *;
+
+.search {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+}
+
+.field {
+  width: 100%;
+  height: $control-height-lg;
+  padding: 0 $control-inset;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-sm;
+  background: $color-surface-field;
+  color: $color-ink;
+
+  @include touch {
+    min-height: $touch-target;
+    font-size: $font-touch-input;
+  }
+}
+
+// Takes no room while it says nothing. Not hidden, or it would not be announced.
+.none:empty {
+  margin-top: -$space-sm;
+}
+
+.results {
+  // As tall with one result as with many, so the window doesn't jump while you type.
+  height: min(#{$search-results-height}, 50dvh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.result {
+  @include popup-row;
+  justify-content: space-between;
+}
+
+.active {
+  background: $color-selected;
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hint {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

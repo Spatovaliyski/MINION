@@ -1,0 +1,18 @@
+@import '{{styleTokens}}';
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+}
+
+// Positioning lives here, never in inline styles on the Skeleton.
+.bar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.list {
+  display: grid;
+  gap: $space-sm;
+}

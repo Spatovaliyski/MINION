@@ -1,0 +1,97 @@
+@use 'styles/variables' as *;
+
+.page {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.fill {
+  flex: 1;
+}
+
+// Same width as the rows of the transcript, so their edges line up.
+.dock {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: $space-xs;
+  padding: 0 0 $card-pad;
+
+  @include transcript-column;
+
+  @include compact {
+    padding-bottom: $space-sm;
+  }
+}
+
+// Only a sentence about a missing number is too long to stay beside the line. It gets a row of its own.
+.under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: $space-sm;
+  padding-left: $space-2xs;
+  color: $color-ink-muted;
+}
+
+// Never two rows, because an open keyboard leaves little height: on a phone both texts wrap instead.
+.line {
+  flex: 1 1 10rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-md;
+}
+
+// As quiet as "New chat" beside it.
+.direct {
+  display: inline-flex;
+  align-items: center;
+  min-height: $control-height-sm;
+  padding: 0 $space-xs;
+  border-radius: $radius-sm;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+  text-decoration: none;
+
+  &:hover {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+
+  @include compact {
+    padding: 0;
+  }
+}
+
+.short {
+  display: none;
+  white-space: nowrap;
+}
+
+// From the width at which the meter shortens too: the policy keeps the room, and the line stays low.
+@container (max-width: #{$chat-meter-full}) {
+  .short {
+    display: inline;
+  }
+
+  .long {
+    @include visually-hidden;
+  }
+}
+
+.ended {
+  padding: $space-md;
+  border-radius: $radius-lg;
+  background: $color-surface-tile;
+  color: $color-ink-subtle;
+  text-align: center;
+}

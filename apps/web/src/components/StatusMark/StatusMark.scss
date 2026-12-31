@@ -1,0 +1,54 @@
+@use 'styles/variables' as *;
+
+.mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: $space-xs;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+  white-space: nowrap;
+}
+
+// Holds the hidden word.
+.iconOnly {
+  position: relative;
+}
+
+.icon {
+  flex: none;
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+.ok {
+  color: $color-ok-ink;
+}
+
+.busy {
+  color: $color-ink-muted;
+
+  .icon {
+    animation: spin $duration-spin linear infinite;
+  }
+}
+
+.off {
+  color: $color-ink-muted;
+}
+
+.warn {
+  color: $color-warn-ink;
+}
+
+.danger {
+  color: $color-danger-ink;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

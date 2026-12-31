@@ -1,0 +1,28 @@
+@use 'styles/variables' as *;
+
+.line {
+  display: flex;
+  // Shares a narrow line with the link beside it, by how much each has to say.
+  flex: 1 1 auto;
+  align-items: center;
+  gap: $space-sm;
+  min-width: 0;
+  min-height: $control-height-sm;
+  font-size: $font-sm;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.calm {
+  color: $color-ink-muted;
+}
+
+.careful {
+  color: $color-warn-ink;
+}
+
+.open {
+  color: $color-danger-ink;
+}

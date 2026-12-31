@@ -1,0 +1,32 @@
+export default {
+  title: 'Tokens used',
+  goal: {
+    summary: 'Tokens for this goal: {{newInput}} new input, {{reused}} reused, {{output}} output',
+    none: 'Tokens for this goal: none reported',
+    hint: 'A goal has what you and the Manager said before it planned, its tasks and the turns about them. Your own tasks and your own chats with other roles are not part of it.',
+  },
+  project: {
+    hint: 'All turns in this project, also those outside a goal.',
+  },
+  latest_goals: 'Latest goals',
+  pictures_only: 'A message with pictures',
+  incomplete: 'incomplete',
+  who: 'Who',
+  new_input: 'New input',
+  reused: 'Reused',
+  output: 'Output',
+  group: {
+    lead: 'Manager',
+    review: "Manager's reviews",
+    worker: 'Workers',
+    adviser: 'Chats with other roles',
+    direct: 'Agent without a team',
+  },
+  all: 'All',
+  partly: '{{name}} (incomplete)',
+  not_reported: 'not reported',
+  unreported_one: '{{count}} turn reported no tokens, so the real numbers are higher.',
+  unreported_other: '{{count}} turns reported no tokens, so the real numbers are higher.',
+  meaning: "Reused input came from the provider's cache. New input is all other input. A review the Manager does along with other work counts as Manager.",
+  limits: 'A turn is counted when it ends. A turn that was stopped or broke off may be counted only in part. Claude leaves out calls on the side, such as summing up a long chat.',
+};

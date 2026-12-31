@@ -1,0 +1,125 @@
+@use 'styles/variables' as *;
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: $space-xs;
+  border: $border-width solid transparent;
+  border-radius: $radius-md;
+  font-weight: $weight-medium;
+  text-decoration: none;
+  cursor: pointer;
+
+  // One size of icon, whatever a caller asks for.
+  > svg {
+    flex: none;
+    width: $icon-size-sm;
+    height: $icon-size-sm;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
+.md {
+  min-height: $control-height;
+  padding: 0 $space-md;
+}
+
+.sm {
+  min-height: $control-height-sm;
+  padding: 0 $control-inset;
+  font-size: $font-sm;
+}
+
+.lg {
+  min-height: $control-height-lg;
+  padding: 0 $space-lg;
+}
+
+// After the sizes, which would otherwise win.
+.md,
+.sm,
+.lg {
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+// The main button, one in view. Pressing changes the background, not the size.
+.primary {
+  background: $color-accent-fill;
+  color: $color-on-accent;
+
+  &:hover:not(:disabled) {
+    background: $color-accent-fill-hover;
+  }
+
+  &:active:not(:disabled) {
+    background: color-mix(in srgb, $color-accent-fill 75%, $color-surface);
+  }
+
+  &:disabled {
+    background: $color-accent-disabled;
+    color: $color-on-accent-disabled;
+    opacity: 1;
+  }
+}
+
+.secondary {
+  background: $color-hover;
+  border-color: $color-border;
+  color: $color-ink;
+
+  &:hover:not(:disabled) {
+    background: $color-selected;
+  }
+
+  &:active:not(:disabled) {
+    background: $color-border-control;
+  }
+}
+
+.ghost {
+  background: transparent;
+  color: $color-ink-muted;
+
+  &:hover:not(:disabled) {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  &:active:not(:disabled) {
+    background: $color-selected;
+  }
+}
+
+.danger {
+  background: $color-danger-soft;
+  color: $color-danger-ink;
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, $color-danger-bar 10%, $color-danger-soft);
+  }
+
+  &:active:not(:disabled) {
+    background: color-mix(in srgb, $color-danger-bar 18%, $color-danger-soft);
+  }
+}
+
+// Mixed with the text colour, which keeps the label readable in both themes.
+.decision {
+  background: $color-warn-fill;
+  color: $color-on-warn;
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, $color-warn-fill 88%, $color-ink);
+  }
+
+  &:active:not(:disabled) {
+    background: color-mix(in srgb, $color-warn-fill 76%, $color-ink);
+  }
+}

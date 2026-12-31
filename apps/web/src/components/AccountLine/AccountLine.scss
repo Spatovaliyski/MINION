@@ -1,0 +1,97 @@
+@use 'styles/variables' as *;
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-width: 0;
+}
+
+.order {
+  flex: none;
+  min-width: $space-sm;
+  color: $color-ink-muted;
+  font-size: $font-xs;
+  font-variant-numeric: tabular-nums;
+  font-weight: $weight-medium;
+}
+
+// What doesn't fit beside the name goes below it rather than being cut off.
+.text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: $space-sm;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.alias {
+  color: $color-ink-body;
+  font-weight: $weight-medium;
+}
+
+.detail {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+.trouble {
+  color: $color-warn-ink;
+  font-size: $font-sm;
+}
+
+// Part of the line above, except where it is a column.
+.about {
+  display: contents;
+}
+
+// Shares, not the width of the words, so that the models start below each other from row to row.
+.columns {
+  .text {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+
+  .about {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: $space-sm;
+  }
+}
+
+.compact .alias {
+  font-size: $font-sm;
+}
+
+.stacked {
+  gap: $control-inset;
+
+  .order {
+    font-size: $font-sm;
+  }
+
+  .text {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .alias {
+    color: $color-ink;
+  }
+}
+
+.missing {
+  color: $color-warn-ink;
+  font-weight: $weight-medium;
+
+  &.compact {
+    font-size: $font-sm;
+    font-weight: $weight-regular;
+  }
+}
+
+.icon {
+  flex: none;
+}

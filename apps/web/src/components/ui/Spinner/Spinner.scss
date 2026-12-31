@@ -1,0 +1,30 @@
+@use 'styles/variables' as *;
+
+.spinner {
+  display: inline-block;
+  flex: none;
+  border: $focus-width solid currentColor;
+  border-right-color: transparent;
+  border-radius: $radius-pill;
+  animation: spin $duration-spin linear infinite;
+}
+
+.sm {
+  width: $spinner-size-sm;
+  height: $spinner-size-sm;
+}
+
+.md {
+  width: $spinner-size;
+  height: $spinner-size;
+}
+
+.label {
+  @include visually-hidden;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

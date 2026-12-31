@@ -1,0 +1,39 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xl;
+  min-width: 0;
+}
+
+.search {
+  position: relative;
+
+  > svg {
+    position: absolute;
+    top: 50%;
+    left: $control-inset;
+    translate: 0 -50%;
+    color: $color-ink-muted;
+    pointer-events: none;
+  }
+
+  // Room for the icon.
+  input {
+    padding-left: $control-inset + $space-xl;
+  }
+}
+
+// Where the list would be.
+.message {
+  color: $color-ink-muted;
+  line-height: $line-md;
+}
+
+.quote {
+  margin-top: $space-md;
+  color: $color-ink-muted;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

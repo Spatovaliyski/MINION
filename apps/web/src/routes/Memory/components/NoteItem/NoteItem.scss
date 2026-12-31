@@ -1,0 +1,161 @@
+@use 'styles/variables' as *;
+
+.note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: $space-sm $space-lg;
+  padding: $space-md $control-inset $space-md $space-lg;
+
+  & + & {
+    border-top: $border-width solid $color-border;
+  }
+}
+
+// Narrower than this beside the buttons, they go below.
+.about {
+  display: flex;
+  flex: 1 1 $row-about-width;
+  flex-direction: column;
+  gap: $space-xs;
+  min-width: 0;
+}
+
+.text {
+  max-width: $measure;
+  color: $color-ink;
+  font-size: $font-lg;
+  line-height: $line-md;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-2xs $space-sm;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}
+
+.author {
+  color: $color-ink-body;
+  font-weight: $weight-medium;
+}
+
+.task {
+  color: inherit;
+  text-underline-offset: $text-gap;
+}
+
+// Waiting for you, so orange.
+.waiting {
+  color: $color-warn-ink;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-sm;
+}
+
+// Below the note where there is no room beside it, then still at the right.
+.icons,
+.decide {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.decide {
+  gap: $space-2xs;
+}
+
+.picking {
+  flex-wrap: nowrap;
+}
+
+.tick {
+  flex: none;
+  width: $spinner-size;
+  height: $spinner-size;
+  // In the middle of the first line of the text.
+  margin: calc(($line-md - $spinner-size) / 2) 0 0;
+
+  ~ .about > .text {
+    cursor: pointer;
+  }
+}
+
+// A pin that is set stands out from the buttons that only offer something.
+.icons > .on {
+  color: $color-ink;
+}
+
+// On a phone the two answers share the line, each as easy to hit as the other.
+@include compact {
+  // Who wrote it and the buttons share a line, below the text that takes the whole width.
+  .note {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: $space-xs $space-sm;
+  }
+
+  .about {
+    display: contents;
+  }
+
+  .picking {
+    display: flex;
+    align-items: flex-start;
+
+    > .about {
+      display: flex;
+    }
+  }
+
+  .text,
+  .form,
+  .waiting,
+  .decide {
+    grid-column: 1 / -1;
+  }
+
+  .meta {
+    grid-column: 1;
+  }
+
+  // The buttons are large to hit, so their line takes some of the room around the note.
+  .icons {
+    grid-column: 2;
+    margin-block: (-$space-xs) (-$space-sm);
+    margin-right: -$space-xs;
+  }
+
+  .decide {
+    width: 100%;
+    gap: $space-sm;
+
+    > button:not([title]) {
+      flex: 1;
+    }
+  }
+
+  .decide > .decline {
+    background: $color-hover;
+    border-color: $color-border;
+    color: $color-ink;
+  }
+}

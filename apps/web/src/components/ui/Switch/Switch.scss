@@ -1,0 +1,98 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  align-items: center;
+  gap: $space-md;
+  min-height: $row-height;
+  cursor: pointer;
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+// Only for the eye: a screen reader reads the input with its name as ever.
+.label-first {
+  flex-direction: row-reverse;
+  gap: $space-sm;
+}
+
+// The switch alone, at the end of a row that says what it is.
+.bare {
+  justify-content: flex-end;
+  min-height: 0;
+
+  @include touch {
+    min-width: $touch-target;
+    min-height: $touch-target;
+  }
+}
+
+.label {
+  display: block;
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.hint {
+  display: block;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.warning {
+  color: $color-warn-ink;
+}
+
+.input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: $switch-width;
+  height: $switch-height;
+  margin: 0;
+  border-radius: $radius-pill;
+  background: $color-switch-off;
+  cursor: pointer;
+  transition: background-color $duration-medium $ease-out;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: $focus-width;
+    left: $focus-width;
+    width: $switch-height - 2 * $focus-width;
+    height: $switch-height - 2 * $focus-width;
+    border-radius: $radius-pill;
+    background: $color-knob;
+    box-shadow: $shadow-knob;
+    transition:
+      translate $duration-medium $ease-out,
+      width $duration-fast $ease-out;
+  }
+
+  // On is what you chose, so violet and not the colour of the main button.
+  &:checked {
+    background: $color-accent-bar;
+
+    &::after {
+      translate: ($switch-width - $switch-height) 0;
+    }
+  }
+
+  // The knob stretches under the finger, towards where it is about to go.
+  &:active:enabled::after {
+    width: $switch-height;
+  }
+
+  &:checked:active:enabled::after {
+    translate: ($switch-width - $switch-height - 2 * $focus-width) 0;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}

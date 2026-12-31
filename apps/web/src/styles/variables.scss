@@ -1,0 +1,574 @@
+// Design tokens. This file is used by every stylesheet, so it must never emit CSS:
+// global.scss turns the two theme maps into custom properties, and the $color-* names
+// below read them, which lets one rule serve the light and the dark theme.
+// Colour says whose move it is: violet an agent's or what you chose, blue MINION's, orange yours,
+// green finished, red broken, grey nobody's. Everything else is neutral.
+
+$light: (
+  surface: #ffffff,
+  surface-sidebar: #eeeef1,
+  surface-subtle: #ffffff,
+  surface-tile: #e4e4e8,
+  surface-raised: #ffffff,
+  surface-card: #f6f6f8,
+  surface-field: #ffffff,
+  hover: rgba(24, 24, 34, 0.04),
+  selected: rgba(24, 24, 34, 0.08),
+  border: rgba(24, 24, 34, 0.1),
+  border-control: rgba(24, 24, 34, 0.2),
+  ink: #1a1a1f,
+  ink-body: #35353d,
+  ink-muted: #55555f,
+  ink-subtle: #55555f,
+  ink-placeholder: #5f5f6a,
+  accent: #5a3fc0,
+  accent-fill: #1f1f25,
+  accent-fill-hover: #35353d,
+  accent-ink: #5a3fc0,
+  accent-bar: #7a63e0,
+  accent-soft: #e9e5fb,
+  accent-softer: #e9e5fb,
+  accent-disabled: #dcdce1,
+  on-accent: #ffffff,
+  on-accent-disabled: #6a6a74,
+  bubble: #e9e5fb,
+  track: #e4e4e8,
+  switch-off: #82828d,
+  pipe-ink: #1a5aa8,
+  pipe-soft: #e1edfb,
+  pipe-bar: #3f82d0,
+  ok: #2c946c,
+  ok-ink: #166b4b,
+  ok-soft: #e0f4eb,
+  warn-bar: #cc6a1f,
+  warn-ink: #9c430a,
+  warn-soft: #fdeee2,
+  warn-fill: #9c430a,
+  on-warn: #ffffff,
+  review-ink: #9c430a,
+  review-soft: #fdeee2,
+  danger-bar: #cf4a40,
+  danger-ink: #ae322a,
+  danger-soft: #fce9e7,
+  backdrop: rgba(24, 24, 34, 0.38),
+);
+
+$dark: (
+  surface: #131315,
+  surface-sidebar: #0c0c0e,
+  surface-subtle: #131315,
+  surface-tile: #323236,
+  surface-raised: #232327,
+  surface-card: #1b1b1e,
+  surface-field: #0f0f11,
+  hover: rgba(255, 255, 255, 0.05),
+  selected: rgba(255, 255, 255, 0.1),
+  border: rgba(255, 255, 255, 0.08),
+  border-control: rgba(255, 255, 255, 0.16),
+  ink: #f1f1f3,
+  ink-body: #d3d3d9,
+  ink-muted: #a6a6b0,
+  ink-subtle: #a6a6b0,
+  ink-placeholder: #9a9aa5,
+  accent: #ada1f9,
+  accent-fill: #f1f1f3,
+  accent-fill-hover: #d3d3d9,
+  accent-ink: #ada1f9,
+  accent-bar: #ada1f9,
+  accent-soft: #302b46,
+  accent-softer: #302b46,
+  accent-disabled: #3a3a40,
+  on-accent: #131315,
+  on-accent-disabled: #b0b0ba,
+  bubble: #2a2540,
+  track: #323236,
+  switch-off: #7a7a85,
+  pipe-ink: #7ab6ff,
+  pipe-soft: #232f40,
+  pipe-bar: #7ab6ff,
+  ok: #62d3a2,
+  ok-ink: #62d3a2,
+  ok-soft: #1c2f28,
+  warn-bar: #ffa566,
+  warn-ink: #ffa566,
+  warn-soft: #32231a,
+  warn-fill: #ffa566,
+  on-warn: #131315,
+  review-ink: #ffa566,
+  review-soft: #32231a,
+  danger-bar: #ff938a,
+  danger-ink: #ff938a,
+  danger-soft: #3a2424,
+  backdrop: rgba(0, 0, 0, 0.6),
+);
+
+$color-surface: var(--color-surface);
+$color-surface-sidebar: var(--color-surface-sidebar);
+$color-surface-subtle: var(--color-surface-subtle);
+$color-surface-tile: var(--color-surface-tile);
+$color-surface-raised: var(--color-surface-raised);
+// card: a group on the page. field: the inside of what you type into.
+$color-surface-card: var(--color-surface-card);
+$color-surface-field: var(--color-surface-field);
+// Translucent, so they work on every surface.
+$color-hover: var(--color-hover);
+$color-selected: var(--color-selected);
+$color-border: var(--color-border);
+$color-border-control: var(--color-border-control);
+$color-ink: var(--color-ink);
+$color-ink-body: var(--color-ink-body);
+$color-ink-muted: var(--color-ink-muted);
+$color-ink-subtle: var(--color-ink-subtle);
+$color-ink-placeholder: var(--color-ink-placeholder);
+// accent: text and focus rings. accent-fill: backgrounds that carry on-accent text.
+$color-accent: var(--color-accent);
+$color-accent-fill: var(--color-accent-fill);
+$color-accent-fill-hover: var(--color-accent-fill-hover);
+$color-accent-ink: var(--color-accent-ink);
+$color-accent-bar: var(--color-accent-bar);
+$color-accent-soft: var(--color-accent-soft);
+$color-accent-softer: var(--color-accent-softer);
+$color-accent-disabled: var(--color-accent-disabled);
+$color-on-accent-disabled: var(--color-on-accent-disabled);
+$color-on-accent: var(--color-on-accent);
+$color-bubble: var(--color-bubble);
+$color-track: var(--color-track);
+$color-switch-off: var(--color-switch-off);
+// pipe: what MINION itself does, such as checking and merging.
+$color-pipe-ink: var(--color-pipe-ink);
+$color-pipe-soft: var(--color-pipe-soft);
+$color-pipe-bar: var(--color-pipe-bar);
+$color-ok: var(--color-ok);
+$color-ok-ink: var(--color-ok-ink);
+$color-ok-soft: var(--color-ok-soft);
+$color-warn-bar: var(--color-warn-bar);
+$color-warn-ink: var(--color-warn-ink);
+$color-warn-soft: var(--color-warn-soft);
+// The orange button, only for the decision a task waits for.
+$color-warn-fill: var(--color-warn-fill);
+$color-on-warn: var(--color-on-warn);
+$color-review-ink: var(--color-review-ink);
+$color-review-soft: var(--color-review-soft);
+$color-danger-bar: var(--color-danger-bar);
+$color-danger-ink: var(--color-danger-ink);
+$color-danger-soft: var(--color-danger-soft);
+$color-backdrop: var(--color-backdrop);
+// The knob of a switch is white in both themes, on and off.
+$color-knob: #ffffff;
+// A code is read by a camera, so black on white whatever the theme.
+$qr-paper: #ffffff;
+$qr-ink: #000000;
+
+// Geist is bundled through @fontsource-variable and loaded in main.tsx.
+$font-family: 'Geist Variable', 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+$font-family-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, 'Cascadia Mono', Menlo, monospace;
+$font-xs: 11px;
+$font-sm: 12px;
+$font-md: 13px;
+$font-body: 14px;
+// A group title and a message.
+$font-lg: 14px;
+$font-brand: 15px;
+$font-title: 20px;
+$line-title: 26px;
+$font-dialog: 16px;
+// iOS zooms the page when a focused field's text is smaller than this.
+$font-touch-input: 16px;
+$weight-regular: 400;
+$weight-medium: 500;
+$weight-semibold: 600;
+$line-body: 24px;
+// Explanations, and text of several lines in a field.
+$line-sm: 18px;
+$line-md: 20px;
+$line-lg: 22px;
+$line-tight: 1.35;
+
+// Between a title or a label and the line that explains it.
+$text-gap: 2px;
+$space-2xs: 4px;
+$space-xs: 6px;
+$space-sm: 8px;
+$space-md: 12px;
+$space-lg: 16px;
+$space-xl: 24px;
+$space-2xl: 32px;
+
+// 6 tag and tile, 8 control, 10 group and card, 12 page, dialog and message box.
+$radius-xs: 6px;
+$radius-sm: 8px;
+$radius-md: 8px;
+$radius-lg: 10px;
+$radius-xl: 12px;
+$radius-pill: 999px;
+
+$border-width: 1px;
+$focus-width: 2px;
+$shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.3);
+$shadow-overlay: 0 16px 48px rgba(32, 32, 43, 0.16);
+
+$sidebar-width: 248px;
+// The side bar as a strip of icons, each as large as this.
+$sidebar-width-small: 60px;
+$sidebar-icon: 36px;
+$rail-width: 288px;
+// The title row. Keep in sync with TITLE_HEIGHT in apps/desktop/src/titleBar.ts.
+$header-height: 48px;
+// The top bar of a phone, which has the title, and its bottom bar.
+$header-height-touch: 56px;
+// The name of the app above the steps of the setup.
+$brand-height: 40px;
+// Between the page's panel and the edge of the window.
+$panel-gap: 8px;
+// What the top bar gives up as it gets narrower, so that every tab stays in sight: below the first
+// its title and some room in the tabs, then the blocks of the progress, then its words, and at last
+// the project's name.
+$header-tight-width: 900px;
+$header-progress-width: 860px;
+$header-words-width: 760px;
+$header-place-width: 580px;
+$place-max-width: 200px;
+$transcript-width: 760px;
+// Pages of sections take the width between the side bars, up to where a line of fields gets too long to follow.
+$page-max-width: 1920px;
+// The scroll bars of a mouse, see global.scss. A finger gets those of its system, which take no room.
+$scrollbar-size: 10px;
+// Running text stays readable.
+$measure: 72ch;
+// The narrowest that a card of a role or an account gets in a grid.
+$card-min-width: 300px;
+// A page with a list to jump from has it at the left from this width on, above the page below that.
+$jump-split: 760px;
+$jump-width: 176px;
+// The notes of Memory, narrow enough that the form stays beside them at 1100.
+$notes-min-width: 420px;
+// Fields at the end of a row: for a name, for a number with room for a few digits, and for one or two.
+$field-width: 260px;
+$field-width-narrow: 96px;
+$field-width-mini: 72px;
+$field-width-choice: 144px;
+// The narrowest that a usage bar of an account gets beside another.
+$usage-width: 260px;
+$radio-size: 16px;
+$radio-mark: 5px;
+// The names of a table of numbers, and each of the numbers beside them.
+$table-name-width: 34%;
+$table-number-width: 22%;
+// The name of a check, so that the commands start below each other.
+$gate-name-width: 96px;
+// The role editor: what the role is, and beside it who does it, each no narrower than this.
+$editor-settings-width: 260px;
+$editor-work-width: 480px;
+// From this width on an account takes one line, with its model and effort as wide as this.
+$editor-row: 480px;
+$editor-model-width: 148px;
+$editor-effort-width: 124px;
+// The narrowest that the notes about the accounts get beside the button that adds one.
+$editor-note-width: 160px;
+// Where the rules grow with their text, they start this tall.
+$editor-rules-height: 150px;
+// The side column for what you write, as on Memory.
+$side-column-width: 320px;
+// The field of the project rules: tall, with room for the rest of its dialog in a low window.
+$rules-height: 56dvh;
+// From this width of the list a role takes one line, in columns that line up from row to row.
+$role-row-wide: 640px;
+$role-row-height: 64px;
+// The least that a role's title and whom it reports to get. All columns grow with the page.
+$role-title-width: 128px;
+$role-report-width: 150px;
+$role-actions-width: 148px;
+// The narrowest a lane of the board gets, the height of its title, and the room above and below a card's text.
+$board-column-width: 168px;
+$lane-title-height: 36px;
+$card-inset: 10px;
+// Narrower than that, for example beside the workstation at 1440px, board lanes share their place.
+$board-width-all: 1032px;
+// Narrower than that, a chat says how full it is with a number and an icon.
+$chat-meter-full: 640px;
+// The team above the message box, beyond which it scrolls.
+$chat-team-height: 36dvh;
+$chat-team-height-compact: 24dvh;
+$dialog-width: 460px;
+// A dialog for a form in two columns.
+$dialog-width-large: 980px;
+$dialog-header-height: 56px;
+// The results of the command search, beyond which they scroll.
+$search-results-height: 360px;
+$drawer-width: 320px;
+$drawer-width-wide: 560px;
+$menu-width: 184px;
+// A long name in a dropdown list wraps beyond this.
+$picker-width: 360px;
+// The arrow of a dropdown: its two strokes, and the room the text leaves for it at the right.
+$chevron-size: 7px;
+$chevron-stroke: 1.75px;
+$chevron-inset: 8px;
+$chevron-room: 30px;
+$tooltip-width: 240px;
+$row-height: 36px;
+// A line of the side bar, the small buttons on it, and the room between two lines.
+$nav-row-height: 30px;
+$nav-button: 24px;
+$nav-gap: 1px;
+// Controls: 32 high, 28 inside a row, 36 in setup.
+$control-height: 32px;
+$control-height-sm: 28px;
+$control-height-lg: 36px;
+$icon-button: 28px;
+// Between the edge of a small button or a field and its text.
+$control-inset: 10px;
+// Between the choices of a segmented control, and around them.
+$segment-gap: 2px;
+// A row of a group, loaded or not, and the narrowest that its label gets beside its control.
+$group-row-height: 56px;
+$row-about-width: 280px;
+// The same for a label of one word, so that a long field still fits beside it.
+$row-label-short: 96px;
+// The narrowest that a page's title gets beside its actions.
+$header-about-width: 200px;
+// Setup: the steps beside the one question, its column, the room above it and a step's number.
+$setup-aside-width: 264px;
+$setup-width: 720px;
+$setup-top: 72px;
+$setup-number: 24px;
+// The account and the model of a role, at its end.
+$setup-choice-width: 180px;
+$setup-role-height: 52px;
+// One block per task: a short bar beside its words, or one across a card.
+$progress-width: 72px;
+$progress-block-min: 3px;
+$progress-height: 6px;
+$progress-gap: 2px;
+$progress-gap-wide: 3px;
+$radius-bar: 2px;
+// Smallest comfortable finger target.
+$touch-target: 44px;
+$icon-size-sm: 14px;
+$bar-height: 4px;
+// An account in the foot of the side bar: the most its name may take, and a thinner bar than in the column.
+$quota-name-width: 100px;
+$quota-bar-height: 3px;
+$dot-size: 8px;
+$spinner-size: 16px;
+$spinner-size-sm: 12px;
+$switch-width: 34px;
+$switch-height: 20px;
+// Icon tile of a computer or an account, and the one in a line of text.
+$tile-size: 28px;
+$tile-size-sm: 20px;
+$badge-height: 20px;
+$strip-height: 48px;
+// The strip that says what waits for the owner.
+$needs-height: 40px;
+// The small mark plus its gap.
+$message-indent: 36px;
+// Commands, diffs and errors scroll inside their card beyond this.
+$code-max-height: 240px;
+// A diff is read, not glanced at. Leaves room for the buttons below it on a phone.
+// Two or three comments. The field and the buttons below must still fit above a phone's keyboard.
+$comments-max-height: 20dvh;
+// Four digits. Also wide enough for a finger.
+$line-number-width: 44px;
+$history-time-width: 104px;
+// The narrowest that a card of a role gets on the team map, and the widest its column beside the Manager.
+$map-card-width: 230px;
+$map-aside-width: 280px;
+// Between the edge of a card with parts and their text.
+$card-pad: 14px;
+// An attached picture, the button that takes it off, and the widest view of one.
+$thumbnail-size: 64px;
+$remove-size: 22px;
+$viewer-width: 960px;
+// The composer grows with its text up to this, so the conversation stays visible.
+$composer-max-height: 240px;
+$composer-min-height: 64px;
+
+// Motion. Hover, press and what leaves are fast; what arrives takes medium; a large surface slow.
+$duration-fast: 120ms;
+$duration-medium: 180ms;
+$duration-slow: 240ms;
+$duration-spin: 800ms;
+$duration-pulse: 1600ms;
+// What arrives or moves slows down into place, what leaves speeds away.
+$ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+$ease-in: cubic-bezier(0.4, 0, 1, 1);
+// How far something comes from while it appears, and how small a surface in the middle starts.
+$motion-shift: 8px;
+$appear-scale: 0.96;
+
+$z-menu: 20;
+$z-tooltip: 30;
+
+// What the desktop app's window controls take from the top of the page: the height of that line, and
+// the room at its start (a Mac's buttons) and its end (Windows and Linux). All zero in a browser.
+$title-height: env(titlebar-area-height, 0px);
+$title-start: env(titlebar-area-x, 0px);
+$title-end: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+// Below this, the window controls leave the desktop app's header too little room beside them.
+$breakpoint-title: 560px;
+
+// Below this, the choice of approvals in the message box is only its icon.
+$breakpoint-approvals: 560px;
+
+// Keep in sync with layouts/Workspace, which picks columns or overlays at the same widths.
+$breakpoint-compact: 960px;
+
+// The brain graph is dark in both themes.
+$brain-bg: #02050b;
+$brain-panel: #0f1729;
+$brain-panel-active: #2d3a56;
+$brain-panel-border: #2f3b54;
+$brain-skill: #2ecaff;
+$brain-feature: #5d8fff;
+$brain-root: #a597fd;
+$brain-title: #f4f6ff;
+$brain-meta: #a0b0ce;
+$brain-label: #dde8ff;
+$brain-label-dim: #a3b0cb;
+
+/// Phones and narrow windows.
+@mixin compact {
+  @media (max-width: ($breakpoint-compact - 0.02px)) {
+    @content;
+  }
+}
+
+/// Where controls are used with a finger.
+@mixin touch {
+  @media (pointer: coarse), (max-width: ($breakpoint-compact - 0.02px)) {
+    @content;
+  }
+}
+
+/// The column of a conversation. Measured from the page (a container), because the list also has
+/// room for its scrollbar and would otherwise be narrower than the composer below it.
+@mixin transcript-column {
+  // The width of the column counts its page edge, so what stands in it is narrower by that.
+  width: min(100cqw - #{2 * $space-xl}, #{$transcript-width - 2 * $space-xl});
+  margin: 0 auto;
+
+  @include compact {
+    width: min(100%, 100cqw - #{2 * $space-md});
+  }
+}
+
+/// Read by screen readers, not shown.
+@mixin visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/// Fades in from a little way off, once, when the element appears. It moves `translate` only, so
+/// it goes together with a `transform` the element already has, and leaves nothing behind.
+@mixin arrive($x: 0, $y: $motion-shift, $duration: $duration-medium) {
+  --arrive-x: #{$x};
+  --arrive-y: #{$y};
+  animation: arrive $duration $ease-out backwards;
+
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      translate: var(--arrive-x) var(--arrive-y);
+    }
+  }
+}
+
+/// What floats above the page to choose from: a menu and the list of a dropdown look the same.
+@mixin popup {
+  padding: $space-2xs;
+  background: $color-surface-raised;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-overlay;
+}
+
+@mixin popup-row {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $row-height;
+  padding: 0 $space-md;
+  border: 0;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-ink;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color $duration-fast $ease-out;
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+/// A native progress element that shows its value at any height: a browser draws its own one as a
+/// plain grey line when it is this low. Without a value it pulses.
+@mixin progress-bar {
+  @keyframes pulse {
+    50% {
+      opacity: 0.4;
+    }
+  }
+
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: $bar-height;
+  overflow: hidden;
+  border: 0;
+  border-radius: $radius-pill;
+  background: $color-track;
+
+  &::-webkit-progress-bar {
+    background: $color-track;
+  }
+
+  &::-webkit-progress-value {
+    background: $color-accent-bar;
+    border-radius: $radius-pill;
+  }
+
+  &::-moz-progress-bar {
+    background: $color-accent-bar;
+    border-radius: $radius-pill;
+  }
+
+  &:indeterminate {
+    animation: pulse 1.4s ease-in-out infinite;
+
+    &::-webkit-progress-bar {
+      background: $color-accent-bar;
+    }
+  }
+}
+
+/// A radio button as a ring: empty, or filled around its middle when chosen.
+@mixin radio-ring {
+  appearance: none;
+  flex: none;
+  width: $radio-size;
+  height: $radio-size;
+  margin: 0;
+  border: $border-width solid $color-ink-placeholder;
+  border-radius: $radius-pill;
+  background: $color-surface-field;
+  cursor: inherit;
+
+  &:checked {
+    border: $radio-mark solid $color-accent-bar;
+  }
+}
+
+/// A line of a group that is only words, such as why something is not there.
+@mixin group-text {
+  padding: $space-md $space-lg;
+  color: $color-ink-muted;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,70 @@
+@use 'styles/variables' as *;
+
+// The accent sets it off from the summary of the computer, which stands below it in the same shape.
+.card {
+  @include arrive;
+
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+  width: 100%;
+  padding: $control-inset;
+  border: 0;
+  border-radius: $radius-lg;
+  background: $color-accent-softer;
+  color: $color-ink-muted;
+  font-size: $font-xs;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: $color-accent-soft;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: $space-sm;
+}
+
+.title {
+  color: $color-ink;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+}
+
+.version {
+  font-variant-numeric: tabular-nums;
+}
+
+.action {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  color: $color-accent-ink;
+  font-weight: $weight-medium;
+}
+
+// The element too, to be stronger than IconButton's square.
+button.small {
+  width: $sidebar-icon;
+  height: $sidebar-icon;
+  background: $color-accent-softer;
+  color: $color-accent-ink;
+
+  &:hover {
+    background: $color-accent-soft;
+    color: $color-accent-ink;
+  }
+
+  @include touch {
+    width: $touch-target;
+    height: $touch-target;
+  }
+}

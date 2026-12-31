@@ -1,0 +1,732 @@
+import type { Database } from 'better-sqlite3';
+
+export interface Migration {
+  /** Ascending. Once released, a migration never changes: add a new one instead. */
+  version: number;
+  name: string;
+  sql: string;
+}
+
+const list = (...values: string[]): string => values.map(value => `'${value}'`).join(',');
+
+/**
+ * STRICT, so a wrong type fails at the write instead of surfacing later in a view.
+ * Values that are only ever read as a whole (wait reasons, handoffs, config) are JSON text.
+ */
+const FOUNDATION = `
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+
+CREATE TABLE projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  root_path TEXT NOT NULL UNIQUE,
+  base_branch TEXT NOT NULL DEFAULT 'main',
+  merge_policy TEXT NOT NULL DEFAULT 'manual' CHECK (merge_policy IN (${list('manual', 'lead', 'auto')})),
+  full_access INTEGER NOT NULL DEFAULT 0 CHECK (full_access IN (0,1)),
+  max_turns_per_hour INTEGER NOT NULL,
+  lead_paused_reason TEXT,
+  lead_wait TEXT NOT NULL DEFAULT '[]',
+  lead_not_before INTEGER,
+  -- Counted here, because times can't tell what came first within one millisecond.
+  lead_turns INTEGER NOT NULL DEFAULT 0,
+  config TEXT NOT NULL,
+  rules TEXT NOT NULL DEFAULT '',
+  copy_files TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  archived_at INTEGER
+) STRICT;
+-- A removed project must not block its name.
+CREATE UNIQUE INDEX ux_projects_name ON projects(name) WHERE archived_at IS NULL;
+
+CREATE TABLE accounts (
+  id TEXT PRIMARY KEY,
+  alias TEXT NOT NULL,
+  provider TEXT NOT NULL CHECK (provider IN (${list('claude', 'codex')})),
+  auth TEXT NOT NULL CHECK (auth IN (${list('subscription', 'api_key')})),
+  home_dir TEXT NOT NULL,
+  identity TEXT,
+  plan TEXT,
+  status TEXT NOT NULL DEFAULT 'signed_out' CHECK (status IN (${list('signed_out', 'signing_in', 'ready', 'expired')})),
+  sandbox TEXT NOT NULL CHECK (sandbox IN (${list('ready', 'needs_setup', 'not_applicable')})),
+  sandbox_note TEXT,
+  checked_at INTEGER,
+  login_expires_at INTEGER,
+  max_parallel INTEGER NOT NULL,
+  monthly_budget_usd REAL,
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+  limited_until INTEGER,
+  limit_strikes INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  removed_at INTEGER,
+  UNIQUE (id, provider, auth)
+) STRICT;
+CREATE UNIQUE INDEX ux_accounts_alias ON accounts(alias) WHERE removed_at IS NULL;
+CREATE UNIQUE INDEX ux_accounts_home ON accounts(home_dir) WHERE removed_at IS NULL;
+CREATE UNIQUE INDEX ux_accounts_identity ON accounts(provider, auth, identity) WHERE removed_at IS NULL AND identity IS NOT NULL;
+CREATE UNIQUE INDEX ux_one_sign_in ON accounts(provider) WHERE status = 'signing_in' AND removed_at IS NULL;
+
+CREATE TABLE quota_readings (
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  minutes INTEGER,
+  used_pct REAL, -- NULL = unknown
+  resets_at INTEGER,
+  model TEXT, -- NULL = every model
+  source TEXT NOT NULL,
+  observed_at INTEGER NOT NULL,
+  PRIMARY KEY (account_id, label)
+) STRICT;
+
+CREATE TABLE start_failures (
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  model TEXT CHECK (model <> ''), -- NULL = the provider's own choice
+  signature TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  blocked INTEGER NOT NULL CHECK (blocked IN (0,1)),
+  failed_at INTEGER NOT NULL
+) STRICT;
+-- NULL is never equal to NULL, so a plain key would allow many rows for the provider's own choice.
+CREATE UNIQUE INDEX ux_start_failures ON start_failures(account_id, coalesce(model, ''));
+
+CREATE TABLE roles (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  access TEXT NOT NULL CHECK (access IN ('read','write')),
+  instructions TEXT NOT NULL DEFAULT '',
+  model TEXT,
+  PRIMARY KEY (project_id, name),
+  CHECK (name <> 'lead' OR access = 'read')
+) STRICT;
+
+-- The primary key is the rule: one subscription and one API key per provider for each role.
+CREATE TABLE role_bindings (
+  project_id TEXT NOT NULL,
+  role TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  rank INTEGER NOT NULL,
+  PRIMARY KEY (project_id, role, provider, auth),
+  UNIQUE (project_id, role, rank),
+  FOREIGN KEY (project_id, role) REFERENCES roles(project_id, name) ON DELETE CASCADE,
+  FOREIGN KEY (account_id, provider, auth) REFERENCES accounts(id, provider, auth)
+) STRICT;
+CREATE INDEX ix_role_bindings_account ON role_bindings(account_id);
+
+-- role has no foreign key: finished tasks keep the name of a role that was deleted since.
+CREATE TABLE tasks (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role <> 'lead'),
+  title TEXT NOT NULL,
+  brief TEXT NOT NULL,
+  acceptance TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'ready' CHECK (state IN
+    (${list('ready', 'running', 'verifying', 'review', 'merging', 'merged', 'needs_owner', 'cancelled')})),
+  priority INTEGER NOT NULL DEFAULT 0,
+  corrective_passes INTEGER NOT NULL DEFAULT 0,
+  error_count INTEGER NOT NULL DEFAULT 0,
+  nudges INTEGER NOT NULL DEFAULT 0,
+  interruptions INTEGER NOT NULL DEFAULT 0,
+  merge_recorded INTEGER NOT NULL DEFAULT 0 CHECK (merge_recorded IN (0,1)),
+  not_before INTEGER,
+  branch TEXT,
+  worktree TEXT,
+  base_sha TEXT,
+  head_sha TEXT,
+  submission TEXT,
+  merge_sha TEXT,
+  merge_base_sha TEXT,
+  flags TEXT NOT NULL DEFAULT '[]',
+  handoff TEXT,
+  wait TEXT NOT NULL DEFAULT '[]',
+  wait_until INTEGER,
+  progress_note TEXT,
+  last_error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX ix_tasks_board ON tasks(project_id, state, priority DESC);
+CREATE INDEX ix_tasks_state ON tasks(state);
+
+CREATE TABLE task_deps (
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  depends_on TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  PRIMARY KEY (task_id, depends_on),
+  CHECK (task_id <> depends_on)
+) STRICT;
+CREATE INDEX ix_task_deps_on ON task_deps(depends_on);
+
+CREATE TABLE sessions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE, -- NULL for the lead
+  role TEXT NOT NULL,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  provider_ref TEXT,
+  token_hash TEXT UNIQUE,
+  title TEXT NOT NULL,
+  handoff TEXT,
+  cost_total_usd REAL NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  archived_at INTEGER
+) STRICT;
+CREATE UNIQUE INDEX ux_one_open_lead ON sessions(project_id) WHERE task_id IS NULL AND ended_at IS NULL;
+CREATE UNIQUE INDEX ux_one_open_task_session ON sessions(task_id) WHERE task_id IS NOT NULL AND ended_at IS NULL;
+CREATE INDEX ix_sessions_project ON sessions(project_id, created_at);
+CREATE INDEX ix_sessions_task ON sessions(task_id);
+
+CREATE TABLE turns (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  prompt TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN (${list('running', 'ok', 'error', 'limit', 'interrupted')})),
+  error_kind TEXT CHECK (error_kind IN (${list('auth', 'overloaded', 'context_full', 'session_lost', 'sandbox', 'process', 'other')})),
+  reason TEXT,
+  cost_usd REAL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  CHECK ((state = 'running') = (ended_at IS NULL))
+) STRICT;
+CREATE UNIQUE INDEX ux_one_running_turn ON turns(session_id) WHERE state = 'running';
+CREATE INDEX ix_turns_session ON turns(session_id, started_at);
+CREATE INDEX ix_turns_started ON turns(started_at);
+CREATE INDEX ix_turns_cost ON turns(ended_at) WHERE cost_usd IS NOT NULL;
+
+CREATE TABLE messages (
+  id TEXT PRIMARY KEY,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  sender TEXT NOT NULL,    -- 'owner' | 'system' | 'lead' | 'task:<id>'
+  recipient TEXT NOT NULL, -- 'owner' | 'lead' | 'task:<id>'
+  body TEXT NOT NULL,
+  badge TEXT CHECK (badge IN (${list('update', 'needs_review', 'failed')})),
+  source_turn TEXT REFERENCES turns(id) ON DELETE SET NULL,
+  source_block TEXT,
+  wakes INTEGER NOT NULL CHECK (wakes IN (0,1)),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  delivered_turn TEXT REFERENCES turns(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX ix_messages_inbox ON messages(project_id, recipient, created_at) WHERE delivered_turn IS NULL AND recipient <> 'owner';
+CREATE INDEX ix_messages_session ON messages(session_id);
+CREATE INDEX ix_messages_delivered ON messages(delivered_turn) WHERE delivered_turn IS NOT NULL;
+CREATE INDEX ix_messages_source ON messages(source_turn, source_block) WHERE source_turn IS NOT NULL;
+CREATE INDEX ix_messages_task ON messages(task_id);
+CREATE INDEX ix_messages_recipient ON messages(recipient);
+CREATE INDEX ix_messages_sender ON messages(sender);
+
+CREATE TABLE questions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+  audience TEXT NOT NULL CHECK (audience IN ('owner','lead')),
+  asked_by TEXT NOT NULL,
+  body TEXT NOT NULL,
+  options TEXT NOT NULL DEFAULT '[]',
+  answer TEXT,
+  created_at INTEGER NOT NULL,
+  answered_at INTEGER,
+  CHECK ((answer IS NULL) = (answered_at IS NULL))
+) STRICT;
+CREATE INDEX ix_questions_open ON questions(project_id) WHERE answered_at IS NULL;
+CREATE INDEX ix_questions_turn ON questions(turn_id);
+CREATE INDEX ix_questions_session ON questions(session_id);
+
+CREATE TABLE holds (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE, -- NULL = every task in the project
+  question_id TEXT REFERENCES questions(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN (${list('owner_question', 'lead_question', 'owner_testing', 'owner_paused', 'base_blocked')})),
+  created_by TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  expires_at INTEGER,
+  released_at INTEGER,
+  created_at INTEGER NOT NULL,
+  CHECK (kind <> 'owner_testing' OR (created_by = 'owner' AND expires_at IS NOT NULL)),
+  CHECK (kind NOT IN ('owner_question','lead_question') OR question_id IS NOT NULL)
+) STRICT;
+CREATE INDEX ix_holds_active ON holds(project_id) WHERE released_at IS NULL;
+CREATE INDEX ix_holds_question ON holds(question_id) WHERE question_id IS NOT NULL;
+CREATE INDEX ix_holds_task ON holds(task_id);
+
+CREATE TABLE gate_runs (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  phase TEXT NOT NULL CHECK (phase IN ('verify','merge')),
+  gate TEXT NOT NULL,
+  commit_sha TEXT NOT NULL,
+  config_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN (${list('running', 'passed', 'failed', 'timeout', 'aborted')})),
+  exit_code INTEGER,
+  log_path TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  -- IS, not =: a NULL exit code would make the comparison NULL, which passes a CHECK.
+  CHECK (status <> 'passed' OR exit_code IS 0)
+) STRICT;
+CREATE INDEX ix_gate_runs_commit ON gate_runs(task_id, commit_sha);
+CREATE INDEX ix_gate_runs_running ON gate_runs(status) WHERE status = 'running';
+
+-- kind and head_sha are read out of detail, so they can't disagree with what the owner saw.
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  turn_id TEXT REFERENCES turns(id) ON DELETE CASCADE,
+  task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  kind TEXT NOT NULL GENERATED ALWAYS AS (detail ->> '$.kind') STORED CHECK (kind IN (${list('command', 'file_change', 'tool', 'merge')})),
+  head_sha TEXT GENERATED ALWAYS AS (detail ->> '$.headSha') STORED,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN (${list('pending', 'allowed', 'denied', 'expired')})),
+  created_at INTEGER NOT NULL,
+  decided_at INTEGER,
+  CHECK (CASE kind WHEN 'merge' THEN task_id IS NOT NULL AND head_sha IS NOT NULL AND turn_id IS NULL ELSE turn_id IS NOT NULL END)
+) STRICT;
+CREATE INDEX ix_approvals_pending ON approvals(project_id) WHERE status = 'pending';
+CREATE INDEX ix_approvals_merge ON approvals(task_id, head_sha) WHERE kind = 'merge';
+
+CREATE TABLE processes (
+  pid INTEGER NOT NULL,
+  started_at TEXT NOT NULL,
+  marker TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN (${list('claude', 'codex', 'gate', 'setup', 'sign_in')})),
+  account_id TEXT,
+  turn_id TEXT,
+  gate_run_id TEXT,
+  PRIMARY KEY (pid, started_at)
+) STRICT;
+
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+
+CREATE TABLE tool_calls (
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  result TEXT NOT NULL,
+  PRIMARY KEY (session_id, key)
+) STRICT;
+
+CREATE TABLE devices (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('local','remote')),
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  revoked_at INTEGER
+) STRICT;
+
+-- AUTOINCREMENT, so a number is never given out twice, whatever gets pruned.
+CREATE TABLE events (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT,
+  session_id TEXT,
+  type TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  -- The transcript row this event belongs to, and whether it is the first event of that row.
+  row_key TEXT,
+  starts_row INTEGER NOT NULL DEFAULT 0 CHECK (starts_row IN (0,1)),
+  -- Of turn.text only: 0 for a piece, 1 for the whole block.
+  final INTEGER
+) STRICT;
+CREATE INDEX ix_events_row ON events(row_key, seq) WHERE row_key IS NOT NULL;
+CREATE INDEX ix_events_timeline ON events(session_id, seq) WHERE starts_row = 1;
+CREATE INDEX ix_events_pieces ON events(row_key) WHERE final = 0 AND starts_row = 0;
+
+-- What the team remembers. No project: it counts for all of them.
+CREATE TABLE notes (
+  id TEXT PRIMARY KEY,
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  author TEXT NOT NULL,
+  pinned INTEGER NOT NULL CHECK (pinned IN (0,1)),
+  approved INTEGER NOT NULL CHECK (approved IN (0,1)),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  -- IS, not =: a missing author would make the comparison NULL, which passes a CHECK.
+  CHECK (approved = 1 OR (project_id IS NULL AND author ->> '$.by' IS 'agent'))
+) STRICT;
+CREATE INDEX ix_notes_project ON notes(project_id);
+
+CREATE TABLE brain_status (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  status TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE brain_files (
+  id INTEGER PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  entry TEXT NOT NULL,
+  UNIQUE (project_id, path)
+) STRICT;
+-- Its rowid is brain_files.id. The path column holds search words, not only the path.
+CREATE VIRTUAL TABLE brain_fts USING fts5(
+  project_id UNINDEXED, path, symbols, headings, tokenize = 'unicode61'
+);
+-- A virtual table has no foreign keys, so this is what keeps the words of a deleted file from staying behind.
+CREATE TRIGGER tr_brain_files_deleted AFTER DELETE ON brain_files BEGIN
+  DELETE FROM brain_fts WHERE rowid = old.id;
+END;
+`;
+
+/** The column holds a model of Claude. Everything else can only be one of Codex. */
+const isClaudeModel = (column: string): string =>
+  `(${['claude', 'fable', 'opus', 'sonnet', 'haiku'].map(part => `instr(lower(${column}), '${part}') > 0`).join(' OR ')})`;
+
+/**
+ * A role had one model for all its accounts, also for those of the other provider, where it could
+ * not work. Each account keeps it only where its provider can know it. A failed start with a model
+ * of the other provider says nothing any more, but would still hold back an account without a model.
+ */
+const MODEL_PER_ACCOUNT = `
+ALTER TABLE accounts ADD COLUMN models TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE tasks ADD COLUMN model TEXT;
+-- NULL = the provider's own choice
+ALTER TABLE role_bindings ADD COLUMN model TEXT;
+UPDATE role_bindings SET model = (
+  SELECT r.model FROM roles r
+  WHERE r.project_id = role_bindings.project_id AND r.name = role_bindings.role
+    AND ${isClaudeModel('r.model')} = (role_bindings.provider = 'claude'));
+ALTER TABLE roles DROP COLUMN model;
+DELETE FROM start_failures WHERE model IS NOT NULL
+  AND ${isClaudeModel('model')} <> (SELECT provider = 'claude' FROM accounts WHERE id = account_id);
+`;
+
+/** SQLite compares text byte by byte, so other case or one more space makes another command. */
+const COMMAND_RULES = `
+CREATE TABLE command_rules (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  shell TEXT NOT NULL CHECK (shell IN (${list('bash', 'powershell', 'codex')})),
+  folder TEXT NOT NULL,
+  command TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (project_id, shell, folder, command)
+) STRICT;
+`;
+
+/** Every column of `tasks`, for copying them. `rowid` too: lists and ties go by it. */
+const TASK_COLUMNS = [
+  'rowid', 'id', 'project_id', 'role', 'title', 'brief', 'acceptance', 'state', 'priority', 'corrective_passes', 'error_count', 'nudges',
+  'interruptions', 'merge_recorded', 'not_before', 'branch', 'worktree', 'base_sha', 'head_sha', 'submission', 'merge_sha', 'merge_base_sha',
+  'flags', 'handoff', 'wait', 'wait_until', 'progress_note', 'last_error', 'created_at', 'updated_at', 'model',
+].join(', ');
+
+/** Said to have a commit, but it is the one they started from. A merge that has begun finds that out by itself. */
+const WITHOUT_COMMIT = `head_sha = base_sha AND state NOT IN (${list('merging', 'merged', 'cancelled')})`;
+
+/**
+ * Tasks can end without a merge when they changed nothing. SQLite can't change a CHECK, so the table
+ * is made anew. Foreign keys are off during that and name the table, so they mean the new one afterwards.
+ */
+const CLOSED_TASKS = `
+CREATE TABLE tasks_new (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role <> 'lead'),
+  title TEXT NOT NULL,
+  brief TEXT NOT NULL,
+  acceptance TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'ready' CHECK (state IN
+    (${list('ready', 'running', 'verifying', 'review', 'merging', 'merged', 'needs_owner', 'cancelled', 'closed')})),
+  priority INTEGER NOT NULL DEFAULT 0,
+  corrective_passes INTEGER NOT NULL DEFAULT 0,
+  error_count INTEGER NOT NULL DEFAULT 0,
+  nudges INTEGER NOT NULL DEFAULT 0,
+  interruptions INTEGER NOT NULL DEFAULT 0,
+  merge_recorded INTEGER NOT NULL DEFAULT 0 CHECK (merge_recorded IN (0,1)),
+  not_before INTEGER,
+  branch TEXT,
+  worktree TEXT,
+  base_sha TEXT,
+  head_sha TEXT, -- NULL = no commit of its own
+  submission TEXT,
+  merge_sha TEXT,
+  merge_base_sha TEXT,
+  flags TEXT NOT NULL DEFAULT '[]',
+  handoff TEXT,
+  wait TEXT NOT NULL DEFAULT '[]',
+  wait_until INTEGER,
+  progress_note TEXT,
+  last_error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  model TEXT
+) STRICT;
+INSERT INTO tasks_new (${TASK_COLUMNS}) SELECT ${TASK_COLUMNS} FROM tasks ORDER BY rowid;
+DROP TABLE tasks;
+ALTER TABLE tasks_new RENAME TO tasks;
+CREATE INDEX ix_tasks_board ON tasks(project_id, state, priority DESC);
+CREATE INDEX ix_tasks_state ON tasks(state);
+
+UPDATE approvals SET status = 'expired', decided_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+  WHERE kind = 'merge' AND status = 'pending' AND task_id IN (SELECT id FROM tasks WHERE ${WITHOUT_COMMIT});
+-- One in review is checked again, because only that tells the Manager that there is something to close.
+UPDATE tasks SET head_sha = NULL, state = iif(state = 'review', 'verifying', state) WHERE ${WITHOUT_COMMIT};
+`;
+
+/** Until now a session without a task was always the Manager's. */
+const ROLE_CHATS = `
+DROP INDEX ux_one_open_lead;
+CREATE UNIQUE INDEX ux_one_open_lead ON sessions(project_id) WHERE role = 'lead' AND ended_at IS NULL;
+CREATE UNIQUE INDEX ux_one_open_role_session ON sessions(project_id, role) WHERE task_id IS NULL AND role <> 'lead' AND ended_at IS NULL;
+
+-- The conversation with a role that has no task. The lead's own state is in projects.
+CREATE TABLE role_chats (
+  project_id TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role <> 'lead'),
+  paused_reason TEXT,
+  wait TEXT NOT NULL DEFAULT '[]',
+  not_before INTEGER,
+  -- In a row, for the loop limit.
+  turns INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (project_id, role),
+  FOREIGN KEY (project_id, role) REFERENCES roles(project_id, name) ON DELETE CASCADE
+) STRICT;
+`;
+
+/** The defaults are how every team worked before: all report to the Manager, and only it is asked. */
+const HIERARCHY = `
+ALTER TABLE roles ADD COLUMN reports_to TEXT NOT NULL DEFAULT 'lead' CHECK (reports_to IN ('lead','owner'));
+ALTER TABLE roles ADD COLUMN contacts TEXT NOT NULL DEFAULT '[]';
+-- Beside audience 'lead': the role that was asked instead of the Manager.
+ALTER TABLE questions ADD COLUMN asked_role TEXT;
+-- Like lead_turns, for the turns that were started by an answer of a role.
+ALTER TABLE projects ADD COLUMN lead_answers INTEGER NOT NULL DEFAULT 0;
+`;
+
+/**
+ * A task ends in a change or in a report. The table is made anew for the same reason as before. What a
+ * report can never have is part of it, so that no mistake can count one as checked, merged or closed.
+ */
+const REPORT_TASKS = `
+CREATE TABLE tasks_new (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role <> 'lead'),
+  kind TEXT NOT NULL DEFAULT 'change',
+  title TEXT NOT NULL,
+  brief TEXT NOT NULL,
+  acceptance TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'ready',
+  priority INTEGER NOT NULL DEFAULT 0,
+  corrective_passes INTEGER NOT NULL DEFAULT 0,
+  error_count INTEGER NOT NULL DEFAULT 0,
+  nudges INTEGER NOT NULL DEFAULT 0,
+  interruptions INTEGER NOT NULL DEFAULT 0,
+  merge_recorded INTEGER NOT NULL DEFAULT 0 CHECK (merge_recorded IN (0,1)),
+  not_before INTEGER,
+  branch TEXT,
+  worktree TEXT,
+  base_sha TEXT,
+  head_sha TEXT, -- NULL = no commit of its own
+  submission TEXT,
+  merge_sha TEXT,
+  merge_base_sha TEXT,
+  flags TEXT NOT NULL DEFAULT '[]',
+  handoff TEXT,
+  wait TEXT NOT NULL DEFAULT '[]',
+  wait_until INTEGER,
+  progress_note TEXT,
+  last_error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  model TEXT,
+  CHECK (
+    (kind = 'change' AND state IN (${list('ready', 'running', 'verifying', 'review', 'merging', 'merged', 'needs_owner', 'cancelled', 'closed')}))
+    OR (kind = 'report' AND state IN (${list('ready', 'running', 'review', 'accepted', 'needs_owner', 'cancelled')})
+      AND branch IS NULL AND worktree IS NULL AND head_sha IS NULL))
+) STRICT;
+INSERT INTO tasks_new (${TASK_COLUMNS}) SELECT ${TASK_COLUMNS} FROM tasks ORDER BY rowid;
+DROP TABLE tasks;
+ALTER TABLE tasks_new RENAME TO tasks;
+CREATE INDEX ix_tasks_board ON tasks(project_id, state, priority DESC);
+CREATE INDEX ix_tasks_state ON tasks(state);
+`;
+
+const text = (value: string): string => `'${value.replaceAll("'", "''")}'`;
+
+/** The texts that came with the roles of a new project until now, and what they are from now on. */
+const ROLE_TEXTS = [
+  {
+    from: `Turn the owner's goal into the smallest set of tasks that reaches it, and give each to the role that fits.
+When a goal changes what people see or how they use it, start with a task for the Designer, and let the Developer's tasks depend on it.
+Tell the owner in plain words what you planned, what is finished and what is stuck. Keep it short.`,
+    to: `Turn the owner's goal into the smallest set of tasks that reaches it, and give each to the role that fits.
+Give the Designer a task only when the look or the flow is still undecided and more than one screen depends on it.
+Tell the owner in plain words what you planned and what is stuck. Keep it short.`,
+  },
+  {
+    from: `You build what the task asks for, in the style of the code around it.
+Read the design notes the task names before you start.
+Add or adapt tests for what you change. Prefer a small, complete change to a large one.`,
+    to: `You build what the task asks for. Follow the repository's own style rules. Where there are none, follow the style of the code around it.
+Read the design notes the task names before you start.
+Add or adapt tests for what you change. Prefer a small, complete change to a large one.`,
+  },
+];
+
+/**
+ * The Manager is woken only when it can do something, and the page shows what a task has used. A role
+ * text is replaced only while it is still exactly ours: what the owner has written or changed stays.
+ */
+const LEANER_TURNS = `
+ALTER TABLE tasks ADD COLUMN plan_after INTEGER NOT NULL DEFAULT 0 CHECK (plan_after IN (0,1));
+-- When these were planned, every merge woke the Manager, and it may count on that.
+UPDATE tasks SET plan_after = 1 WHERE state NOT IN (${list('merged', 'accepted', 'closed', 'cancelled')})
+  AND NOT EXISTS (SELECT 1 FROM roles r WHERE r.project_id = tasks.project_id AND r.name = tasks.role AND r.reports_to = 'owner');
+-- Tasks the Manager has created since the owner last wrote to it. Counted here for the same reason as lead_turns.
+ALTER TABLE projects ADD COLUMN goal_tasks INTEGER NOT NULL DEFAULT 0;
+
+-- NULL = the provider didn't say
+ALTER TABLE turns ADD COLUMN input_tokens INTEGER;
+ALTER TABLE turns ADD COLUMN cached_tokens INTEGER;
+ALTER TABLE turns ADD COLUMN cache_write_tokens INTEGER;
+ALTER TABLE turns ADD COLUMN output_tokens INTEGER;
+-- Every list of tasks adds these up. They come after the prompt in a row, and with this no prompt has to be read for that.
+CREATE INDEX ix_turns_tokens ON turns(session_id, input_tokens, cached_tokens, cache_write_tokens, output_tokens) WHERE input_tokens IS NOT NULL;
+
+${ROLE_TEXTS.map(({ from, to }) => `UPDATE roles SET instructions = ${text(to)} WHERE instructions = ${text(from)};`).join('\n')}
+`;
+
+/** Who reviews: the project's choice, and that of a single task. NULL = as in the project. */
+const REVIEW_CHOICE = `
+ALTER TABLE projects ADD COLUMN lead_reviews INTEGER NOT NULL DEFAULT 1 CHECK (lead_reviews IN (0,1));
+ALTER TABLE tasks ADD COLUMN lead_reviews INTEGER CHECK (lead_reviews IN (0,1));
+`;
+
+/** NULL = as the provider usually does. */
+const EFFORT_PER_ROLE = `
+ALTER TABLE role_bindings ADD COLUMN effort TEXT CHECK (effort <> '');
+`;
+
+/** How full the conversation is, as JSON. NULL until a turn could tell. */
+const CONTEXT_USE = `
+ALTER TABLE sessions ADD COLUMN context TEXT CHECK (context IS NULL OR json_valid(context));
+`;
+
+/** Pictures of messages and tasks. Their files lie in the data folder, named after the id. */
+const PICTURES = `
+CREATE TABLE pictures (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  message_id TEXT REFERENCES messages (id) ON DELETE CASCADE,
+  task_id TEXT REFERENCES tasks (id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('image/png', 'image/jpeg', 'image/webp', 'image/gif')),
+  bytes INTEGER NOT NULL CHECK (bytes > 0),
+  given_session TEXT,
+  failures INTEGER NOT NULL DEFAULT 0 CHECK (failures >= 0),
+  CHECK ((message_id IS NULL) <> (task_id IS NULL))
+) STRICT;
+CREATE INDEX pictures_message ON pictures (message_id);
+CREATE INDEX pictures_task ON pictures (task_id);
+`;
+
+/**
+ * The goal a task and a turn are part of: the id of the owner's message that began it. NULL = none, or from
+ * before goals were counted. `review`: a turn of the Manager that it was woken for only to review.
+ */
+const TOKEN_GOALS = `
+ALTER TABLE projects ADD COLUMN goal_id TEXT;
+ALTER TABLE tasks ADD COLUMN goal_id TEXT;
+ALTER TABLE turns ADD COLUMN goal_id TEXT;
+ALTER TABLE turns ADD COLUMN review INTEGER NOT NULL DEFAULT 0 CHECK (review IN (0,1));
+-- A turn that ended well still has its messages, so old reviews are told apart too. The others gave theirs back.
+UPDATE turns SET review = 1 WHERE id IN (
+  SELECT m.delivered_turn FROM messages m JOIN turns r ON r.id = m.delivered_turn JOIN sessions s ON s.id = r.session_id
+  WHERE m.wakes = 1 AND s.task_id IS NULL AND s.role = 'lead'
+  GROUP BY m.delivered_turn HAVING min(m.idempotency_key LIKE 'review:%') = 1);
+-- All that the totals read, so that no prompt has to be read for them.
+CREATE INDEX ix_turns_usage ON turns(session_id, state, goal_id, review, input_tokens, cached_tokens, cache_write_tokens, output_tokens);
+`;
+
+/** The last goal of a project that came to its end. What is over by now is not news to anybody. */
+const DONE_GOALS = `
+ALTER TABLE projects ADD COLUMN done_goal_id TEXT;
+UPDATE projects AS p SET done_goal_id = goal_id
+  WHERE EXISTS (SELECT 1 FROM tasks t WHERE t.project_id = p.id AND t.goal_id = p.goal_id)
+    AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.project_id = p.id AND t.goal_id = p.goal_id AND t.state NOT IN (${list('merged', 'accepted', 'closed', 'cancelled')}));
+`;
+
+/**
+ * A project can do without its team, and a role can be switched off. The defaults are how it was before.
+ * The agent that works without the team is made when the owner first asks for it.
+ */
+const DIRECT_AGENT = `
+ALTER TABLE projects ADD COLUMN mode TEXT NOT NULL DEFAULT 'team' CHECK (mode IN ('team','direct'));
+ALTER TABLE roles ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1) AND (active = 1 OR name <> 'lead'));
+`;
+
+/** Full access becomes one of three answers to who decides what a turn asks for. */
+const APPROVAL_MODE = `
+ALTER TABLE projects ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask' CHECK (approval_mode IN ('ask','auto','full'));
+UPDATE projects SET approval_mode = 'full' WHERE full_access = 1;
+ALTER TABLE projects DROP COLUMN full_access;
+`;
+
+export const migrations: readonly Migration[] = [
+  { version: 1, name: 'foundation', sql: FOUNDATION },
+  { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
+  { version: 3, name: 'command rules', sql: COMMAND_RULES },
+  { version: 4, name: 'closed tasks', sql: CLOSED_TASKS },
+  { version: 5, name: 'role conversations', sql: ROLE_CHATS },
+  { version: 6, name: 'hierarchy and contacts', sql: HIERARCHY },
+  { version: 7, name: 'report tasks', sql: REPORT_TASKS },
+  { version: 8, name: 'leaner turns', sql: LEANER_TURNS },
+  { version: 9, name: 'review choice', sql: REVIEW_CHOICE },
+  { version: 10, name: 'effort per role', sql: EFFORT_PER_ROLE },
+  { version: 11, name: 'context use', sql: CONTEXT_USE },
+  { version: 12, name: 'pictures', sql: PICTURES },
+  { version: 13, name: 'token goals', sql: TOKEN_GOALS },
+  { version: 14, name: 'done goals', sql: DONE_GOALS },
+  { version: 15, name: 'direct agent', sql: DIRECT_AGENT },
+  { version: 16, name: 'approval mode', sql: APPROVAL_MODE },
+];
+
+const checkOrder = (steps: readonly Migration[]): void => {
+  steps.forEach((step, index) => {
+    if (step.version !== index + 1) throw new Error(`Migration "${step.name}" should have version ${index + 1}, not ${step.version}`);
+  });
+};
+
+/** Each step and its version row are one transaction, so a crash half way leaves the last complete version. */
+export const migrate = (db: Database, steps: readonly Migration[] = migrations): void => {
+  checkOrder(steps);
+  db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT');
+  const current = db.prepare<[], number>('SELECT coalesce(max(version), 0) FROM schema_version').pluck();
+
+  const found = current.get() ?? 0;
+  if (found > steps.length) {
+    throw new Error(`This database was written by a newer version of the app (schema ${found}, this one knows ${steps.length})`);
+  }
+
+  // Rebuilding a table drops it, which would delete the rows that refer to it. The setting is
+  // ignored inside a transaction, hence out here and with a check before each commit instead.
+  db.pragma('foreign_keys = OFF');
+  try {
+    for (const step of steps) {
+      db.transaction(() => {
+        // Read again under the write lock: another process may have done this step meanwhile.
+        if ((current.get() ?? 0) >= step.version) return;
+        db.exec(step.sql);
+        // Stored events keep the views of their time. Without the epoch the store claims a new one,
+        // so every page loads everything again instead of getting old events or keeping old views.
+        db.exec("DELETE FROM meta WHERE key = 'epoch'");
+        const broken = db.pragma('foreign_key_check') as unknown[];
+        if (broken.length > 0) throw new Error(`Migration ${step.version} (${step.name}) leaves ${broken.length} broken references`);
+        db.prepare('INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?)').run(step.version, step.name, Date.now());
+      }).immediate();
+    }
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+};

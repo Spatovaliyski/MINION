@@ -1,0 +1,61 @@
+@use 'styles/variables' as *;
+
+.role {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  padding: $space-md;
+  border: $border-width solid $color-border;
+  border-radius: $radius-lg;
+  line-height: 1.5;
+}
+
+.left_out {
+  background: $color-surface-subtle;
+  color: $color-ink-subtle;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+}
+
+.title {
+  flex: 1;
+}
+
+.hint {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.differs {
+  padding: $space-sm $space-md;
+  border-radius: $radius-sm;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+}
+
+.whole textarea {
+  field-sizing: content;
+}
+
+.quote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: $color-accent;
+  font-size: $font-sm;
+  cursor: pointer;
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}

@@ -1,0 +1,217 @@
+import type { ApprovalDetail, ApprovalStatus, ApprovalView } from '@orc/contracts';
+import classnames from 'classnames';
+import { Badge } from 'components/ui/Badge';
+import { Button } from 'components/ui/Button';
+import { Card } from 'components/ui/Card';
+import { useDecisions } from 'hooks/useDecisions';
+import { useEnvironment } from 'hooks/useEnvironment';
+import { useProject } from 'hooks/useLive';
+import { useTaskAddress } from 'hooks/useTaskAddress';
+import { useTaskDiff } from 'hooks/useTaskDiff';
+import { useToast } from 'hooks/useToast';
+import { CircleAlert, ShieldAlert } from 'lucide-react';
+import * as React from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
+import { SHOW_CHANGES } from 'utils/paths';
+import cssClasses from './ApprovalCard.scss';
+
+const DECIDED_TONE: Record<Exclude<ApprovalStatus, 'pending'>, Badge.Tone> = { allowed: 'ok', denied: 'danger', expired: 'neutral' };
+
+/** Enough of a commit's hash to recognise it. */
+const SHORT_SHA = 7;
+
+const toText = (input: unknown): string => (typeof input === 'string' ? input : (JSON.stringify(input, null, 2) ?? ''));
+
+type MergeDetail = Extract<ApprovalDetail, { kind: 'merge' }>;
+type AgentDetail = Exclude<ApprovalDetail, MergeDetail>;
+
+// Everything below was written by an agent, so it is shown as plain text and never as markup.
+function Detail({ detail, isWhole }: { detail: AgentDetail; isWhole: boolean }) {
+  const { t } = useTranslation();
+  switch (detail.kind) {
+    case 'command':
+      return (
+        <>
+          <pre className={classnames(cssClasses.code, isWhole && cssClasses.whole)}>{detail.command}</pre>
+          {detail.cwd && <div className={cssClasses.note}>{t('needs.in_folder', { folder: detail.cwd })}</div>}
+        </>
+      );
+    case 'file_change':
+      return detail.files.map(file => (
+        <details key={file.path} className={cssClasses.file}>
+          <summary>{file.path}</summary>
+          <pre className={cssClasses.code}>{file.diff ?? t('needs.no_diff')}</pre>
+        </details>
+      ));
+    case 'tool':
+      return (
+        <>
+          <div className={cssClasses.note}>{detail.name}</div>
+          <pre className={cssClasses.code}>{toText(detail.input)}</pre>
+        </>
+      );
+  }
+}
+
+/** What is asked, what it is about, and the answers. */
+function Frame({ label, kind, heading, aside, children, actions }: FrameProps) {
+  return (
+    <Card className={cssClasses.card} role="group" aria-label={label}>
+      <div className={cssClasses.header}>
+        <CircleAlert size={16} strokeWidth={1.75} aria-hidden />
+        <div className={cssClasses.heading}>
+          {/* Some agents give the kind as the title. */}
+          {kind !== heading && <span className={cssClasses.kind}>{kind}</span>}
+          <span className={cssClasses.title}>{heading}</span>
+        </div>
+        {aside}
+      </div>
+      {children}
+      <div className={cssClasses.actions}>{actions}</div>
+    </Card>
+  );
+}
+
+interface FrameProps {
+  label: string;
+  kind: string;
+  heading: string;
+  aside?: React.ReactNode;
+  children: React.ReactNode;
+  /** The answer that lets it happen comes first. None of them has focus by itself: allowing must be a choice. */
+  actions: React.ReactNode;
+}
+
+function Action({ approval, detail }: { approval: ApprovalView; detail: AgentDetail }) {
+  const { t } = useTranslation();
+  const { busy, decide, remember } = useDecisions();
+  const { isLocal } = useEnvironment();
+  const hintId = React.useId();
+  // The daemon accepts it from the PC only.
+  const canRemember = detail.kind === 'command' && detail.canRemember === true && isLocal === true;
+
+  return (
+    <Frame
+      label={approval.title}
+      kind={t(`needs.approval.${detail.kind}`)}
+      heading={approval.title}
+      actions={
+        <>
+          <Button kind="primary" loading={busy} onClick={() => void decide(approval, 'allow')}>
+            {t('needs.allow')}
+          </Button>
+          <Button disabled={busy} onClick={() => void decide(approval, 'deny')}>
+            {t('needs.deny')}
+          </Button>
+          {canRemember && (
+            <Button disabled={busy} aria-describedby={hintId} onClick={() => void remember(approval)}>
+              {t('needs.always_allow')}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className={cssClasses.body}>
+        <Detail detail={detail} isWhole={canRemember} />
+        {canRemember && (
+          <div id={hintId} className={cssClasses.note}>
+            {detail.kind === 'command' && detail.shell && <p>{t(`projectSettings.commands.shell.${detail.shell}`)}</p>}
+            <p>{t('needs.always_hint')}</p>
+          </div>
+        )}
+      </div>
+    </Frame>
+  );
+}
+
+function Merge({ approval, detail }: { approval: ApprovalView; detail: MergeDetail }) {
+  const { t } = useTranslation();
+  const { addToast } = useToast();
+  const { busy, decide } = useDecisions();
+  const { linkTo } = useTaskAddress();
+  // A merge always belongs to a task.
+  const taskId = approval.taskId!;
+  const { project } = useProject(approval.projectId);
+  const { diff } = useTaskDiff(taskId, detail.headSha, null);
+  // The agent may have handed in more since: then these are not the files of this commit.
+  const files = diff?.headSha === detail.headSha ? diff.files : null;
+  const passed = new Set(project?.gateRuns.filter(run => run.taskId === taskId && run.sha === detail.headSha && run.status === 'passed').map(run => run.gate)).size;
+  const added = files?.reduce((sum, file) => sum + (file.added ?? 0), 0) ?? 0;
+  const removed = files?.reduce((sum, file) => sum + (file.removed ?? 0), 0) ?? 0;
+
+  const reject = async () => {
+    // A rejected merge is not over, and nothing on the page would say what comes next.
+    if (await decide(approval, 'deny')) addToast({ kind: 'info', message: t('needs.merge_rejected') });
+  };
+
+  return (
+    <Frame
+      label={approval.title}
+      kind={t('needs.approval.merge')}
+      // The task says more than the daemon's "Merge ...", which repeats the line above it.
+      heading={project?.tasks.find(task => task.id === taskId)?.title ?? approval.title}
+      aside={<span className={cssClasses.sha}>{t('needs.commit', { sha: detail.headSha.slice(0, SHORT_SHA) })}</span>}
+      actions={
+        <>
+          <Button kind="decision" loading={busy} onClick={() => void decide(approval, 'allow')}>
+            {t('needs.approve_merge')}
+          </Button>
+          <Button disabled={busy} onClick={() => void reject()}>
+            {t('needs.reject_merge')}
+          </Button>
+          <Link className={cssClasses.changes} to={linkTo(taskId)} state={SHOW_CHANGES}>
+            {t('needs.open_changes')}
+          </Link>
+        </>
+      }
+    >
+      {(files || passed > 0) && (
+        <div className={cssClasses.facts}>
+          {files && (
+            <>
+              <span>{t('needs.files_changed', { count: files.length })}</span>
+              <span className={cssClasses.spoken}>{t('taskPanel.changes.counts', { added, removed })}</span>
+              <span className={cssClasses.added} aria-hidden>
+                +{added}
+              </span>
+              <span className={cssClasses.removed} aria-hidden>
+                -{removed}
+              </span>
+            </>
+          )}
+          {passed > 0 && <span className={cssClasses.checks}>{t('needs.checks_passed', { count: passed })}</span>}
+        </div>
+      )}
+      {detail.recommendation !== null && (
+        <div className={cssClasses.body}>
+          <p className={cssClasses.text}>{detail.recommendation || t('needs.recommended')}</p>
+        </div>
+      )}
+    </Frame>
+  );
+}
+
+/** Something an agent may not do without the owner. Once decided it is a single line. */
+export function ApprovalCard({ approval }: ApprovalCard.Props) {
+  const { t } = useTranslation();
+  const { detail, status, title } = approval;
+
+  if (status !== 'pending') {
+    return (
+      <div className={cssClasses.decided}>
+        <ShieldAlert size={14} strokeWidth={1.75} aria-hidden />
+        <span className={cssClasses.title}>{title}</span>
+        <Badge tone={DECIDED_TONE[status]}>{t(`needs.decided.${status}`)}</Badge>
+      </div>
+    );
+  }
+
+  return detail.kind === 'merge' ? <Merge approval={approval} detail={detail} /> : <Action approval={approval} detail={detail} />;
+}
+
+export namespace ApprovalCard {
+  export interface Props {
+    approval: ApprovalView;
+  }
+}

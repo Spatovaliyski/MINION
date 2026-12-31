@@ -1,0 +1,8 @@
+# For a Mac build without a paid Apple certificate. scripts/build.mjs chooses it.
+extends: ./electron-builder.yml
+mac:
+  # Signed without an Apple account, which is enough on the Mac that built it.
+  identity: '-'
+  forceCodeSigning: false
+  hardenedRuntime: false
+  notarize: false

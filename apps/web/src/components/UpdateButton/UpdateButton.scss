@@ -1,0 +1,10 @@
+@use 'styles/variables' as *;
+
+// Where the words would squeeze the tabs or the name, only the icon stays. A screen reader still gets the name.
+.text {
+  white-space: nowrap;
+
+  @container top-bar (max-width: #{$header-progress-width}) {
+    display: none;
+  }
+}

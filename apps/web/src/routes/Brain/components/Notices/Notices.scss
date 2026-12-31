@@ -1,0 +1,56 @@
+@use 'styles/variables' as *;
+
+.failed,
+.problems {
+  flex: none;
+  padding: $space-sm $space-md;
+  border-radius: $radius-lg;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.failed {
+  background: $color-danger-soft;
+  color: $color-danger-ink;
+}
+
+.detail {
+  color: $color-ink-body;
+}
+
+.problems {
+  background: $color-warn-soft;
+  color: $color-ink-body;
+
+  // A long list must not push the map off the page.
+  ul {
+    max-height: $code-max-height;
+    margin: $space-xs 0 0;
+    padding-left: $space-lg;
+    overflow: auto;
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: $space-sm;
+    color: $color-warn-ink;
+    font-weight: $weight-medium;
+    cursor: pointer;
+
+    // The triangle goes with `display: flex`, so the arrow is drawn here.
+    &::after {
+      margin-left: auto;
+      content: '▾';
+    }
+
+    @include touch {
+      min-height: $touch-target;
+      margin: (-$space-sm) 0;
+    }
+  }
+
+  &[open] summary::after {
+    transform: rotate(180deg);
+  }
+}

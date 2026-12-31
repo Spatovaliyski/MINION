@@ -1,0 +1,24 @@
+@use 'styles/variables' as *;
+
+.page,
+.maps {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xl;
+}
+
+// As wide as the header above, so that the switch and the last card end together.
+.page {
+  width: 100%;
+  padding: $space-sm $space-xl $space-2xl;
+
+  @include compact {
+    padding: $space-md $space-lg $space-xl;
+  }
+}
+
+// A phone's switch is as high as a finger needs, which is room enough between it and the map.
+.with-switch {
+  gap: 0;
+  padding-top: $space-sm;
+}

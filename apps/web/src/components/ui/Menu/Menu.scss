@@ -1,0 +1,133 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: inline-flex;
+}
+
+.list {
+  // The component sets where it goes. This undoes the browser's own place for a popover.
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  // How far it stays from the edges of the window, which the component reads from here.
+  scroll-margin: max(#{$space-sm}, #{$title-height}) $space-sm $space-sm;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: $menu-width;
+  max-width: calc(100vw - #{2 * $space-sm});
+  max-height: calc(100dvh - #{$space-sm} - max(#{$space-sm}, #{$title-height}));
+  overflow: auto;
+
+  @include popup;
+  // It comes out of its button, so downwards unless it opens above.
+  @include arrive($y: -$motion-shift);
+  // Not that of what it hangs from, such as the large name at the top of the side bar.
+  font-size: $font-md;
+  font-weight: $weight-regular;
+
+  &[data-above] {
+    --arrive-y: #{$motion-shift};
+  }
+}
+
+// It comes out of the first list, so sideways.
+.second {
+  @include arrive($x: -$motion-shift, $y: 0);
+}
+
+.item {
+  @include popup-row;
+  // A list that is taller than the window scrolls in place of squeezing its rows.
+  flex: none;
+  padding-block: $space-2xs;
+  overflow-wrap: anywhere;
+
+  &:hover:enabled,
+  &:focus-visible,
+  &[aria-expanded='true'] {
+    background: $color-selected;
+    outline-offset: -$focus-width;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
+// Its icon and its mark stay beside the first of its lines.
+.explained {
+  align-items: flex-start;
+  max-width: $picker-width;
+  padding-block: $space-sm;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $text-gap;
+  min-width: 0;
+}
+
+.name {
+  font-weight: $weight-medium;
+}
+
+.detail {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.mark {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+// The way to the second list, and what is chosen there.
+.inside {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  margin-inline-start: auto;
+  padding-inline-start: $space-md;
+  color: $color-ink-muted;
+}
+
+.note {
+  max-width: $picker-width;
+  margin: $space-2xs 0 0;
+  padding: $space-sm $space-md;
+  border-top: $border-width solid $color-border;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.danger {
+  color: $color-danger-ink;
+
+  .detail {
+    color: inherit;
+  }
+}
+
+.separated {
+  position: relative;
+  margin-top: $space-xs + $border-width;
+
+  &::before {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + #{$space-2xs - $border-width});
+    left: 0;
+    border-top: $border-width solid $color-border;
+  }
+}

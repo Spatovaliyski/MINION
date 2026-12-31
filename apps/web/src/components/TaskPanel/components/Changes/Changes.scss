@@ -1,0 +1,97 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+  min-width: 0;
+}
+
+.message {
+  color: $color-ink-subtle;
+  line-height: 1.5;
+}
+
+.files {
+  max-height: $code-max-height;
+  margin: 0;
+  padding: $space-2xs;
+  overflow-y: auto;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-lg;
+  list-style: none;
+}
+
+.file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-2xs $space-sm;
+  width: 100%;
+  min-height: $control-height-sm;
+  padding: $space-xs $space-sm;
+  border: 0;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-ink;
+  font-size: $font-sm;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  &[aria-pressed='true'] {
+    background: $color-accent-soft;
+    color: $color-accent-ink;
+    font-weight: $weight-medium;
+  }
+
+  &:focus-visible {
+    outline-offset: -$focus-width;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: $color-ink-subtle;
+  font-weight: $weight-regular;
+}
+
+.counts {
+  display: flex;
+  gap: $space-xs;
+  font-variant-numeric: tabular-nums;
+}
+
+.spoken {
+  @include visually-hidden;
+}
+
+.added {
+  color: $color-ok-ink;
+}
+
+.removed {
+  color: $color-danger-ink;
+}
+
+.flag {
+  flex-basis: 100%;
+  color: $color-warn-ink;
+  font-weight: $weight-regular;
+}
+
+.more {
+  align-self: center;
+}

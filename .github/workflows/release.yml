@@ -1,0 +1,131 @@
+# Builds and publishes a release when a tag such as v1.2.3 is pushed. The installed apps find it
+# from then on. See docs/releasing.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  # To repeat one that failed: choose its tag, not a branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF_TYPE" = tag ] || fail "Choose a tag, not a branch"
+          # The apps compare the version that is built in, so the tag must not name another one.
+          version=$(jq -r .version apps/desktop/package.json)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || fail "The tag is $GITHUB_REF_NAME, but apps/desktop/package.json says $version"
+          git merge-base --is-ancestor HEAD origin/main || fail "$GITHUB_REF_NAME is not on main"
+          if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then fail "$GITHUB_REF_NAME is already published"; fi
+
+  test:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm boundaries
+      - run: pnpm test:quick
+
+  build:
+    needs: version
+    strategy:
+      matrix:
+        # Each system packs its own Node, so a Mac with an Intel processor would need a runner of its own.
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - if: runner.os == 'Windows'
+        run: pnpm desktop:build
+      # On Windows these names would make electron-builder sign with the Apple certificate.
+      - if: runner.os == 'macOS'
+        name: Build, sign and notarize
+        env:
+          CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          if [ -z "$CERTIFICATE$CERTIFICATE_PASSWORD$API_KEY$API_KEY_ID$API_ISSUER" ]; then
+            echo "::warning::No Apple secrets, so the Mac app is not signed and can't update itself. See docs/releasing.md"
+            pnpm desktop:build
+            exit 0
+          fi
+          # Without the key electron-builder only warns, and people would get an app that macOS blocks.
+          for name in CERTIFICATE CERTIFICATE_PASSWORD API_KEY API_KEY_ID API_ISSUER; do
+            [ -n "${!name}" ] || { echo "::error::Some Apple secrets are set, but not the one for $name. See docs/releasing.md"; exit 1; }
+          done
+          key="$RUNNER_TEMP/notary.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$API_KEY" > "$key")
+          CSC_LINK="$CERTIFICATE" CSC_KEY_PASSWORD="$CERTIFICATE_PASSWORD" \
+            APPLE_API_KEY="$key" APPLE_API_KEY_ID="$API_KEY_ID" APPLE_API_ISSUER="$API_ISSUER" \
+            pnpm desktop:build
+          # What a Mac checks when somebody opens the app for the first time.
+          app=$(echo apps/desktop/release/mac*/MINION.app)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            apps/desktop/release/MINION-*
+            apps/desktop/release/latest*.yml
+          if-no-files-found: error
+
+  publish:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: files
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Both must be there, or the apps of that system never hear of the new version.
+          test -f files/latest.yml && test -f files/latest-mac.yml
+          # Left over from a run that failed halfway.
+          if gh release view "$TAG" >/dev/null 2>&1; then gh release delete "$TAG" --yes; fi
+          # Published only once every file is up, so that no app finds half a release.
+          gh release create "$TAG" --verify-tag --draft --title "MINION ${TAG#v}" --generate-notes files/*
+          gh release edit "$TAG" --draft=false --latest

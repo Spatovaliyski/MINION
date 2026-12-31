@@ -1,0 +1,6 @@
+@use 'styles/variables' as *;
+
+.loading {
+  gap: $space-lg;
+  padding-top: $space-2xl;
+}

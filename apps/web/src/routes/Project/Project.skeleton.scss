@@ -1,0 +1,22 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: $space-2xl;
+  width: min(100% - #{2 * $space-xl}, #{$transcript-width - 2 * $space-xl});
+  margin: 0 auto;
+  padding: $space-lg 0;
+}
+
+.message {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+}
+
+.last {
+  width: 60%;
+}

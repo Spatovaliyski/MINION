@@ -1,0 +1,54 @@
+@use 'styles/variables' as *;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+}
+
+.hint {
+  color: $color-ink-subtle;
+  line-height: 1.5;
+}
+
+.tasks,
+.pictures {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  > legend {
+    padding: 0 0 $space-2xs;
+    color: $color-ink;
+    font-weight: $weight-medium;
+  }
+}
+
+.pictures > * + * {
+  margin-top: $space-sm;
+}
+
+.task {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $row-height;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+
+  > input {
+    flex: none;
+    width: $spinner-size;
+    height: $spinner-size;
+    margin: 0;
+  }
+
+  > span {
+    min-width: 0;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}

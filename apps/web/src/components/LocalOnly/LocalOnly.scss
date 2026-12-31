@@ -1,0 +1,6 @@
+@use 'styles/variables' as *;
+
+.note {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}

@@ -1,0 +1,318 @@
+import { agentRoleOf, DIRECT_ROLE, LEAD_ROLE, roleAddress, taskAddress, type AccountView, type Id, type ProjectView, type SessionView, type TaskView } from '@orc/contracts';
+import { ApprovalMenu } from 'components/ApprovalMenu';
+import { EmptyPlaceholder } from 'components/EmptyPlaceholder';
+import { Button } from 'components/ui/Button';
+import { Dialog } from 'components/ui/Dialog';
+import { Menu } from 'components/ui/Menu';
+import { useArchivedSession } from 'hooks/useArchivedSession';
+import { useDecisions } from 'hooks/useDecisions';
+import { useConnection, useOverview, useProject, useTimeline } from 'hooks/useLive';
+import { useProjectUsage } from 'hooks/useProjectUsage';
+import { AppFrame } from 'layouts/AppFrame';
+import { CircleX, FlaskConical, MessageSquarePlus } from 'lucide-react';
+import * as React from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
+import type { ProjectData } from 'utils/liveViews';
+import { FOCUS_COMPOSER, NEW_TASK, paths } from 'utils/paths';
+import { chatStateOf, leadNaming, roleNameOf } from 'utils/roleChats';
+import { workingSince } from 'utils/taskLine';
+import { managerState } from 'utils/managerState';
+import { AskPicker } from './components/AskPicker';
+import { ChatSetup } from './components/ChatSetup';
+import { Composer } from './components/Composer';
+import { ContextMeter } from './components/ContextMeter';
+import { LiveRow } from './components/LiveRow';
+import { PolicyLine } from './components/PolicyLine';
+import { Transcript } from './components/Transcript';
+import cssClasses from './Project.scss';
+import { Loading } from './Project.skeleton';
+
+const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
+
+/** How many workers the Manager waits for and since when, null while it does something else or nobody works. */
+const awaitedBy = ({ project, sessions, tasks }: ProjectData): LiveRow.Workers | null => {
+  const state = managerState({ projects: [project], sessions, tasks }, project.id);
+  if (state.kind !== 'workers') return null;
+  const starts = tasks.flatMap(task => (task.state === 'running' && !task.reportsToOwner ? (workingSince(task, sessions) ?? []) : []));
+  return { count: state.count, since: starts.length > 0 ? Math.min(...starts) : null };
+};
+
+type State = { key: string; reason?: string };
+
+/** What the header says the agent is doing, with the reason when it isn't. */
+const stateOf = (data: ProjectData, session: SessionView | undefined, task: TaskView | undefined, role: string): State => {
+  if (session?.runningTurn) return { key: 'session.state.working' };
+  const chat = chatStateOf(data.project, role);
+  if (!task && chat.pausedReason !== null) return { key: 'session.state.paused' };
+  const reason = (task ? task.wait : chat.wait)[0]?.text;
+  return reason ? { key: 'session.state.waiting', reason } : { key: 'session.state.idle' };
+};
+
+/** What starting over is called and does, by whose conversation it is. Without a team a new one is blank. */
+const NEW_CHAT: Partial<Record<string, string>> = { [LEAD_ROLE]: 'session.new_chat', [DIRECT_ROLE]: 'session.new_direct_chat' };
+
+/**
+ * `chatRole`: whose conversation can start over, null when it has none or this is a worker's.
+ * `asking` is the page's, because the meter below the conversation asks for the same dialog.
+ */
+function Actions({ data, chatRole, asking, setAsking }: ActionsProps) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { busy, startTesting, startNewChat } = useDecisions();
+  const roleName = roleNameOf(data.roles, chatRole ?? LEAD_ROLE, t);
+  const newChatKey = NEW_CHAT[chatRole ?? LEAD_ROLE] ?? 'session.new_role_chat';
+  const naming = { role: roleName, ...leadNaming(data.roles, t) };
+  const newChat = t(newChatKey, naming);
+  const { id } = data.project;
+
+  return (
+    <>
+      <Menu
+        label={t('session.menu')}
+        items={[
+          {
+            id: 'testing',
+            label: t('session.start_testing'),
+            icon: <FlaskConical {...ICON} />,
+            disabled: busy || data.holds.some(hold => hold.kind === 'owner_testing' && hold.taskId === null),
+            onSelect: () => void startTesting(id),
+          },
+          ...(chatRole !== null
+            ? [{ id: 'new-chat', label: newChat, icon: <MessageSquarePlus {...ICON} />, disabled: busy, onSelect: () => setAsking('menu') }]
+            : []),
+        ]}
+      />
+      <Dialog
+        open={asking !== null}
+        title={newChat}
+        onClose={() => setAsking(null)}
+        actions={
+          <>
+            <Button onClick={() => setAsking(null)}>{t('session.cancel')}</Button>
+            <Button
+              kind="primary"
+              loading={busy}
+              onClick={async () => {
+                if (chatRole === null || !(await startNewChat(id, chatRole))) return;
+                setAsking(null);
+                // The meter goes away with the old chat and would take the focus with it.
+                if (asking === 'meter') void navigate(paths.role(id, chatRole), { replace: true, state: FOCUS_COMPOSER });
+              }}
+            >
+              {newChat}
+            </Button>
+          </>
+        }
+      >
+        <p>{t(`${newChatKey}_hint`, naming)}</p>
+      </Dialog>
+    </>
+  );
+}
+
+interface ActionsProps {
+  data: ProjectData;
+  chatRole: string | null;
+  asking: NewChatAsker;
+  setAsking: (asking: NewChatAsker) => void;
+}
+
+/** Where a new chat was asked for, null while it isn't. */
+type NewChatAsker = 'menu' | 'meter' | null;
+
+function Conversation({ data, role, accounts, sessionId, session, isArchived, onNewChat }: ConversationProps) {
+  const { t } = useTranslation();
+  const { connection } = useConnection();
+  const task = data.tasks.find(row => row.id === session?.taskId);
+  const roleName = roleNameOf(data.roles, role, t);
+  const naming = leadNaming(data.roles, t);
+  const timeline = useTimeline(sessionId);
+  // Only the Manager's chat has goals.
+  const usage = useProjectUsage(!task && role === LEAD_ROLE ? data.project.id : null, data.sessions);
+  const hasEnded = isArchived || (session !== undefined && session.endedAt !== null);
+  const account = accounts.find(row => row.id === session?.accountId);
+  const recipient = task ? taskAddress(task.id) : roleAddress(role);
+
+  // A message can be older than the session that will read it, and is then in no transcript yet.
+  const shown = new Set(timeline.items.flatMap(item => (item.kind === 'message' ? [item.message.id] : [])));
+  const chat = chatStateOf(data.project, role);
+  const wait = task ? task.wait : chat.wait;
+  const pausedReason = task ? null : chat.pausedReason;
+  const isAway = connection === 'offline';
+  const isDirect = !task && role === DIRECT_ROLE;
+  const isOff = !task && data.roles.some(({ name, active }) => name === role && !active);
+  const isManagers = !task && role === LEAD_ROLE && !hasEnded;
+  const workers = isManagers && !isAway ? awaitedBy(data) : null;
+  // A merge belongs to a task and to no turn, so no transcript has it. The Manager's chat is where the owner looks.
+  const merges = isManagers ? data.approvals.filter(({ detail }) => detail.kind === 'merge') : [];
+  const queued = hasEnded
+    ? []
+    : data.queuedMessages.filter(message => message.sender === 'owner' && message.recipient === recipient && !shown.has(message.id));
+
+  if (timeline.error === 'not_found') return <EmptyPlaceholder icon={CircleX} isProblem message={t('session.not_found')} className={cssClasses.fill} />;
+
+  return (
+    <div className={cssClasses.page}>
+      {timeline.error !== null && timeline.items.length === 0 ? (
+        <EmptyPlaceholder icon={CircleX} isProblem message={t('session.load_failed')} className={cssClasses.fill} />
+      ) : timeline.loading ? (
+        <Loading />
+      ) : (
+        <Transcript
+          sessionId={sessionId}
+          timeline={timeline}
+          queued={queued}
+          merges={merges}
+          runningTurnId={session?.runningTurn?.id ?? null}
+          // Whose an archived session was is unknown until it was looked up.
+          author={{ name: isArchived && !session ? t('session.agent') : roleName, provider: account?.provider }}
+          sessions={data.sessions}
+          accounts={accounts}
+          tasks={data.tasks}
+          roles={data.roles}
+          goals={usage?.goals}
+          emptyText={task || isArchived ? t('session.empty_worker') : role === LEAD_ROLE ? t('session.empty_lead', naming) : isDirect ? t('session.empty_direct') : t('session.empty_role', { role: roleName })}
+        />
+      )}
+      <div className={cssClasses.dock}>
+        <LiveRow
+          // A clock that goes on would claim that somebody is watching.
+          turn={isAway ? null : (session?.runningTurn ?? null)}
+          items={timeline.items}
+          progressNote={task?.progressNote ?? null}
+          wait={hasEnded ? [] : wait}
+          workers={workers}
+          paused={!hasEnded && pausedReason !== null ? { projectId: data.project.id, role, name: roleName, reason: pausedReason } : null}
+        />
+        {!task && !hasEnded && <ChatSetup data={data} accounts={accounts} to={recipient} />}
+        {hasEnded || isOff ? (
+          <p className={cssClasses.ended}>{hasEnded ? t('composer.ended') : t('chatSetup.off', { name: roleName })}</p>
+        ) : (
+          <Composer
+            key={recipient}
+            projectId={data.project.id}
+            to={recipient}
+            naming={naming}
+            // Without a team there is nobody else to ask. The switch above leads back to it.
+            picker={isDirect ? undefined : isSending => <AskPicker data={data} to={recipient} disabled={isSending} />}
+            approvals={<ApprovalMenu project={data.project} isFolding />}
+            runningSessionId={session?.runningTurn ? session.id : null}
+            isWaiting={wait.length > 0 || pausedReason !== null}
+            hasWorkers={workers !== null}
+            taskState={task?.state ?? null}
+          />
+        )}
+        <div className={cssClasses.under}>
+          <div className={cssClasses.line}>
+            <PolicyLine project={data.project} task={task} naming={naming} isDirect={isDirect} />
+            {!task && role === LEAD_ROLE && !hasEnded && (
+              <Link className={cssClasses.direct} to={paths.board(data.project.id)} state={NEW_TASK}>
+                <span className={cssClasses.long}>{t('composer.small_change')}</span>
+                <span className={cssClasses.short} aria-hidden>
+                  {t('composer.small_change_short')}
+                </span>
+              </Link>
+            )}
+          </div>
+          {!task && !hasEnded && session?.context && <ContextMeter context={session.context} provider={account?.provider} onNewChat={onNewChat} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ConversationProps {
+  data: ProjectData;
+  /** The Manager, the role that is asked, or the one of the task. */
+  role: string;
+  accounts: readonly AccountView[];
+  /** Null while the Manager or the role that is asked has no session yet. */
+  sessionId: Id | null;
+  /** Undefined for an archived one until it was looked up. */
+  session: SessionView | undefined;
+  /** The snapshot doesn't list it, so nothing about it is live. */
+  isArchived: boolean;
+  /** Asks whether to start the chat over. */
+  onNewChat: () => void;
+}
+
+/** `namedRole`: from the address. Without it and without a session this is the project's own chat. */
+function ProjectPage({ projectId, sessionId, namedRole }: { projectId: Id; sessionId: Id | undefined; namedRole: string | undefined }) {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const overview = useOverview();
+  const { connection } = useConnection();
+  const { project: data, error } = useProject(projectId);
+  const isArchived = data !== null && sessionId !== undefined && !data.sessions.some(row => row.id === sessionId);
+  const archived = useArchivedSession(projectId, isArchived ? sessionId : null);
+  const [asking, setAsking] = React.useState<NewChatAsker>(null);
+
+  // A project that was just added can be opened before the overview has it, so only one that
+  // disappears from there is gone.
+  const isListed = overview?.projects.some(project => project.id === projectId) ?? false;
+  const [wasListed, setWasListed] = React.useState(isListed);
+  if (isListed && !wasListed) setWasListed(true);
+  /** Who answers in the project's own chat. */
+  const ownRole = data?.project.mode === 'direct' && data.direct !== null ? DIRECT_ROLE : LEAD_ROLE;
+  const askedRole = namedRole ?? ownRole;
+  const isRoleGone = data !== null && askedRole !== LEAD_ROLE && !(askedRole === DIRECT_ROLE ? data.direct !== null : data.roles.some(({ name }) => name === askedRole));
+  const isGone = error === 'not_found' || (wasListed && !isListed) || isRoleGone;
+  if (isGone || (error !== null && !data)) {
+    return (
+      <AppFrame title={t('common.app_name')} isStream>
+        <EmptyPlaceholder icon={CircleX} isProblem message={t(isGone ? 'session.not_found' : 'session.load_failed')} className={cssClasses.fill} />
+      </AppFrame>
+    );
+  }
+  if (!data) {
+    return (
+      <AppFrame title={t('session.lead')} projectId={projectId} isStream>
+        <Loading />
+      </AppFrame>
+    );
+  }
+
+  // One address for one conversation, so that the page and what marks it in the side bar agree.
+  if (namedRole === ownRole) return <Navigate to={{ pathname: paths.lead(projectId), search: location.search }} replace state={location.state} />;
+
+  const asked = askedRole === LEAD_ROLE ? data.leadSessionId : data.sessions.find(row => row.endedAt === null && row.role === askedRole && row.taskId === null)?.id;
+  const shownId = sessionId ?? asked ?? null;
+  const session = data.sessions.find(row => row.id === shownId) ?? archived ?? undefined;
+  const task = data.tasks.find(row => row.id === session?.taskId);
+  const hasEnded = isArchived || (session !== undefined && session.endedAt !== null);
+  const role = session?.role ?? askedRole;
+  const { key, reason } = hasEnded ? { key: 'session.state.ended' } : stateOf(data, session, task, role);
+  const title = task?.title ?? (hasEnded ? (session?.title ?? t('session.earlier')) : roleNameOf(data.roles, role, t));
+
+  return (
+    <AppFrame
+      title={title}
+      // Away from the PC nobody knows what the agent does now.
+      subtitle={connection === 'offline' ? data.project.name : t('session.subtitle', { project: data.project.name, state: t(key, { reason }) })}
+      tools={<Actions data={data} chatRole={session && !task && !hasEnded ? role : null} asking={asking} setAsking={setAsking} />}
+      projectId={projectId}
+      isStream
+      // The Chat tab and the switch above the composer say whose the project's own chat is. Any other one has to be named.
+      isTitleShown={sessionId !== undefined || namedRole !== undefined}
+    >
+      {/* A new session starts with its own scroll position. */}
+      <Conversation
+        key={shownId ?? role}
+        data={data}
+        role={role}
+        accounts={overview?.accounts ?? []}
+        sessionId={shownId}
+        session={session}
+        isArchived={isArchived}
+        onNewChat={() => setAsking('meter')}
+      />
+    </AppFrame>
+  );
+}
+
+/** The project's own chat, with its Manager or an agent alone, or the conversation with `:role`, or with the agent of `:sessionId`. */
+export function Project() {
+  const { projectId = '', sessionId, role } = useParams<{ projectId: string; sessionId: string; role: string }>();
+  return <ProjectPage key={projectId} projectId={projectId} sessionId={sessionId} namedRole={role} />;
+}

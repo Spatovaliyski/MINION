@@ -1,0 +1,29 @@
+@use 'styles/variables' as *;
+
+.warning {
+  padding: $space-md $space-lg;
+  border-radius: $radius-lg;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+  font-weight: $weight-medium;
+}
+
+.accounts {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+
+  > svg {
+    flex: none;
+    margin-top: $space-2xs * 0.5;
+  }
+}

@@ -1,0 +1,53 @@
+@use 'styles/variables' as *;
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+  line-height: 1.5;
+}
+
+.hint {
+  color: $color-ink-subtle;
+}
+
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+}
+
+// Beside the buttons that it explains.
+.blocked {
+  flex: 1;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.problem {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  padding: $space-md;
+  border-radius: $radius-lg;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+}
+
+.reason {
+  font-size: $font-sm;
+  overflow-wrap: anywhere;
+}
+
+.roles {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.add {
+  align-self: flex-start;
+}

@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "ask": ["Bash(pnpm test)", "PowerShell(pnpm test)"]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/ask-before-full-tests.mjs"]
+          }
+        ]
+      }
+    ]
+  }
+}

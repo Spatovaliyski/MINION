@@ -1,0 +1,69 @@
+@use 'styles/variables' as *;
+
+// Keep both in sync with components/ProjectGraph, which keeps the map clear of the panel.
+$panel-width: $drawer-width;
+$sheet-share: 55%;
+
+.panel {
+  position: absolute;
+  top: $space-md;
+  right: $space-md;
+  bottom: $space-md;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: $panel-width;
+  background: $brain-panel;
+  border: $border-width solid $brain-panel-border;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-overlay;
+
+  @include compact {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    height: $sheet-share;
+    // With the keyboard open there is little left, and what was found matters more than the map.
+    min-height: min(100%, #{$code-max-height});
+    border-width: $border-width 0 0;
+    border-radius: $radius-xl $radius-xl 0 0;
+  }
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  padding: $space-md $space-sm $space-sm $space-lg;
+}
+
+.names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-xs;
+  min-width: 0;
+}
+
+.title {
+  color: $brain-title;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+  overflow-wrap: anywhere;
+
+  // It takes the keyboard only so that a reader goes on here. There is nothing to press.
+  &:focus-visible {
+    outline: none;
+  }
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 $space-lg $space-lg;
+}

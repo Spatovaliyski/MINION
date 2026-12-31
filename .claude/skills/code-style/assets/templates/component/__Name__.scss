@@ -1,0 +1,11 @@
+@import '{{styleTokens}}';
+
+.wrapper {
+  display: flex;
+  align-items: center;
+  gap: $space-md;
+}
+
+.title {
+  flex: 1;
+}

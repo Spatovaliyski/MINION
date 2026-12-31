@@ -1,0 +1,17 @@
+{
+  "name": "@orc/git",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@orc/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@orc/platform": "workspace:*"
+  }
+}

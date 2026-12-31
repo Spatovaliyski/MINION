@@ -1,0 +1,17 @@
+{
+  "name": "@orc/core",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@orc/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "5.0.1"
+  }
+}

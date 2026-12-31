@@ -1,0 +1,56 @@
+/** What the preview of the owner's app may do. The page in it is treated like any page of the web. */
+
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+/** Names and addresses under which a program on this computer is reached. */
+const LOOPBACK = /^(localhost\.?|.+\.localhost\.?|127(\.\d+){3}|0\.0\.0\.0|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\])$/i;
+/** Enough to tell which page it was. An address can be made as long as a page likes. */
+const SHOWN_ADDRESS_CHARS = 200;
+
+const parse = (text: string): URL | null => {
+  try {
+    return new URL(text);
+  } catch {
+    return null;
+  }
+};
+
+const isWeb = (url: URL): boolean => url.protocol === 'http:' || url.protocol === 'https:';
+
+/**
+ * Reads what the owner typed as the address of their app. A dev server speaks plain HTTP, so that
+ * is what a missing scheme means. Null for anything but a web page, and for a name with a password.
+ */
+export const parsePreviewAddress = (text: string): string | null => {
+  const trimmed = text.trim();
+  if (trimmed === '' || /\s/.test(trimmed)) return null;
+  const url = parse(HAS_SCHEME.test(trimmed) ? trimmed : `http://${trimmed}`);
+  return url && isWeb(url) && url.username === '' && url.password === '' ? url.href : null;
+};
+
+const portOf = (url: URL): string => url.port || (url.protocol === 'https:' || url.protocol === 'wss:' ? '443' : '80');
+
+/** Whether an address leads to the MINION that the window shows, by whatever name. */
+export const isMinionAddress = (address: string, minionOrigin: string): boolean => {
+  const url = parse(address);
+  const minion = parse(minionOrigin);
+  if (!url || !minion || portOf(url) !== portOf(minion)) return false;
+  return url.hostname === minion.hostname || (LOOPBACK.test(url.hostname) && LOOPBACK.test(minion.hostname));
+};
+
+/** Every request of the previewed page. It has no cookie of MINION, and it gets no way to knock there either. */
+export const mayRequest = (address: string, minionOrigin: string): boolean => /^(https?|wss?|data|blob):/i.test(address) && !isMinionAddress(address, minionOrigin);
+
+/** Where the page may go by itself. A frame inside it may also hold what never leaves the page. */
+export const mayNavigate = (address: string, isMainFrame: boolean, minionOrigin: string): boolean => {
+  if (!isMainFrame && /^(about|data|blob):/i.test(address)) return true;
+  const url = parse(address);
+  return url !== null && isWeb(url) && !isMinionAddress(address, minionOrigin);
+};
+
+/** The page's address as it goes into the message: without query and fragment, which can hold tokens. */
+export const shownAddress = (address: string): string => {
+  const url = parse(address);
+  if (!url) return '';
+  const shown = `${url.origin}${url.pathname}`;
+  return shown.length > SHOWN_ADDRESS_CHARS ? `${shown.slice(0, SHOWN_ADDRESS_CHARS)}…` : shown;
+};

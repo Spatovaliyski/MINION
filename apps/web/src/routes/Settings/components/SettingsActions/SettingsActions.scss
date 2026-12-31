@@ -1,0 +1,14 @@
+@use 'styles/variables' as *;
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: $space-sm;
+}
+
+.slot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-sm;
+}

@@ -1,0 +1,169 @@
+import { query, type EffortLevel, type HookCallback, type Options, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { MCP_SERVER_NAME, type Approve, type ProviderAccount, type TurnRequest } from '@orc/contracts';
+import { checkToolCall, TEAM_TOOLS, toolsFor } from './guard.ts';
+import type { Child } from './spawn.ts';
+import { approvalDetail } from './translate.ts';
+
+export interface Launch {
+  exe: string;
+  env: Record<string, string>;
+  child: Child;
+}
+
+const baseOptions = ({ exe, env, child }: Launch) =>
+  ({
+    pathToClaudeCodeExecutable: exe,
+    spawnClaudeCodeProcess: options => child.spawn(options),
+    env,
+    // Nothing from the worktree, the project or the user's own folder: hooks and settings of a
+    // repository would run without a trust question.
+    settingSources: [],
+    strictMcpConfig: true,
+    skills: [],
+  }) satisfies Options;
+
+/** For a turn that only answers. Claude Code isn't offered any tool then, so this is the second lock. */
+const NO_TOOLS = { decision: 'deny', reason: 'This turn has no tools. Answer with text only.' } as const;
+
+/** Has to be said for a resumed session: without a model it goes on with the one it was saved with. */
+const USUAL_MODEL = 'default';
+
+/** What Claude Code takes. A level of another provider must not end the turn. */
+const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'] satisfies EffortLevel[];
+
+export interface TurnLaunch extends Launch {
+  request: TurnRequest;
+  approve: Approve;
+  /** Limit what commands can write. Only where Claude Code has a sandbox. */
+  commandSandbox: boolean;
+  /** The app's own folder. */
+  dataDir: string;
+  tempDir: string;
+  abort: AbortController;
+}
+
+export const turnOptions = (launch: TurnLaunch): Options => {
+  const { request, approve, abort } = launch;
+  const { access, cwd, mcp, isDirect = false } = request;
+  const isAutoReviewed = access === 'write' && request.isAutoReviewed === true;
+  const model = request.model ?? (request.resumeRef ? USUAL_MODEL : undefined);
+  const guarded = { access, isDirect, root: cwd, accountDir: request.account.homeDir, dataDir: launch.dataDir, tempDir: launch.tempDir };
+  // The shell keeps its folder between commands. Only the hook is told which one it is, and the
+  // question for the owner comes after it, with the same call id.
+  const shellFolders = new Map<string, string>();
+  const forgetFolder: HookCallback = async input => {
+    if ('tool_use_id' in input && input.tool_use_id) shellFolders.delete(input.tool_use_id);
+    return {};
+  };
+
+  return {
+    ...baseOptions(launch),
+    cwd,
+    abortController: abort,
+    ...(request.resumeRef ? { resume: request.resumeRef } : {}),
+    ...(model ? { model } : {}),
+    ...(request.effort !== undefined && EFFORTS.includes(request.effort) ? { effort: request.effort as EffortLevel } : {}),
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: request.instructions },
+    tools: mcp ? toolsFor(access, isDirect) : [],
+    allowedTools: mcp ? [`${TEAM_TOOLS}*`] : [],
+    ...(access === 'full'
+      ? { permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true }
+      : { permissionMode: isAutoReviewed ? 'auto' : access === 'write' ? 'acceptEdits' : 'default' }),
+    // Behind a gateway without that check the owner decides, in place of a refusal nobody sees.
+    ...(isAutoReviewed ? { askWhenAutoModeCannotCheck: true } : {}),
+    includePartialMessages: true,
+    // Prompts contain text from other agents, so `@file` and `/command` in them stay plain text.
+    verbatimPrompts: true,
+    mcpServers: mcp
+      ? {
+          [MCP_SERVER_NAME]: {
+            type: 'http',
+            url: mcp.url,
+            headers: { Authorization: `Bearer ${mcp.token}` },
+            // Otherwise an agent has to search for submit_result before it can see it.
+            alwaysLoad: true,
+          },
+        }
+      : {},
+    // The other way of sending them puts the token on the command line.
+    mcpServersDelivery: 'initialize',
+    ...(launch.commandSandbox && access === 'write'
+      ? {
+          sandbox: { enabled: true, failIfUnavailable: true, filesystem: { denyWrite: gitFolders(cwd, isDirect), denyRead: accountSecrets(request.account) } },
+          // Holds no secrets, and the oldest supported version can't read it from stdin.
+          settingsDelivery: 'argv' as const,
+        }
+      : {}),
+    hooks: {
+      PreToolUse: [
+        {
+          hooks: [
+            async input => {
+              if (input.hook_event_name !== 'PreToolUse') return {};
+              // An error in a hook would let the call through.
+              const verdict = !mcp ? NO_TOOLS : await checkToolCall(guarded, input.tool_name, input.tool_input, input.cwd || cwd).catch(
+                () => ({ decision: 'deny', reason: 'The call could not be checked.' }) as const,
+              );
+              if (verdict?.decision !== 'deny' && input.cwd) shellFolders.set(input.tool_use_id, input.cwd);
+              if (!verdict) return {};
+              return {
+                hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: verdict.decision,
+                  permissionDecisionReason: verdict.reason,
+                },
+              };
+            },
+          ],
+        },
+      ],
+      // For the calls nobody is asked about.
+      PostToolUse: [{ hooks: [forgetFolder] }],
+      PostToolUseFailure: [{ hooks: [forgetFolder] }],
+    },
+    canUseTool: async (tool, input, { signal, title, toolUseID, suppressAlwaysAllowRule }) => {
+      const folder = shellFolders.get(toolUseID) ?? null;
+      shellFolders.delete(toolUseID);
+      if (!mcp) return { behavior: 'deny', message: NO_TOOLS.reason };
+      // The hook has refused these already. Not even full access or the owner may let one through.
+      if (tool.startsWith('mcp__') && !tool.startsWith(TEAM_TOOLS)) return { behavior: 'deny', message: `${tool} is not available here.` };
+      // Team tools are allowed above already. The owner must never be asked about them.
+      if (access === 'full' || tool.startsWith(TEAM_TOOLS)) return { behavior: 'allow', decisionClassification: 'config' };
+      const ended = AbortSignal.any([signal, abort.signal]);
+      const detail = approvalDetail(tool, input, folder);
+      if (suppressAlwaysAllowRule && detail.kind === 'command') delete detail.shell;
+      const answer = await approve({
+        turnId: request.turnId,
+        title: title ?? `Claude wants to use ${tool}`,
+        detail,
+        signal: ended,
+      }).catch(() => 'deny' as const);
+      return answer === 'allow' && !ended.aborted ? { behavior: 'allow' } : { behavior: 'deny', message: 'Denied by the owner.' };
+    },
+  };
+};
+
+/**
+ * What of Git's own folder no command may change. The owner can ask an agent without a team for a commit, so
+ * there it is only what Git would run or obey later, outside the sandbox.
+ */
+const gitFolders = (cwd: string, isDirect: boolean): string[] => (isDirect ? ['.git/hooks', '.git/config'] : ['.git']).map(name => `${cwd}/${name}`);
+
+const accountSecrets = (account: ProviderAccount): string[] => ['.credentials.json', 'api-key', 'anthropic'].map(name => `${account.homeDir}/${name}`);
+
+/** Starts Claude Code without sending it a prompt, so it answers questions about the account and uses no quota. */
+export const openStatusSession = (launch: Launch, cwd: string) => {
+  let release = () => {};
+  const held = new Promise<void>(resolve => (release = resolve));
+  async function* noPrompt(): AsyncGenerator<SDKUserMessage> {
+    await held;
+  }
+  const session = query({ prompt: noPrompt(), options: { ...baseOptions(launch), cwd, tools: [], persistSession: false } });
+  return {
+    session,
+    close: () => {
+      release();
+      session.close();
+    },
+  };
+};

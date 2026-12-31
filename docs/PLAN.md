@@ -1,0 +1,255 @@
+# MINION: build plan
+
+**Status:** approved 29 December 2026; all six stages, without stopping at a checkpoint
+**Based on:** the first spec (draft v2), two UI images, the `code-style` skill, and probes run against the real packages. The spec, the images, the probes and the build notes are not part of this repository
+
+## 1. What we're building
+
+A web app that runs on your PC and controls a team of Claude Code and Codex agents. You open it in a browser at your desk, or on your phone from anywhere.
+
+### Decided
+
+| Topic | Decision |
+| --- | --- |
+| Form | Web app served by a local daemon. The UI stays independent of the browser shell, so a desktop app can wrap it later (spec M7) |
+| Reach | Works from anywhere, including mobile data, but only on devices you have paired |
+| Layout | On the desktop one title row across the window, below it a side bar, the page and the workstation column, which starts open on Chat only; a single-column layout with a bottom bar on phones |
+| Our own app | We build our own local app instead of using or forking `OrchestratorInc/agent-orchestrator`, so features can be tailored. We borrow ideas from it where they fit |
+| Local first | Everything works on the PC first. Phone pairing comes after the team works and holds nothing up |
+| Name | MINION since 29 December 2026; "Orchestrator" in older notes is the same app. It has its own mark, not the name or logo in the images |
+| Repository | `github.com/Spatovaliyski/MINION`, public, begun anew without the earlier history. Keep local folder names, account names and other personal details out of it |
+| Claude Code | Use the copy already on this PC (2.1.358, managed by the Claude app). Look it up at every start, because its folder contains the version. You can choose another copy in settings |
+
+## 2. Access from your phone
+
+The daemon keeps listening on `127.0.0.1` only, as the spec requires. A private network carries the connection to your phone.
+
+**Since 30 December 2026** there is one exception, off by default: the home network address for other PCs (Settings, Home network). It has a port of its own (main port + 20), speaks HTTPS only, with a certificate that each PC trusts once and that is no authority, takes connections from the same network only, and gives paired PCs the rights of a phone. Not tried with a real second PC yet.
+
+- **Default: Tailscale.** Installed on the PC and the phone, it gives the app a private HTTPS address that works on any network. Strangers can't reach that address. It isn't installed on this PC yet. You would install it and sign in yourself.
+- **Alternative: a tunnel with a login page**, such as Cloudflare Tunnel with Access. Nothing to install on the phone, but the login page is on the public internet. The daemon only needs a different allowed address, so we can switch later.
+
+Either way, these rules apply:
+
+1. Each device is paired once with a QR code shown on the PC. Its token is stored only as a hash, and you can revoke any device in settings.
+2. The daemon accepts only the addresses you allow, checked on every request and socket.
+3. A phone can chat, answer questions, approve, stop agents and merge. **Adding accounts, changing the approval mode, allowing a command for good and pairing devices work only on the PC.**
+4. The device token lives in an `HttpOnly` cookie that page scripts can't read, which also follows the skill's "no tokens in storage" rule. On the PC the app gets its own local name (such as `orchestrator.localhost`), so test servers started by agents on `localhost` don't receive that cookie. To be tested in stage 2.
+5. The PC has to be on and awake. The app shows clearly when it can't be reached.
+
+## 3. Changes to the spec
+
+The probes suggested about 50 corrections. These change the design:
+
+| # | Change | Why |
+| --- | --- | --- |
+| 1 | New `packages/contracts` with all types and schemas, fixed before parallel work starts | Lets agents build packages at the same time without guessing |
+| 2 | `submit_result` only records the submission. The daemon commits and starts gates after the turn ends | Otherwise an agent can edit files while its tests run |
+| 3 | The daemon makes the commits | Git data for a worktree lies outside the agent's sandbox, and no work is lost on a limit or crash |
+| 4 | Stop creates an `owner_paused` hold | Otherwise the scheduler restarts the task at once |
+| 5 | Merging never overwrites uncommitted work in your own checkout. If files overlap, the merge waits and names them | The base branch is usually open in your editor |
+| 6 | Changes to test scripts or test configuration need your approval. So does every merge in a project without gates | An agent could make `pnpm test` always pass |
+| 7 | New lead tools: `get_diff`, `answer_worker` | The lead had no way to answer workers, or to review diffs on Claude |
+| 8 | One slot is always kept for the lead; one to three for workers | The spec's formula shrinks as agents use memory |
+| 9 | Claude runs with `settingSources: []`, an explicit tool list and a minimal environment | A repository's own hooks and settings would otherwise load without a trust prompt |
+| 10 | Codex write tasks start only when the sandbox reports `workspaceWrite` | On Windows, a new account folder silently becomes read-only |
+| 11 | Codex's own subagents are turned off | They would bypass the board, scheduler and quota rules |
+| 12 | Basic crash recovery moves from M5 to M1 | Every later stage depends on it |
+| 13 | `text_delta` event for live text, plus paged session history | Without them, text doesn't stream and old chat never loads |
+| 14 | When a worker asks to run a command, you can always allow exactly that command, in the same shell and folder, for all tasks of the project. Commands that name `.git` ask every time, and the project settings list the allowed ones, where you can delete them. An allowed command can still run a script that the agent has changed | The only other way to fewer questions was full access |
+| 15 | A task that rightly changed nothing ends as `closed`, without gates and without a merge. New lead tool: `close_task` | It has no commit, so "gates passed" and "merged" would both be untrue |
+| 16 | A task can be a report: it only reads the project, hands in a text and ends as `accepted`. New lead tool: `accept_report` | Finding something out is work too. It counts as done and is passed on, so `closed` would be untrue as well |
+
+Minimum Codex version: 0.162.1, which is what you have. Types come from 0.180.0.
+
+## 4. UI
+
+From the images: the sidebar, lead chat, workstation rail and brain graph. The same visual language is extended to the screens they don't show: Board, Team map, Settings > Accounts, first start, "Needs you", approvals and the phone layout.
+
+Where the images and spec disagree, the spec wins:
+
+- **Counted progress.** "3 of 7 tasks merged" instead of "15%".
+- **Say why something waits**, for example "Codex Work at 97%, resets 01:22".
+- **One title row**, from 960px, in the browser and the desktop app alike: the MINION name, the side bar button, the project, its tabs, progress and the workstation button. In the desktop app it is the title bar too, with the window buttons on the same middle line and nothing of the page under them.
+- **The side bar has two sizes** and is never hidden: in full, or a strip of icons that still shows which project needs you. Its button stays in the same place, and the choice is remembered.
+- **"Needs you"** gets its own strip at the top of the page, only when something is waiting.
+- **Keys.** Ctrl+K (Cmd+K on a Mac) searches pages, projects, roles, open tasks and common actions; it only opens places. N goes to the next entry of the "Needs you" list, in its order, and round again. ? lists the keys, as does the button beside Settings. N and ? do nothing while you type or a window is open, no key works with a modifier of the browser or the system, and no key approves, deletes or sends anything.
+- **A merge that waits for you** also stands at the end of the Manager chat, with its two answers and a way to its changes.
+- **"Lead" instead of "Project CEO"**, and the computer name instead of an app login, because there are no app accounts.
+- **Usage bars** turn amber at 80% and red at 97%, always with text that says what it means.
+- **Pictures are the only attachments.** The image has a paperclip and the spec has nothing behind it. You can attach pictures, and no other files (see "Pictures" in section 5).
+
+Since 30 December 2026 the look follows the design handoff: colour says whose move it is, and pages share one title and one left edge. The values are in `apps/web/src/styles/variables.scss`.
+
+The brain graph comes earlier than in the spec (M9), because you included it as expected UI. It draws real data: indexed files, features and skills.
+
+### Style profile for the `code-style` skill
+
+This becomes `.ai/style-profile.md`. Source root is `apps/web/src`.
+
+| Slot | Value |
+| --- | --- |
+| appId | `minion` |
+| servicesDir, configModule | `services`, `config` |
+| router | `react-router` 8 |
+| designSystem | local `components/ui`, with icons from `lucide-react` |
+| styleTokens | `styles/variables.scss`. Plain `.scss` class maps work through a small Vite plugin |
+| toast, i18n | `hooks/useToast`, `react-i18next` |
+| apiBase | `utils/http`, `HttpClient` |
+| tests | Vitest and Testing Library (`vi` instead of `jest`) |
+
+**One exception to the skill's "no global state library" rule:** the spec calls for Zustand and TanStack Query. I'd leave both out and follow the skill: one event-stream provider with reader hooks. Fewer dependencies, and it matches how you write code.
+
+## 5. The team (what the owner described)
+
+You add a project and talk to its Manager instead of opening Claude Code or Codex. The rest follows from what you assigned.
+
+| Part | How it works |
+| --- | --- |
+| **Adding a project** | From a folder that is a Git repository, on the PC only. Or MINION clones one first: from an https or SSH address (http and git:// work too) into a new folder, one clone at a time, with a button to stop it. Other kinds of address are refused, so that none can run a program, and so is one with a password or token in it. Git asks no questions: your own Git setup signs you in, or the page says why it could not. A clone that fails or is stopped leaves nothing behind. Or MINION makes a folder a repository with a first commit (or gives one that has no commit its first), after you have seen the list: files that look like keys or passwords (by name), files over 10 MB unless you want them, folders that tools fill again such as `node_modules`, repositories inside it and links that lead out stay out and go into `.gitignore`. A `.gitignore` of yours counts. When the files have changed since you looked, you are shown the new list. Neither way works inside a hidden folder of your home folder or inside the data of MINION, and your home folder itself is never made a repository |
+| **Ready-made team** | A new project starts with a Manager, Designer, Developer and Tester. You can rename, add or remove roles, or let MINION and one agent suggest a team that fits the project |
+| **Assignment** | Each role has accounts in a fallback order, and each account in it a model from the list its provider gives. The latest models come first, and those that a newer one replaced are in a second list, "Older models". Codex says itself what was replaced; Claude Code lists only its latest, so MINION knows the older names (`packages/provider-claude/src/models.ts`). The Manager is told only of the latest. "Auto" lets the Manager pick one of these for each task, which then goes to an account that has it if one is free, and "usual model" leaves it to the provider. Next to the model is its effort, as far as the model offers levels; a level the model of a turn lacks is left out. The scheduler uses exactly that and never picks an account you did not assign to the role |
+| **Rules** | Each role has its own rules, and each project has rules for everyone. The app adds them to every session. The repository's own `AGENTS.md` goes along too, and a file in `.ai/rules` is offered to the work it fits. A task that changes these files, `CLAUDE.md`, `.claude`, `.agents` or a skill always needs your approval. A review names the rules in `.ai/rules` whose files were changed, because they may be out of date. An agent can write these files from the code, or from notes you choose on the Memory page: both open a task that you send yourself |
+| **Manager** | The spec calls this role the lead. The UI says "Manager". It plans and delegates and has no tools to edit files. It splits a goal only where parts can run at the same time or need another role, because every task costs a session, a run of all checks and an approval |
+| **What wakes the Manager** | A message from you, a question of a worker, the answer of a role it asked, a task to review, the end of a task it marked because the rest of the plan depends on it, your cancelling of a task that others depend on, and the end of the last task of a goal with several, however it ended. A message from you while its tasks go on belongs to the same goal. All other news waits for its next turn: tasks that depend on a merged one start by themselves, and a task that stopped waits for you, not for the Manager |
+| **Pictures** | You can paste, drop or pick pictures into a message to the Manager or a role, or into a task you add, on the PC and on a paired device. PNG, JPEG, WebP and GIF, checked by their content; five at most, 5 MB each and 10 MB together. The page makes a larger one, such as a phone's photo, smaller first. The agent gets them inside its prompt (an image block for Claude, an image item for Codex), never as a file to read, and once per conversation. A new conversation of a task gets the task's pictures again; a new chat is only told that there were some. When the provider refuses them twice, they are left out and you are told. The Manager can't pass a picture on to a task it creates, and is told to describe it there. The files are in the app's data folder, served only to paired devices, and go when their message or task goes |
+| **Marking a spot** | In the desktop app, a button beside the paperclip of the Manager or a role chat opens a preview of your app at an address you type, such as a dev server. You press "Mark a spot", click in a screenshot of it and write a note. The screenshot with the spot ringed, the note, and one line saying where the spot is go into that message box. Nothing is sent until you press Send there, and you can take it off or choose another recipient first. A browser and a phone have no such button, since a web page can't read another one. The previewed page is treated as untrusted: it has its own storage in memory, without MINION's cookies, and no preload; permissions, downloads, new windows, anything but web pages and every request to MINION are refused. The mark is drawn in a window of MINION, so the page can neither place one nor read the note. The address is remembered for each project, on this computer. When the window shows another computer's MINION, the preview still opens from this computer, so `localhost` means this one, and it says so |
+| **Small changes** | You can give one clear change straight to a role, from the chat or the board. Only what to do is needed. The Manager doesn't plan it. Checks, review and merge are the same as for any other task |
+| **Approvals** | A menu in the message box, and in the project settings, chooses who decides when an agent that writes wants more than its normal tools and folder. **Ask for approval:** you. **Approve for me:** the safety check built into Claude Code (`auto` mode) or Codex (`auto_review`). It refuses what it finds risky, and only what it can't decide comes to you; Claude's check uses extra tokens. MINION's own limits stay as they are: no file tool writes outside the folder, and for Claude a command that names `.git` still asks you. **Full access:** nobody, without a sandbox, and MINION asks once before it turns this on. It counts for the whole project from each agent's next turn, only the PC can change it, and it has nothing to do with merges |
+| **An agent without a team** | A switch above the message box chooses who answers in the project's chat: the team, or one agent alone. It is saved for the project, so the phone and the PC show the same. The agent is meant to be like a session in Claude Code or Codex: it works in the project's own folder, makes no tasks, and runs through no checks, review or merge. It leaves its changes uncommitted until you ask for a commit. It gets your messages as you wrote them, few instructions, the repository's own rules, the notes, and tools to search the project and the notes. It asks as the approval mode says, like a worker. A new chat starts blank, without a summary. It has its own accounts, model and effort, which begin as the Manager's. It takes a slot of the Managers and doesn't count towards the turns of the hour. What the other side has begun goes on when you switch, so both can work at once. Only the PC can choose it for the first time in a project. Not there: subagents, skills, slash commands and hooks of your own setup |
+| **Switching members off** | Beside that switch you see who works, and change for each member whether it is on, its account, model and effort, without leaving the chat. All of it counts from the next turn. A member that is off finishes the turn it is in, then its tasks wait and nobody can ask it or give it a task. A Manager in the middle of a chat is told with its next turn, which this alone does not cause. The Manager can't be switched off |
+| **Who reviews** | The Manager reads each result before you do, unless you switch that off. The switch in the project's settings counts at once, for all open tasks of the project and for new ones, also in the middle of a review. A single task can differ: in its form or its panel. Off means that the result comes straight to you, whatever the merge policy says, and the Manager is not woken for it. The Manager's review is estimated to use about 20 % more tokens. Where work merges by itself, "on" means that nobody reviews it. There, and where the Manager merges, only the PC can switch it on again |
+| **How full a chat is** | The Manager chat and the chats with other roles show how much of the model's context window the last request and its answer take, with a button for a new chat. It is the size as it stands, never a total of the session, and changes when a turn ends. Where the provider does not say, the chat says that instead of a number. Agents get no extra text for it |
+| **Writing to a worker** | It reads your message in its next turn, and nothing is merged before that. A message to a task in review sends it back. While a task is being merged, messages are refused |
+| **Designer** | Writes design notes and mock-ups into the project as normal tasks, when the look or the flow is still undecided and more than one screen depends on it. Developer tasks can depend on them |
+| **Parallel projects** | Every project has its own Manager and team. Managers of different projects can work at the same time, and worker slots are shared fairly |
+| **Memory** | The team keeps notes that survive sessions and account changes |
+| **Token use** | Stored for every turn whose provider reports it. A task shows what its workers have used. A goal shows its totals below its message in the Manager chat, and a project on its Project page, where the latest goals are listed too, as new input, input reused from the provider's cache and output, never as one number or as money. Both split them into Manager, the Manager's reviews (turns it was woken for only to review), workers and chats with other roles. A goal begins with your first message to the Manager after the tasks of the one before are done, so a question it asks back before planning is part of it, as is one you asked in between. Its line stands below the last message you wrote to the Manager before it planned the first task. It has the tasks the Manager creates for it, its turns on them, and the turns that answer a question of it or of its workers. Your own tasks, your own chats with other roles and turns from before goals were counted are part of no goal, and are in the project's total only. A total with a turn whose provider said nothing is marked incomplete. A turn that was stopped or broke off may be counted only in part. Not counted: a turn until it ends, Claude's calls on the side such as summing up a long chat, and the question for a team suggestion, which belongs to no project yet. Agents get no extra text for it |
+| **Notifications** | The system tells you when something newly needs you and when a goal is done: from the desktop app, also while its window is closed to the tray or shows another computer's MINION, and from an open browser tab. The app does so until you switch it off in Settings, a browser only after you switched it on there. Phones get none yet. Needs you: what the "Needs you" panel lists, apart from a merge you declined and a pause you made, and also a signed-out account, an account that needs a check, and work that waits for a usage limit or for disk space or memory. A goal is done when at least one of its tasks was finished and not cancelled, none is open, the Manager is idle with nothing waiting for it, and no question of the goal is open; the database notes it once. Each thing is told once, and the app or browser remembers it, so a reload, restart or reconnect says nothing again. A task or account that gets into that state a second time is told again. A wait for a usage limit or a budget is told once for each end that is named, and once a day where the provider names none. A new browser is not told of what is already there. Nothing is told of what you look at: with the window in front and used in the last three minutes, that is what the bar lists, the end of a goal in its project, and what concerns an account on the accounts page. What arrives together makes one notification, and there is at most one in ten seconds. A press brings up the window at the place. A notification can show on a lock screen, so it says only what kind of thing happened and the project's name. Agents get no extra text for it |
+
+**Memory rules**
+
+- Two levels: notes for one project, on its Memory page, and notes for all projects (how you like things done), in Settings. A project's page shows only its own; its agents get both.
+- Agents save project notes with a team tool. Only you can add or approve a note for all projects. What agents propose for all projects waits in Settings too, and "Needs you" leads there.
+- Each note shows who wrote it, when, and from which task. You can edit, pin or delete it.
+- Notes are given to agents as information, never as rules or permissions, because an agent can write something wrong.
+- Pinned notes and the few that share words with the work go into each session, within a fixed size. The rest can be searched.
+
+**Needed for stage 4, missing from the contracts today**
+
+1. Memory: a table, team tools to save and search notes, routes and a screen.
+2. A display title for roles, project-wide rules and the team templates.
+3. More than one Manager at a time. Today all projects share a single lead slot.
+4. Fair sharing of worker slots between projects. Today only priority and age count.
+
+## 6. Stages
+
+Each stage ends with something you can open and try.
+
+| Stage | Spec | You can try | Done when |
+| --- | --- | --- | --- |
+| **1. Foundation** | M0 | Nothing visible yet | Contracts, database, state machine, scheduler and fake agent pass their tests |
+| **2. One agent** | M1 | Chat with one agent in the real UI | You close the browser mid-turn, reopen it and see everything |
+| **3. Accounts** | M2 | Add accounts and see quota | Each card shows the right login and quota; your existing logins are unchanged |
+| **4. Team** | M3, plus memory | Add two projects and give each Manager a goal | Each goal becomes tasks for the assigned roles, on two providers in parallel. No Manager changed a file, and a new session knows what an earlier one saved |
+| **4b. Phone** | | Pair your phone and open the app on it | A paired phone works on mobile data |
+| **5. Gates and merging** | M4 | Review and merge | A task that breaks a test can't reach the base branch |
+| **6. Brain** | M6, part of M9 | The graph from your image | Search finds the right files, and the graph draws a real project smoothly |
+
+Nothing merges without gates.
+
+**Later:** the rest of M5, the desktop app (M7), sharing (M8) and phone notifications.
+
+### States of a task
+
+| State | Meaning | Leads to |
+| --- | --- | --- |
+| `ready` | Waits for its turn, a dependency, an answer or an account | `running` |
+| `running` | Its worker is at work | `verifying` after a submission, `review` with a report, else `ready` (also when it has not read a message from you yet) or `needs_owner` |
+| `verifying` | The gates run on its commit | `review`, `ready` after a failure or when you wrote to its worker meanwhile, `needs_owner` |
+| `review` | The Manager looks at it unless you review it yourself, and you where your approval is needed | `merging`, `closed`, `accepted`, `ready` when changes are wanted or you write to its worker |
+| `merging` | Merged with the latest base branch. Checked again only when that gave a new commit | `merged`, `ready`, `needs_owner` |
+| `needs_owner` | Only you can say how it goes on | `ready` |
+| `merged` | Its work is on the base branch | the end |
+| `closed` | It changed nothing and the result was accepted | the end |
+| `accepted` | Its report was accepted | the end |
+| `cancelled` | Dropped. What there was stays on its branch | the end |
+
+Every state before the four ends also leads to `cancelled`, except once a merge is recorded.
+
+**A task without a commit** goes from `verifying` straight to `review`. No gate runs, there is nothing to approve, and the merge policy makes no difference. The Manager, or you where you review, reads the summary and closes the task or requests changes. A commit that the base branch already has doesn't count as the task's own. Closing is refused when files or commits have turned up since the submission. Files that Git ignores go with the folder, as after a merge, and the Manager is told so. Tasks that depend on a closed one can start. It counts neither as merged nor in the total.
+
+**A report** is decided when the task is created, and stays one. Its worker reads the project's own folder, as the Manager does, with read access whatever its role or the project allows. So it sees changes you have not committed, and roles that may not write can take one. There is no branch, folder, commit, gate or merge, and the database refuses them. The Manager or you accept exactly the report that was read, whatever the merge policy says, or request changes. It can't be closed. Tasks that depend on it start then, and get the whole text in their first message. It counts as done and in the total.
+
+### Improvements from the comparison
+
+From a comparison with `OrchestratorInc/agent-orchestrator`.
+
+| Stage | Change |
+| --- | --- |
+| 3 | End a turn that has gone silent, instead of letting it hold its slot and account for hours |
+| 3 | A heartbeat the page can see, so a dead connection is noticed and repaired |
+| 3 | One lock per Claude account for status and quota checks, and none in a separate process while a turn runs. Overlapping checks may sign an account out |
+| 3 | Agents don't get the connectors of your Claude or ChatGPT login, such as GitHub. They could bypass the gates |
+| 3 | A quota window for one model blocks only that model |
+| 3 | Run a real command in the Codex sandbox before giving it work |
+| 3 | The app name lives in one place, so renaming stays cheap |
+| 4 | Setup of a new worktree gets a timeout and a clear failure |
+| 4 | Copying ignored files such as `.env` into worktrees is possible but off. You choose the files per project |
+| 4 | Three identical start failures block that account and model until something changes. Three unexplained interruptions send a task to you |
+| 4 | Git settings for long paths go through the environment, not into your repository's config |
+| 4b | Automatic merging and adding projects can be changed only on the PC. Single merges can still be approved on the phone |
+| 4b | Phone access shows as on only after a request has really come back through the public address |
+| 5 | A failed check goes back to the worker and doesn't wake the Manager. When the worker has no passes left, the task waits for you |
+| 5 | Merge checks run in a fresh worktree with its own setup. In the agent's worktree, changes to ignored files such as `node_modules` are invisible to Git and could make every check pass |
+
+Not included: phone notifications (later, with your approval). Protection against posting an unsent message twice after a reload isn't needed: drafts don't survive a reload, and the reloaded chat shows whether the message arrived.
+
+### MINION on its own repository
+
+MINION's team can work on MINION itself. The program then runs from a separate clone that only the owner updates, and MINION warns when the owner adds the folder it runs from. `docs/self-hosting.md` says how to set up, update and take back the clone. `minion.json` names its checks and the paths whose changes the owner approves, and `AGENTS.md` tells its agents how to work here.
+
+## 7. Who builds what
+
+| Model | Work |
+| --- | --- |
+| **Opus** | Contracts, database, state machine and scheduler, process handling, both provider adapters, daemon services, lead loop, merge queue, brain graph, all reviews |
+| **Sonnet** | Workspace setup, fake agent, gate runner, MCP tool definitions, most UI components and pages, translations, documentation |
+| **Haiku** | Searching, inventories, checking for unused or missing translations and similar mechanical work |
+
+How a stage runs:
+
+1. I fix the contracts and file ownership. No two agents write to the same files at once.
+2. Agents build in parallel, tests first for anything with logic.
+3. Different agents review the result and try to break it.
+4. I run the full test suite, open the app in the browser, compare it with your images and report what doesn't work.
+
+### Which tests to run when
+
+Starting a program takes about 0.1 s on Windows, and several test runs at once slow each other down until tests fail on their time limits. So:
+
+| When | Command |
+| --- | --- |
+| While working | `pnpm check`: types, package boundaries and the tests that the changes since the last commit can break. Its last line names what it left out, such as the crash tests |
+| One group | `pnpm test:quick`, `test:system` (real Git and other programs), `test:app` (a whole daemon), `test:crash` |
+| A finished piece of work, once | `pnpm test`: everything, in the background, with nothing else running. `TESTS.md` says when to ask first |
+
+Tests find their group by what they import, so a new one needs no entry anywhere. A time limit that ran out on a busy PC is no proof of a fault: run that test alone first.
+
+## 8. What I need from you
+
+| When | What |
+| --- | --- |
+| Now | Approval of this plan. It includes creating a Git repository in this folder with one local commit per stage. Pushed to the private repository since 29 December 2026 |
+| Stage 3 | Sign in to each Claude and Codex account yourself, inside the app |
+| Stage 4b | Install Tailscale on the PC and phone, or choose the tunnel. You can also leave this for later |
+| Stage 3 | Choose the Codex sandbox setup on Windows. One of the two options may ask for administrator approval |
+| Stages 2 to 5 | Agree before I run real agents, because that uses your quota. Until then everything runs on the fake agent |
+
+## 9. Known limits
+
+- **macOS can't be tested here.** The spec wants both systems checked at every stage. I'll write for both and add automated checks, but macOS stays unverified until it runs on a Mac.
+- **Nothing signed in has been tested yet.** Real quota, limits and sign-in are checked in stage 3.
+- **Whether an orchestrator started outside the Claude app can use the app's copy of Claude Code** is untested. If it can't, the official installer solves it.
+- **Phone access is untested** until Tailscale or a tunnel is set up.
+- **Checks have no sandbox.** The setup command and the gates run an agent's work with your user account and network access, before anybody has seen it. This also holds for flagged changes and for a Codex worker, whose own sandbox ends there. So code that an agent was misled into writing can read your files and send them away. Protecting against it needs a sandbox for checks, or a question to you before the first check of a flagged commit. Neither is built; `docs/proposals.md` compares the options.

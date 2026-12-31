@@ -1,0 +1,375 @@
+@use 'styles/variables' as *;
+
+.sidebar {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-sm;
+  min-height: 0;
+}
+
+.goal,
+.search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $control-height;
+  padding: 0 $control-inset;
+  border: $border-width solid $color-border;
+  border-radius: $radius-md;
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.goal {
+  background: $color-hover;
+  color: $color-ink;
+  font-weight: $weight-medium;
+  text-decoration: none;
+
+  &:hover {
+    background: $color-selected;
+  }
+}
+
+.search {
+  background: $color-surface-field;
+  color: $color-ink-placeholder;
+
+  > svg {
+    flex: none;
+  }
+
+  > input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: $color-ink;
+
+    &::placeholder {
+      color: $color-ink-placeholder;
+    }
+
+    @include touch {
+      font-size: $font-touch-input;
+    }
+  }
+
+  &:focus-within {
+    outline: $focus-width solid $color-accent;
+  }
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  padding: $space-sm 0 0 $space-sm;
+
+  > h2 {
+    flex: 1;
+    color: $color-ink-muted;
+    font-size: $font-sm;
+    font-weight: $weight-medium;
+  }
+}
+
+// The two buttons beside "Projects". The element too, to be stronger than IconButton's square.
+.add,
+button.small {
+  width: $nav-button;
+  height: $nav-button;
+
+  @include touch {
+    width: $touch-target;
+    height: $touch-target;
+  }
+}
+
+.add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: $radius-md;
+  color: $color-ink-muted;
+
+  &:hover {
+    background: $color-hover;
+    color: $color-ink;
+  }
+}
+
+// The list scrolls and what is around it stays, until it would be too short to be of use.
+.projects {
+  display: flex;
+  // The percent, because in a drawer, which has no height of its own, it means as tall as the list.
+  flex: 1 1 0%;
+  flex-direction: column;
+  gap: $nav-gap;
+  min-height: 3 * $nav-row-height;
+  overflow: hidden auto;
+
+  // The list cuts off a ring outside its rows.
+  a:focus-visible,
+  button:focus-visible {
+    outline-offset: -$focus-width;
+  }
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: $nav-gap;
+}
+
+.project,
+.link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: $space-sm;
+  min-width: 0;
+  min-height: $nav-row-height;
+  padding: 0 $space-sm;
+  border: 0;
+  border-radius: $radius-md;
+  background: transparent;
+  color: $color-ink-muted;
+  text-align: left;
+  text-decoration: none;
+
+  &:hover {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  > svg {
+    flex: none;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.project {
+  width: 100%;
+  cursor: pointer;
+}
+
+.unfolded {
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.sessions {
+  display: flex;
+  flex-direction: column;
+  gap: $nav-gap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  .link {
+    padding-left: $space-xl;
+  }
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+// Over the end of its row, and there for the eye only where the row is pointed at or has the focus.
+.menu {
+  position: absolute;
+  top: 0;
+  right: $space-2xs;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  opacity: 0;
+
+  .row:hover &,
+  &:focus-within {
+    opacity: 1;
+  }
+
+  // A finger can't point at a row first.
+  @include touch {
+    position: static;
+    opacity: 1;
+  }
+}
+
+// The dots only, not the items of the list they open. The element too, to be stronger than
+// IconButton's square.
+button.menu-button {
+  width: $nav-button;
+  height: $nav-button;
+
+  @include touch {
+    width: $touch-target;
+    height: $touch-target;
+  }
+}
+
+// Room for the button that lies over the row.
+.row:hover > :is(.link, .project):not(:only-child),
+.row:focus-within > :is(.link, .project):not(:only-child) {
+  padding-right: $nav-button + $space-sm;
+
+  @include touch {
+    padding-right: $space-sm;
+  }
+}
+
+.active,
+.active:hover {
+  background: $color-selected;
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  flex: none;
+  color: $color-ink-muted;
+  font-size: $font-xs;
+  font-weight: $weight-regular;
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  padding: $space-xs $space-sm $space-2xs $space-xl;
+  color: $color-ink-muted;
+  font-size: $font-xs;
+}
+
+.footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: $space-sm;
+
+  .link {
+    flex: none;
+  }
+}
+
+// Settings, and beside it the way to the shortcuts with a mouse.
+.last {
+  display: flex;
+  align-items: center;
+  gap: $space-2xs;
+
+  .link {
+    flex: 1;
+  }
+}
+
+// As icons only. They stand where those of the open side bar do, so they don't move with its size.
+.strip {
+  align-items: center;
+
+  .projects {
+    align-items: center;
+    align-self: stretch;
+    gap: $space-2xs;
+    margin-top: $space-sm;
+    // One would take a quarter of the strip.
+    scrollbar-width: none;
+  }
+
+  .footer {
+    align-items: center;
+    align-self: stretch;
+    gap: $space-2xs;
+  }
+}
+
+// The element too, to be stronger than IconButton's square.
+a.icon,
+button.icon {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: $sidebar-icon;
+  height: $sidebar-icon;
+  min-height: 0;
+  padding: 0;
+  border-radius: $radius-md;
+
+  // The first two are as high as what they stand for.
+  .strip > & {
+    height: $control-height;
+  }
+
+  @include touch {
+    &,
+    .strip > & {
+      width: $touch-target;
+      height: $touch-target;
+    }
+  }
+}
+
+a.icon:not(.goal) {
+  color: $color-ink-muted;
+
+  &:hover {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  &.active {
+    background: $color-selected;
+    color: $color-ink;
+  }
+}
+
+.initials {
+  font-size: $font-sm;
+  font-weight: $weight-semibold;
+  text-decoration: none;
+}
+
+// On the corner of the letters. Its ground sets it off from them.
+.mark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  border-radius: $radius-pill;
+  background: $color-surface-sidebar;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+// A phone has no keyboard to use them with. Told by the finger, not the width: a narrow window on a PC has one.
+button.keys {
+  @media (pointer: coarse) {
+    display: none;
+  }
+}

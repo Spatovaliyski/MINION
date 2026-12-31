@@ -1,0 +1,19 @@
+@use 'styles/variables' as *;
+
+.install {
+  padding: $space-md $space-lg;
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+
+  > svg {
+    flex: none;
+    margin-top: $space-2xs * 0.5;
+  }
+}

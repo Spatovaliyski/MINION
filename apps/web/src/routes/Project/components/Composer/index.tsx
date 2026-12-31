@@ -1,0 +1,186 @@
+import { DIRECT_ROLE, roleAddress, taskIdOf, type AgentAddress, type Id, type TaskState } from '@orc/contracts';
+import { PictureButton } from 'components/PictureButton';
+import { PictureThumbnails } from 'components/PictureThumbnails';
+import { IconButton } from 'components/ui/IconButton';
+import { SegmentedControl } from 'components/ui/SegmentedControl';
+import { useDraft } from 'hooks/useDraft';
+import { useConnection } from 'hooks/useLive';
+import { useMediaQuery } from 'hooks/useMediaQuery';
+import { usePictures } from 'hooks/usePictures';
+import { useSendMessage } from 'hooks/useSendMessage';
+import { useSessionControls } from 'hooks/useSessionControls';
+import classnames from 'classnames';
+import { ArrowUp, Info, Square } from 'lucide-react';
+import * as React from 'react';
+import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router';
+import type { SessionsService } from 'services/Sessions';
+import { wantsComposer } from 'utils/paths';
+import { uploadOf } from 'utils/pictures';
+import type { LeadNaming } from 'utils/roleChats';
+import { PreviewButton } from '../PreviewButton';
+import cssClasses from './Composer.scss';
+
+type Mode = SessionsService.Mode;
+type Kind = 'lead' | 'worker' | 'role' | 'direct';
+
+/** Nothing runs until you write, or nothing can be sent. The other hints only say when it is read. */
+const WARNINGS: ReadonlySet<string> = new Set(['composer.hint.idle_lead', 'composer.offline']);
+
+const kindOf = (to: AgentAddress): Kind => (to === 'lead' ? 'lead' : to === roleAddress(DIRECT_ROLE) ? 'direct' : taskIdOf(to) !== null ? 'worker' : 'role');
+
+/**
+ * When the message will be read, which depends on what the agent does now, or what else sending it
+ * does. Null when there is nothing to warn of: the Manager reads at once while its workers work.
+ */
+const hintOf = ({ kind, isRunning, isWaiting, hasWorkers, mode, taskState }: HintInput) => {
+  if (isRunning && mode === 'interrupt') return 'composer.hint.interrupt';
+  if (isRunning) return `composer.hint.queue_${kind}`;
+  if (taskState === 'review' || taskState === 'merging') return `composer.hint.${taskState}`;
+  if (isWaiting) return 'composer.hint.waiting';
+  if (kind === 'lead' && hasWorkers) return null;
+  return `composer.hint.idle_${kind}`;
+};
+
+interface HintInput extends Pick<Composer.Props, 'isWaiting' | 'taskState'> {
+  kind: Kind;
+  isRunning: boolean;
+  mode: Mode;
+  hasWorkers: boolean;
+}
+
+/** Writes to one agent. Mount it with a `key` per recipient: each has its own unsent text. */
+export function Composer({ projectId, to, naming, picker, approvals, runningSessionId, isWaiting, hasWorkers = false, taskState }: Composer.Props) {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const { connection } = useConnection();
+  const { text, setDraft } = useDraft(`${projectId}/${to}`);
+  const { pictures, add, remove, target } = usePictures(`${projectId}/${to}`);
+  const { sending, send } = useSendMessage(projectId, to);
+  const { busy: stopping, interrupt } = useSessionControls();
+  // A phone's Enter key is the only way to start a new line there.
+  const isTouch = useMediaQuery('(pointer: coarse)');
+  const [mode, setMode] = React.useState<Mode>('queue');
+  const input = React.useRef<HTMLTextAreaElement>(null);
+  const latest = React.useRef(text);
+
+  React.useEffect(() => {
+    latest.current = text;
+  }, [text]);
+
+  // By location, so pressing "New goal" again on the same page works too.
+  React.useEffect(() => {
+    if (wantsComposer(location.state)) input.current?.focus();
+  }, [location]);
+
+  const isOnline = connection === 'online';
+  const kind = kindOf(to);
+  // The daemon refuses a message to a task that is being merged.
+  const canSend = isOnline && !sending && taskState !== 'merging' && (text.trim() !== '' || pictures.length > 0);
+  // Pictures can take long on a slow network, in which nothing else would show that they are on their way.
+  const isSendingPictures = sending && pictures.length > 0;
+  const usualHint = isSendingPictures ? 'composer.sending' : hintOf({ kind, isRunning: runningSessionId !== null, isWaiting, hasWorkers, mode, taskState });
+  const hint = isOnline ? usualHint : 'composer.offline';
+
+  const submit = async () => {
+    if (!canSend || !(await send(text, mode, pictures.map(uploadOf)))) return;
+    // What was typed or attached while it was being sent is the next message.
+    if (latest.current === text) setDraft('');
+    remove(...pictures);
+    setMode('queue');
+  };
+
+  return (
+    <>
+      {/* Outside the box that is typed in, or it reads as part of what can be written there. */}
+      {/* Always there, so that a screen reader hears what appears in it. */}
+      <p className={hint === null ? cssClasses.quiet : classnames(cssClasses.notice, { [cssClasses.warn as string]: WARNINGS.has(hint) })} role="status">
+        {hint !== null && (
+          <>
+            <Info size={14} strokeWidth={1.75} aria-hidden />
+            <span>{t(hint, naming)}</span>
+          </>
+        )}
+      </p>
+      <form
+      {...target}
+      className={classnames(cssClasses.composer, pictures.length > 0 && cssClasses['with-pictures'])}
+      onSubmit={event => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <PictureThumbnails
+        className={cssClasses.pictures}
+        pictures={pictures.map(({ id, url }) => ({ id, src: url }))}
+        // What is on its way can't be taken back.
+        onRemove={sending ? undefined : id => remove({ id })}
+      />
+      <textarea
+        ref={input}
+        className={cssClasses.input}
+        aria-label={t('composer.label')}
+        placeholder={t(`composer.placeholder_${kind}`, naming)}
+        value={text}
+        onChange={event => setDraft(event.target.value)}
+        onKeyDown={event => {
+          // While an input method is composing, Enter picks a word.
+          if (event.key !== 'Enter' || event.shiftKey || isTouch || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          void submit();
+        }}
+      />
+      <div className={cssClasses.footer}>
+        <div className={cssClasses.modes}>
+          {picker?.(sending)}
+          <SegmentedControl
+            label={t('composer.mode')}
+            options={[
+              { value: 'queue', label: t('composer.queue') },
+              { value: 'interrupt', label: t('composer.interrupt') },
+            ]}
+            value={mode}
+            onChange={setMode}
+          />
+        </div>
+        <div className={cssClasses.buttons}>
+          {approvals}
+          <PictureButton onPick={add} />
+          {kind !== 'worker' && <PreviewButton projectId={projectId} to={to} />}
+          {runningSessionId !== null && (
+            <IconButton
+              kind="stop"
+              label={t('composer.stop')}
+              icon={<Square size={14} fill="currentColor" aria-hidden />}
+              disabled={!isOnline || stopping}
+              onClick={() => void interrupt(runningSessionId)}
+            />
+          )}
+          <IconButton kind="primary" type="submit" label={t('composer.send')} icon={<ArrowUp size={16} strokeWidth={2} aria-hidden />} disabled={!canSend} />
+        </div>
+      </div>
+      </form>
+    </>
+  );
+}
+
+export namespace Composer {
+  export interface Props {
+    projectId: Id;
+    to: AgentAddress;
+    /** What the Manager is called. Only the texts of its own chat use it. */
+    naming: LeadNaming;
+    /** Chooses another recipient. Not while a message is on its way: its text would be taken along. */
+    picker?: (isSending: boolean) => React.ReactNode;
+    /** Chooses who decides what the agents may do. */
+    approvals?: React.ReactNode;
+    /** The session whose turn runs now, which the stop button ends. */
+    runningSessionId: Id | null;
+    /** Something keeps the agent from starting; the page says what above the composer. */
+    isWaiting: boolean;
+    /** The Manager waits for workers, so something runs and there is nothing to warn of. */
+    hasWorkers?: boolean;
+    /** Of the worker's task. Null for the lead. */
+    taskState: TaskState | null;
+  }
+}

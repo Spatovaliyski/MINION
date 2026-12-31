@@ -1,0 +1,154 @@
+@use 'styles/variables' as *;
+
+// One under the other where the list is narrow, which it is beside the workstation on a small screen.
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'who actions'
+    'accounts accounts'
+    'reports reports'
+    'rules rules';
+  align-content: center;
+  align-items: center;
+  column-gap: $space-lg;
+  min-height: $role-row-height;
+  padding: $space-md $space-sm $space-md $space-lg;
+
+  .accounts,
+  .reports {
+    margin-top: $space-sm;
+  }
+}
+
+// Shares of the row and never the width of the words, so that the columns line up from row to row and
+// a wide page is spread over all of them.
+@container (min-width: #{$role-row-wide}) {
+  .row {
+    grid-template-columns: minmax($role-title-width, 4fr) minmax(0, 10fr) minmax($role-report-width, 6fr) $role-actions-width;
+    grid-template-areas:
+      'who accounts reports actions'
+      '. rules rules rules';
+
+    .accounts,
+    .reports {
+      margin-top: 0;
+    }
+  }
+}
+
+.who {
+  grid-area: who;
+  display: flex;
+  flex-direction: column;
+  gap: $text-gap;
+  min-width: 0;
+}
+
+.title {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+.accounts {
+  grid-area: accounts;
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reports {
+  grid-area: reports;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $text-gap;
+}
+
+// Holds the menu's place, so that Edit stays in line with the other rows.
+.noMenu {
+  width: $icon-button;
+
+  @include touch {
+    width: $touch-target;
+  }
+}
+
+.rules {
+  grid-area: rules;
+  max-width: $measure;
+  margin-top: $control-inset;
+  padding-right: $space-sm;
+  color: $color-ink-body;
+  line-height: $line-md;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+// A row of a narrow window: all of it is the button.
+.tap {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  width: 100%;
+  min-height: $role-row-height;
+  padding: $control-inset $space-md $control-inset $space-lg;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+
+  // Only the first and last row touch the corners of the card.
+  div:first-child > & {
+    border-radius: $radius-lg $radius-lg 0 0;
+  }
+
+  div:last-child > & {
+    border-radius: 0 0 $radius-lg $radius-lg;
+  }
+
+  div:only-child > & {
+    border-radius: $radius-lg;
+  }
+
+  &:hover,
+  &:active {
+    background: $color-hover;
+  }
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-xs;
+  min-width: 0;
+}
+
+.chevron {
+  flex: none;
+  color: $color-ink-muted;
+}

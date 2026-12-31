@@ -1,0 +1,75 @@
+@use 'styles/variables' as *;
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  container-type: inline-size;
+
+  // The list of a phone is as long as its tasks.
+  @include compact {
+    container-type: normal;
+  }
+}
+
+.fill {
+  flex: 1;
+}
+
+// Each lane scrolls by itself, so its title and the other lanes stay in place. The room at the sides
+// and that of a lane add up to the page's edge.
+.board {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0 $space-md;
+  border-top: $border-width solid $color-border;
+  overflow-x: auto;
+
+  @include compact {
+    flex: none;
+    flex-direction: column;
+    // Pulls the first lane's line out of sight, whichever lane comes first: the top bar has one.
+    margin-top: -$border-width;
+    padding: 0 0 $space-lg;
+    border-top: 0;
+    overflow: visible;
+  }
+}
+
+.group {
+  display: contents;
+
+  &:last-child > section:last-child {
+    border-right: 0;
+  }
+
+  @container (max-width: #{$board-width-all}) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    border-right: $border-width solid $color-border;
+    overflow-y: auto;
+
+    &:last-child {
+      border-right: 0;
+    }
+
+    // They scroll together, each as long as its tasks.
+    > section {
+      flex: none;
+      min-width: 0;
+      border-right: 0;
+
+      & + section {
+        border-top: $border-width solid $color-border;
+      }
+    }
+
+    > section:last-child {
+      flex: 1 0 auto;
+    }
+  }
+}

@@ -1,0 +1,69 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  padding: 24px;
+}
+
+h1 {
+  font-size: 20px;
+  margin: 0 0 16px;
+}
+
+h2 {
+  font-size: 15px;
+  margin: 0 0 4px;
+}
+
+section {
+  border: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+
+p {
+  margin: 0 0 12px;
+  line-height: 1.4;
+}
+
+form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+label {
+  flex-basis: 100%;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  font: inherit;
+}
+
+button {
+  padding: 6px 14px;
+  font: inherit;
+}
+
+.hint {
+  font-size: 12px;
+  opacity: 0.75;
+  margin: 8px 0 0;
+}
+
+#problem {
+  color: #c62828;
+}
+
+@media (prefers-color-scheme: dark) {
+  #problem {
+    color: #ef9a9a;
+  }
+}

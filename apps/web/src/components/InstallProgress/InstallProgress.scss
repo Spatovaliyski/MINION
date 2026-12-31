@@ -1,0 +1,28 @@
+@use 'styles/variables' as *;
+
+.waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-sm;
+  overflow-wrap: anywhere;
+}
+
+.amount {
+  margin-left: $space-sm;
+  color: $color-ink-muted;
+  font-variant-numeric: tabular-nums;
+}
+
+// Native progress, because widths can't be set without inline styles.
+.bar {
+  @include progress-bar;
+}
+
+.problem {
+  padding: $space-md;
+  border-radius: $radius-md;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+  line-height: $line-md;
+}

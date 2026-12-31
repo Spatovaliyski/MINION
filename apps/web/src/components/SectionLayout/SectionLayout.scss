@@ -1,0 +1,91 @@
+@use 'styles/variables' as *;
+
+// Measured here, because the side bars decide how much room there is for a list beside the page.
+.container {
+  container-type: inline-size;
+  padding-top: $space-sm;
+}
+
+.layout {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+}
+
+.list {
+  display: flex;
+  flex: none;
+  gap: $segment-gap;
+  // One line, scrolled sideways where it doesn't fit. The room around it is for the focus ring,
+  // which would be cut off otherwise.
+  margin: -$focus-width * 2;
+  padding: $focus-width * 2;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: $nav-row-height;
+  padding: 0 $space-sm;
+  border-radius: $radius-md;
+  color: $color-ink-muted;
+  text-decoration: none;
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+// After .item, whose ground under the pointer it takes back.
+.current,
+.current:hover {
+  background: $color-selected;
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xl;
+  min-width: 0;
+
+  // The section that was just chosen comes in. A dialog opens in its own way.
+  > :not(dialog) {
+    @include arrive;
+  }
+
+  // Jumped to, a title keeps a little room above it.
+  h2 {
+    scroll-margin-top: $space-lg;
+  }
+}
+
+@container (min-width: #{$jump-split}) {
+  .layout {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: $space-xl;
+  }
+
+  .list {
+    position: sticky;
+    top: $space-lg;
+    flex-direction: column;
+    width: $jump-width;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .content {
+    flex: 1;
+  }
+}

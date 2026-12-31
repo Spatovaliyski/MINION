@@ -1,0 +1,140 @@
+import type { Id, Ms, ProviderId } from './common.ts';
+import type { InstallPhase, InstallProblem } from './installing.ts';
+
+export type ProgramName = 'git' | 'claude' | 'codex' | 'tailscale';
+
+export interface ProgramInfo {
+  /** The real executable. On Windows never a .cmd shim, which Node can't start directly. */
+  path: string;
+  version: string;
+  /** setting: chosen by the owner. own: installed by this app. app: the copy managed by the Claude app. */
+  source: 'setting' | 'own' | 'system' | 'app';
+}
+
+export type ProcessKind = 'claude' | 'codex' | 'gate' | 'setup' | 'sign_in';
+
+/** Enough to recognise a process after a restart. Both strings are opaque outside packages/platform. */
+export interface ProcRef {
+  pid: number;
+  /** Rules out another process that got the same pid later. */
+  startedAt: string;
+  marker: string;
+}
+
+export interface ProcOwner {
+  kind: ProcessKind;
+  accountId?: Id;
+  turnId?: Id;
+  gateRunId?: Id;
+}
+
+export interface SpawnOptions {
+  cwd: string;
+  /** The complete environment. Nothing is added from process.env except what the system itself forces. */
+  env: Record<string, string>;
+  /** Null only for short helper commands that need no cleanup after a crash. */
+  owner: ProcOwner | null;
+}
+
+export interface Exit {
+  code: number | null;
+  signal: string | null;
+  /** Set when the program could not be started at all. */
+  error?: string;
+}
+
+export interface Managed {
+  /** Null when the program could not be started; `exit` then says why. */
+  ref: ProcRef | null;
+  stdin: { write(data: string | Uint8Array): void; end(): void };
+  /** Output that arrives before the first callback is kept for it. */
+  onStdout(callback: (chunk: Uint8Array) => void): void;
+  onStderr(callback: (chunk: Uint8Array) => void): void;
+  /** Never rejects. Resolves after the output was delivered, even if a descendant keeps the pipe open. */
+  exit: Promise<Exit>;
+  /** Ends the whole tree, also when the root has already exited. Resolves when it is gone. */
+  kill(): Promise<void>;
+}
+
+export interface CommandResult extends Exit {
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+  /** Output was cut at `maxBytes`. */
+  truncated: boolean;
+}
+
+export interface MachineStats {
+  cpuPct: number;
+  ramTotal: number;
+  ramFree: number;
+  /** Used by processes this app started, descendants included. */
+  ramOurs: number;
+  diskFree: number;
+}
+
+/** `detail` is for the log. */
+export type InstallResult = { ok: true } | { ok: false; problem: InstallProblem; detail: string | null };
+
+export type ProcessChange = { change: 'started'; ref: ProcRef; owner: ProcOwner } | { change: 'exited'; ref: ProcRef };
+
+/** The only package that may ask which operating system this is. */
+export interface Platform {
+  /** `~/.minion` unless the caller configured another folder. Contains no spaces of its own. */
+  dataDir(): string;
+  computerName(): string;
+  /** What other devices in the same network find this computer by, before ".local". */
+  localName(): Promise<string>;
+  /** Claude Code can sandbox shell commands here. False on native Windows, where approvals are the only protection. */
+  readonly claudeSandbox: boolean;
+  /** `override` is the path from the settings; when set, nothing else is tried. */
+  findProgram(name: ProgramName, override?: string | null): Promise<ProgramInfo | null>;
+  /** The version of an agent's program that this app was tested with and can install. Null where there is none for this computer. */
+  agentPackage(name: ProviderId): { version: string; downloadBytes: number } | null;
+  /**
+   * Downloads it into the data folder, checks it and tries it. `findProgram` finds it only when all
+   * of that worked. Never rejects. One at a time.
+   */
+  installAgent(name: ProviderId, options: { signal: AbortSignal; onProgress(phase: InstallPhase, receivedBytes: number): void }): Promise<InstallResult>;
+  /** Deletes the copies this app installed. Throws `busy` while one of them runs, and then it is still there. */
+  removeAgent(name: ProviderId): Promise<void>;
+  /** Deletes older versions and what an install left that was cut off. Only while no agent runs. */
+  tidyAgents(): Promise<void>;
+  /**
+   * What programs need to run, built from an allowlist. Never contains provider secrets or the app's
+   * own. `signIn` adds what leads to the owner's SSH keys, for what the owner does in person, such as
+   * cloning. Never for agents.
+   */
+  minimalEnv(extra?: Record<string, string>, options?: { signIn?: boolean }): Record<string, string>;
+
+  spawn(exe: string, args: string[], options: SpawnOptions): Managed;
+  /** Runs a user command line: cmd.exe /d /s /c on Windows, /bin/sh -c elsewhere. */
+  shell(line: string, options: SpawnOptions): Managed;
+  /** A short command to completion. Never rejects; kills the tree on timeout. */
+  exec(
+    exe: string,
+    args: string[],
+    options: { cwd: string; env: Record<string, string>; timeoutMs: number; input?: string; maxBytes?: number; signal?: AbortSignal },
+  ): Promise<CommandResult>;
+  /**
+   * Reports each owned process, so that one subscriber can record them all in the store.
+   * Returns the function that unsubscribes.
+   */
+  onProcess(callback: (change: ProcessChange) => void): () => void;
+  /** Kills only what still matches, including descendants whose parent is gone. Leaves `notOurs` alone. */
+  reap(refs: ProcRef[]): Promise<{ killed: number[]; notOurs: number[] }>;
+
+  resources(diskPath: string): Promise<MachineStats>;
+  /** Retries while Windows still holds files open. Throws unless `path` lies inside `parent`. */
+  removeDir(path: string, parent: string): Promise<void>;
+  /** Creates it, readable only for this user where the system supports that. */
+  privateDir(path: string): Promise<void>;
+  openUrl(url: string): Promise<void>;
+  /** Opens a visible terminal window that runs this command. */
+  openTerminal(exe: string, args: string[], options: { cwd: string; env: Record<string, string> }): Promise<void>;
+  /** Returns the function that lets the computer sleep again. */
+  keepAwake(): () => void;
+}
+
+/** Shared so that fakes and the real clock are interchangeable in tests. */
+export type Clock = () => Ms;

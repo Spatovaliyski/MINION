@@ -1,0 +1,106 @@
+@use 'styles/variables' as *;
+
+// Lanes stand side by side with a line between them, without a ground of their own.
+.column {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: $board-column-width;
+  min-height: 0;
+  // Which lane ends the board, and needs no line, only the board knows.
+  border-right: $border-width solid $color-border;
+
+  @include compact {
+    flex: none;
+    min-width: 0;
+    border-right: 0;
+    // Above each lane: they stand in groups, so a lane is not always a sibling of the one before it.
+    // The first line goes under that of the top bar, see Board.scss.
+    border-top: $border-width solid $color-border;
+  }
+}
+
+// A phone lists only what there is.
+.empty {
+  @include compact {
+    display: none;
+  }
+}
+
+.title {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-sm;
+  padding: $space-2xs $space-md 0;
+  min-height: $lane-title-height;
+  color: $color-ink;
+  font-size: $font-md;
+  font-weight: $weight-semibold;
+
+  // The list scrolls with the page there, and the group in view keeps its name.
+  @include compact {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 0 $space-lg;
+    background: $color-surface;
+  }
+}
+
+.icon {
+  display: flex;
+  flex: none;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+}
+
+.count {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+  font-variant-numeric: tabular-nums;
+}
+
+.scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  gap: $space-sm;
+  min-height: 0;
+  padding: $space-sm $space-md $space-xl;
+  overflow-y: auto;
+
+  > button {
+    align-self: flex-start;
+  }
+
+  @include compact {
+    padding: $space-2xs $space-lg $space-lg;
+    overflow: visible;
+  }
+}
+
+.note {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  // An empty one would still take a gap.
+  &:empty {
+    display: none;
+  }
+}

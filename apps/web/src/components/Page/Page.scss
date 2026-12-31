@@ -1,0 +1,21 @@
+@use 'styles/variables' as *;
+
+.page {
+  // Holds what is positioned absolutely, such as labels for screen readers only. Without it they
+  // make the whole document scroll, and jumping to an anchor would shift the app.
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: $page-max-width;
+  padding: 0 $space-xl $space-2xl;
+
+  // Less the room that the frame keeps for the scroll bar.
+  @media (pointer: fine) {
+    padding-right: $space-xl - $scrollbar-size;
+  }
+
+  @include compact {
+    padding: 0 $space-lg $space-xl;
+  }
+}

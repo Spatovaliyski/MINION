@@ -1,0 +1,219 @@
+@use 'styles/variables' as *;
+
+.dialog {
+  padding: 0;
+  border: $border-width solid $color-border-control;
+  background: $color-surface-raised;
+  color: $color-ink-body;
+  box-shadow: $shadow-overlay;
+  // The closed values are where it comes from and goes to. `display` and `overlay` change at the
+  // end of the way out, so it stays on screen, and on top, until then.
+  opacity: 0;
+  transition-property: opacity, translate, scale, overlay, display;
+  transition-duration: $duration-fast;
+  transition-timing-function: $ease-in;
+  transition-behavior: allow-discrete;
+
+  &::backdrop {
+    background: $color-backdrop;
+    opacity: 0;
+    transition-property: opacity, overlay, display;
+    transition-duration: $duration-fast;
+    transition-behavior: allow-discrete;
+  }
+
+  &[open] {
+    opacity: 1;
+    transition-duration: $duration-medium;
+    transition-timing-function: $ease-out;
+
+    &::backdrop {
+      opacity: 1;
+      transition-duration: $duration-medium;
+    }
+
+    @starting-style {
+      opacity: 0;
+
+      &::backdrop {
+        opacity: 0;
+      }
+    }
+  }
+
+  // What is leaving takes no more clicks.
+  &:not([open]) {
+    pointer-events: none;
+  }
+}
+
+.center {
+  width: min(#{$dialog-width}, calc(100vw - #{2 * $space-lg}));
+  // Also clear of the desktop app's window controls, which cover what is under them.
+  max-height: calc(100dvh - 2 * max(#{$space-lg}, #{$title-height}));
+  border-radius: $radius-xl;
+}
+
+// What stands free in the window rises into it, the large editor included.
+.center,
+.large {
+  translate: 0 $motion-shift;
+  scale: $appear-scale;
+
+  &[open] {
+    translate: 0 0;
+    scale: 1;
+
+    @starting-style {
+      translate: 0 $motion-shift;
+      scale: $appear-scale;
+    }
+  }
+}
+
+// Below the title area of the desktop app: the window's own close button must not lie on a drawer,
+// right above the one that closes the drawer.
+.left,
+.right,
+.right-wide {
+  height: calc(100dvh - #{$title-height});
+  max-height: none;
+  border-block: 0;
+  width: min(#{$drawer-width}, calc(100vw - #{$touch-target}));
+
+  // A drawer slides in from its edge, further and therefore slower, and need not fade for that.
+  &,
+  &[open] {
+    opacity: 1;
+  }
+
+  &:not([open]) {
+    transition-duration: $duration-medium;
+  }
+
+  &[open] {
+    translate: 0 0;
+    transition-duration: $duration-slow;
+  }
+}
+
+.left {
+  border-left: 0;
+  border-top-right-radius: min(#{$radius-xl}, #{$title-height});
+  margin: $title-height auto 0 0;
+  translate: -100% 0;
+
+  @starting-style {
+    &[open] {
+      translate: -100% 0;
+    }
+  }
+}
+
+.right,
+.right-wide {
+  border-right: 0;
+  border-top-left-radius: min(#{$radius-xl}, #{$title-height});
+  margin: $title-height 0 0 auto;
+  translate: 100% 0;
+
+  @starting-style {
+    &[open] {
+      translate: 100% 0;
+    }
+  }
+}
+
+.right-wide {
+  width: min(#{$drawer-width-wide}, 100vw);
+  // Browsers keep a strip free beside a dialog, which a phone has no room for.
+  max-width: none;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+  height: 100%;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.center .panel {
+  max-height: calc(100dvh - 2 * max(#{$space-lg}, #{$title-height}));
+  padding: 0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-md;
+  min-height: $dialog-header-height;
+  padding: 0 $space-md 0 $space-xl;
+
+  @include compact {
+    padding-left: $space-lg;
+  }
+}
+
+.title {
+  // On the title, not the header, whose close button is taller under a finger: one line keeps the
+  // header's height, and two still stand clear of the edges.
+  padding-block: $space-md;
+  font-size: $font-dialog;
+  font-weight: $weight-semibold;
+  color: $color-ink;
+}
+
+.body {
+  // Holds hidden labels far down, which would otherwise make the whole dialog scroll too.
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  // A little room above, so a focus ring is not cut off.
+  padding: $space-2xs $space-xl $space-xl;
+
+  @include compact {
+    padding: $space-2xs $space-lg $space-lg;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: $space-sm;
+  padding: $space-md $space-xl;
+  border-top: $border-width solid $color-border;
+
+  @include compact {
+    padding: $space-md $space-lg;
+  }
+}
+
+.large {
+  width: min(#{$dialog-width-large}, calc(100vw - #{2 * $space-xl}));
+  max-width: none;
+  // Also clear of the desktop app's window controls, which would cover the close button.
+  max-height: calc(100dvh - 2 * max(#{$space-xl}, #{$title-height}));
+  border-radius: $radius-xl;
+
+  // Inside the border, so that only the body scrolls.
+  .panel {
+    max-height: calc(100dvh - 2 * max(#{$space-xl}, #{$title-height}) - #{2 * $border-width});
+  }
+
+  @include compact {
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+
+    .panel {
+      max-height: 100dvh;
+      padding-top: calc(env(safe-area-inset-top) + #{$title-height});
+    }
+  }
+}

@@ -1,0 +1,118 @@
+@use 'styles/variables' as *;
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  padding: $space-md $space-lg;
+}
+
+.checked {
+  background: $color-accent-soft;
+}
+
+// The card cuts nothing off, so the ends round their own corners.
+.teams > div:last-child {
+  > :first-child,
+  > :first-child > .choice {
+    border-radius: $radius-lg $radius-lg 0 0;
+  }
+
+  > :last-child,
+  > :last-child > .choice {
+    border-radius: 0 0 $radius-lg $radius-lg;
+  }
+}
+
+.pick {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-md;
+  cursor: pointer;
+
+  > input {
+    @include radio-ring;
+    margin-top: $text-gap;
+  }
+
+  &:has(input:disabled) {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: $text-gap * 0.5;
+  min-width: 0;
+}
+
+.title {
+  color: $color-ink;
+  font-weight: $weight-medium;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}
+
+// Below the words of its choice.
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+  padding-left: $radio-size + $space-md;
+
+  > p {
+    flex-basis: 100%;
+  }
+}
+
+.role {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $setup-role-height;
+  padding: $control-inset $space-md $control-inset $space-lg;
+
+  > .title {
+    flex: 1 1 $row-label-short;
+
+    // On a phone the name has its line, and the two choices share the next one.
+    @include compact {
+      flex-basis: 100%;
+    }
+  }
+}
+
+.select {
+  width: $setup-choice-width;
+
+  @include compact {
+    flex: 1 1 $field-width-narrow;
+    min-width: 0;
+  }
+}
+
+.text {
+  @include group-text;
+}
+
+.problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-sm;
+  padding: $space-md;
+  border-radius: $radius-lg;
+  background: $color-warn-soft;
+  color: $color-warn-ink;
+  line-height: $line-md;
+}

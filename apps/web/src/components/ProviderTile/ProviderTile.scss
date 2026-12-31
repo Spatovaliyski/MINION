@@ -1,0 +1,21 @@
+@use 'styles/variables' as *;
+
+.tile {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: $radius-xs;
+  background: $color-surface-tile;
+  color: $color-ink;
+}
+
+.sm {
+  width: $tile-size-sm;
+  height: $tile-size-sm;
+}
+
+.md {
+  width: $tile-size;
+  height: $tile-size;
+}

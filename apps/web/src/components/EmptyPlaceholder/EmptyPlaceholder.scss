@@ -1,0 +1,57 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $space-xs;
+  padding: $space-2xl $space-xl;
+  text-align: center;
+}
+
+.icon {
+  flex: none;
+  color: $color-ink-muted;
+}
+
+.problem .icon {
+  color: $color-danger-ink;
+}
+
+.title {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+}
+
+.message {
+  max-width: 44ch;
+  color: $color-ink-muted;
+  line-height: $line-md;
+}
+
+.action {
+  margin-top: $space-xs;
+}
+
+// After the others, which it takes back.
+.row {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: $control-inset;
+  min-height: $group-row-height;
+  padding: $space-sm $space-md $space-sm $space-lg;
+  text-align: left;
+
+  .message {
+    flex: 1;
+    max-width: none;
+    color: $color-ink-body;
+  }
+
+  .action {
+    flex: none;
+    margin-top: 0;
+  }
+}
