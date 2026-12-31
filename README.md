@@ -101,6 +101,15 @@ Every task shows its state and the reason it waits: for you, for another task, f
   <img src="docs/images/board-light.webp" alt="Task board for AI coding agents in MINION with 16 tasks in the columns Needs you, Waiting, Working, Checking, Review and Done. Two tasks have a button to review their changes">
 </picture>
 
+### Everything about a task in one place
+
+Open a task to read what it should do, when it counts as done, what the agent says it did and how many tokens it used. Its changes, checks and history are one click away.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/task-dark.webp">
+  <img src="docs/images/task-light.webp" alt="Task details in MINION, open over the board: a design task that waits for your approval, with the Manager's recommendation, the agent's summary, what to do, when it is done, the task it depends on and the tokens used">
+</picture>
+
 ### Review before anything is merged
 
 Read the diff, comment on a line, look at the checks, then approve or ask for changes. Changes to protected paths and test scripts always need you.
