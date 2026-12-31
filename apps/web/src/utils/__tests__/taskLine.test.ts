@@ -61,7 +61,7 @@ describe('waitOf', () => {
   });
 
   it('should say why the Manager does not look at a result yet', () => {
-    const wait = { code: 'turn_cap' as const, text: 'Next turn 23:35', until: null };
+    const wait = { code: 'turn_cap' as const, text: 'Next turn 11:35PM', until: null };
     const review = task({ state: 'review' });
     expect(waitOf(review, nothing, null, T0)).toEqual([]);
     expect(waitOf(review, { ...nothing, project: project({ leadWait: [wait] }) }, null, T0)).toEqual([{ key: 'board.wait.manager', values: { reason: wait.text } }]);

@@ -3,7 +3,6 @@ import type { Ms } from '@orc/contracts';
 const monthDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long' });
 const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hourCycle: 'h12' });
-const daemonTime = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const relative = new Intl.RelativeTimeFormat('en-US', { style: 'short' });
 const present = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' });
 
@@ -15,9 +14,6 @@ export const formatDate = (at: Ms): string => date.format(at);
 
 /** "1:22AM". The space before AM differs between browsers, so it is taken out. */
 export const formatTime = (at: Ms): string => time.format(at).replace(/\s/g, '');
-
-/** "01:22", only to find a time in a sentence of the daemon, which writes it so. Never shown. */
-export const formatDaemonTime = (at: Ms): string => daemonTime.format(at);
 
 /** How long ago, in the largest whole unit: "now", "22 min. ago", "3 hr. ago". */
 export const formatAge = (at: Ms, now: Ms): string => {
