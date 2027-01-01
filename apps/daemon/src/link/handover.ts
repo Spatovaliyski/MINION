@@ -22,8 +22,9 @@ import { describeError } from '../log.ts';
 import type { ConfigReader } from '../projects/projectConfig.ts';
 import { createArriving, type ArrivingParts } from './arriving.ts';
 import { createDeparting, type Busy, type Steps } from './departing.ts';
+import { needLinkGit } from './gitVersion.ts';
 import type { Jobs } from './jobs.ts';
-import type { Releases } from './releases.ts';
+import { MAX_STEPS, type Releases } from './releases.ts';
 import type { Sessions } from './sessions.ts';
 import { needNoLfs } from './sharing.ts';
 import type { HandoffsOf } from './stepDown.ts';
@@ -204,8 +205,11 @@ export const createHandover = ({ core, git, readConfig, sessions, jobs, releases
     if (read.handover(handoverId)) return 'forbidden';
     // What this computer decides about itself can't come from somebody else, and a copy to read only from the one that decides about it.
     const isOwn = project !== null && (project.mainState !== 'elsewhere' || project.mainMachineId !== machineId || project.mainEpoch > mainEpoch);
+    const isTooFar = mainEpoch > (project?.mainEpoch ?? 0) + MAX_STEPS;
+    // Shown before under this id, it would count as the step to this computer, see `isOwn` in `releases.ts`.
+    const isShown = read.releases(projectId).some(release => release.handoverId === handoverId);
     const open = read.handovers({ open: true });
-    if (isOwn || open.some(other => other.projectId === projectId) || open.filter(other => other.machineId === machineId).length >= MAX_PROPOSALS) return refuse();
+    if (isOwn || isTooFar || isShown || open.some(other => other.projectId === projectId) || open.filter(other => other.machineId === machineId).length >= MAX_PROPOSALS) return refuse();
     store.tx(w => {
       const at = clock();
       w.createHandover({ id: handoverId, projectId, projectName: name, direction: 'in', machineId, epoch: mainEpoch + 1, expiresAt: at + HANDOVER_PROPOSAL_MS, createdAt: at });
@@ -281,6 +285,7 @@ export const createHandover = ({ core, git, readConfig, sessions, jobs, releases
     proposeHandover: async ({ params: { id: projectId }, body: { machineId } }) => {
       const project = needMainProject(read, projectId);
       needConnected(machineId);
+      await needLinkGit(core);
       await needNoLfs(git, project, await git.head(project.rootPath, project.baseBranch));
       const handoverId = newId();
       store.tx(w => {
@@ -298,6 +303,7 @@ export const createHandover = ({ core, git, readConfig, sessions, jobs, releases
     acceptHandover: async ({ params: { id }, body: { rootPath } }) => {
       const handover = needOpen(id);
       if (handover.direction !== 'in' || handover.state !== 'proposed') throw new OrcError('conflict', 'This can no longer be accepted');
+      await needLinkGit(core);
       const { root, have } = await arriving.checkFolder(handover, rootPath);
       if (needOpen(id).state !== 'proposed') throw new OrcError('conflict', 'This can no longer be accepted');
       needConnected(handover.machineId);

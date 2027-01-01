@@ -192,6 +192,17 @@ export const OWNER_TESTING_MAX_MINUTES = 480;
  */
 export const MIN_PROGRAM_VERSION: Record<ProviderId, string> = { claude: '2.1.326', codex: '0.162.1' };
 
+/**
+ * For work with a linked computer, on both sides. Work on one computer needs no such version. Reasons from the release notes of Git.
+ * What the way of the commits is built on: `update-ref --stdin` that answers at once (2.34, before that both sides can wait for ever),
+ * `safe.bareRepository` (2.38) and GIT_NO_LAZY_FETCH (2.45).
+ * What keeps hostile commits from doing harm: a .gitattributes could write into the memory of Git (mended in 2.39.1), and links beside
+ * submodules could run code (2.45.1 and 2.50.1; no submodule is opened here, so this is a second wall). 2.50.1 is the first version with all of them.
+ * Not asked for: 2.50.2, 2.51.3, 2.52.1, 2.53.1, 2.54.1, 2.55.1 and 2.56.1 also mend a fault in merging (CVE-2026-105437). That concerns
+ * every merge, also of work that was made here, and one lowest number can't tell those versions from the ones between them.
+ */
+export const MIN_LINK_GIT_VERSION = '2.50.1';
+
 /** Of a task that the owner or the Manager writes. */
 export const TASK_BRIEF_MAX_CHARS = 20_000;
 

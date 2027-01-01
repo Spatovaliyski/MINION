@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import {
+  canBeLent,
   HELPER_GRACE_MS,
   LINK_ANSWER_MS,
   linkMessage,
@@ -39,6 +40,7 @@ import { createHandover, type HandoverParts } from './handover.ts';
 import { createHelping, type Helping } from './helping.ts';
 import { createIdentities, machineIdOf } from './identity.ts';
 import { createJobs, type Jobs } from './jobs.ts';
+import { needLinkGit } from './gitVersion.ts';
 import { lendsToOthers, machineViews, offerTo } from './lending.ts';
 import { createMains } from './mains.ts';
 import { createTurns, TRANSFER_TIMING, type TransferTiming } from './packs.ts';
@@ -647,14 +649,19 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
       await ended(machineId, 'unlinked').catch(error => log('error', 'Ending a link was not clean', describeError(error)));
       return need(store.read.projectView(projectId), 'project');
     },
-    setLending: ({ params: { id }, body: { lending, severalMains } }) => {
+    setLending: async ({ params: { id }, body: { lending, severalMains } }) => {
+      if (lending.mode !== 'off') await needLinkGit(core);
       const view = store.tx(w => {
         const machine = need(w.machine(id), 'computer');
         if (machine.revokedAt !== null) throw new OrcError('rule_broken', `"${machine.name}" is no longer linked`);
         if (lending.mode !== 'off' && machine.lending.mode === 'off' && severalMains !== true && lendsToOthers(w, id)) {
           throw new OrcError('rule_broken', 'This computer already works for another one. Their programs could read and change the projects of each other here. Confirm that first');
         }
-        for (const accountId of lending.accounts) if (w.account(accountId)?.removedAt !== null) throw new OrcError('not_found', 'This account does not exist');
+        for (const accountId of lending.accounts) {
+          const account = w.account(accountId);
+          if (!account || account.removedAt !== null) throw new OrcError('not_found', 'This account does not exist');
+          if (!canBeLent(account)) throw new OrcError('rule_broken', "Codex accounts can't be lent yet, because Codex agents could read all files of this user");
+        }
         w.updateMachine(id, { lending });
         // As if each were offered now. Its programs end with it.
         for (const job of w.openRemoteJobs({ machineId: id, direction: 'in' })) {

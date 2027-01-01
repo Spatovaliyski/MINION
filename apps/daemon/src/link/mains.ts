@@ -1,18 +1,16 @@
-import { linkMessage, OrcError, type Id, type LinkBody, type ProjectRecord, type Reader, type TaskRecord, type Writer, type MachineRecord, type Ms } from '@orc/contracts';
+import { linkMessage, OrcError, type HandoverRelease, type Id, type LinkBody, type ProjectRecord, type Reader, type TaskRecord, type Writer, type MachineRecord, type Ms } from '@orc/contracts';
 import type { Core } from '../core.ts';
 import { emitProject, need, needProject } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import type { Copies } from './copies.ts';
 import type { Identities } from './identity.ts';
 import type { Jobs } from './jobs.ts';
-import { bodyOf, type ProvenRelease, type Releases } from './releases.ts';
+import { bodyOf, MAX_STEPS, type ProvenRelease, type Releases } from './releases.ts';
 import type { Sessions } from './sessions.ts';
 import { stepDown, type HandoffsOf } from './stepDown.ts';
 
 /** As many as a message holds. */
 const MAX_CLAIMS = 200;
-/** So many changes of the main nobody can have missed. A number without end would leave no room for the next one. */
-const MAX_STEPS = 1_000_000;
 /** Of a main that comes back without having handed anything over. */
 const NOTHING_HANDED_OVER = '0'.repeat(64);
 
@@ -58,13 +56,13 @@ export const createMains = ({ core, identities, releases, sessions, jobs, copies
 
   // What this computer says ----------------------------------------------------------
 
-  /** Whoever helps with it, or was its main once, also when the owner has taken it back from them since. */
   /**
    * Whether all of the project has gone from one of the two to the other. The new main can then have taken it over on its owner's word alone,
    * when the old one seemed to be gone for good. Nobody signed that, so it is enough to stop both, and for nothing else.
    */
   const wentOver = (read: Reader, projectId: Id, machineId: Id): boolean => read.handovers({ projectId, machineId }).some(({ digest }) => digest !== null);
 
+  /** Whoever helps with it, or was its main once, also when the owner has taken it back from them since. */
   const concerns = (read: Reader, { id, mainState, mainMachineId }: ProjectRecord, { id: machineId, pin, publicKey }: MachineRecord): boolean =>
     (mainState === 'conflict' && mainMachineId === machineId) ||
     read.projectHelpers(id).some(helper => helper.machineId === machineId) ||
@@ -99,7 +97,18 @@ export const createMains = ({ core, identities, releases, sessions, jobs, copies
 
   // What others say ------------------------------------------------------------------
 
-  const save = (w: Writer, proven: readonly ProvenRelease[]): void => proven.forEach(release => w.saveRelease(release));
+  /**
+   * Whether a release names a handover of this computer without being the step that belongs to it: then it would make a key of somebody else look
+   * like one of this computer, see `isOwn`. The real step is stored with the handover. Without it, after an old backup, its signature shows it.
+   */
+  const isBorrowed = (read: Reader, { handoverId }: HandoverRelease, proven?: ProvenRelease): boolean => {
+    if (read.handover(handoverId) === null) return false;
+    const pin = identities.known()?.pin;
+    return !proven || (releases.signerOf(proven) !== pin && proven.newPin !== pin);
+  };
+  const save = (w: Writer, proven: readonly ProvenRelease[]): void => {
+    for (const release of proven) if (!isBorrowed(w, release, release)) w.saveRelease(release);
+  };
 
   /** What it says about a project that this computer decides about, or thinks it does. */
   const againstOwn = (from: MachineRecord, project: ProjectRecord, proven: readonly ProvenRelease[]): void => {
@@ -175,7 +184,7 @@ export const createMains = ({ core, identities, releases, sessions, jobs, copies
       const checked = new Set(proven.map(({ handoverId }) => handoverId));
       store.tx(w => {
         save(w, proven);
-        for (const release of shown) if (release.epoch <= epoch && !checked.has(release.handoverId)) w.saveRelease({ ...bodyOf(release), oldKey: null, newPin: release === last ? from.pin : null, createdAt: clock() });
+        for (const release of shown) if (release.epoch <= epoch && !checked.has(release.handoverId) && !isBorrowed(w, release)) w.saveRelease({ ...bodyOf(release), oldKey: null, newPin: release === last ? from.pin : null, createdAt: clock() });
       });
       return;
     }

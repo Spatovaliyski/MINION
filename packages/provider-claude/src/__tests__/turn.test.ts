@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApprovalRequest, CommandToCheck, Danger } from '@orc/contracts';
+import { tempDirOf } from '../env.ts';
 import { isAlive } from './platform.ts';
 import { createBench, doneOf, KEY, TOKEN, until, type Bench } from './setup.ts';
 
@@ -43,6 +44,20 @@ describe('a turn', () => {
       { type: 'text', text: 'Look at picture 1' },
       { type: 'image', source: { type: 'base64', media_type: 'image/png', data } },
     ]);
+  });
+
+  it('has a temporary folder of its own when it works for another computer, because its commands may read all of it', async () => {
+    const temps = async (extra: Parameters<Bench['run']>[0]) => {
+      await bench.run(extra);
+      return bench.seen('env').at(-1).CLAUDE_CODE_TMPDIR as string;
+    };
+    const own = await temps({});
+    const lent = await temps({ isLent: true });
+    const other = await temps({ isLent: true, cwd: bench.dir });
+    expect(own).toBe(tempDirOf(join(bench.dir, 'scratch'), bench.account));
+    for (const folder of [lent, other]) expect(dirname(folder)).toBe(own);
+    expect(lent).not.toBe(other);
+    expect(existsSync(lent)).toBe(true);
   });
 
   it('continues an earlier session', async () => {

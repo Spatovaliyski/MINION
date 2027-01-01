@@ -8,6 +8,7 @@ import { describeError } from '../log.ts';
 import { namesIn } from '../machine/diskTree.ts';
 import { commitFolder, createFolderSetup } from '../tasks/workspace.ts';
 import { QUARANTINE, shortName, type Copies, type CopyPlace } from './copies.ts';
+import { needLinkGit } from './gitVersion.ts';
 import { LinkLost, type JobMessageName, type JobRef, type Jobs, type Talk } from './jobs.ts';
 import { incomingPack, nextAnswer, refusalIn, sendPack, type TransferLimits, type Turns } from './packs.ts';
 import { failureOf, jobFailure, type Cargo } from './problems.ts';
@@ -144,6 +145,7 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
     const key = keyOf({ machineId, jobId });
     deliveries.delete(key);
     // Before the main packs anything for nothing.
+    await needLinkGit(core);
     await space.left(machineId);
     const repo = await copies.open(machineId, projectId, base);
     talk.say('sync.have', { have: await git.receivedHeads(repo, MAX_HAVE) });

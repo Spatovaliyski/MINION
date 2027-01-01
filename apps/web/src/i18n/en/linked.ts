@@ -26,6 +26,8 @@ export default {
     renew: 'Make a new key',
     question: 'Make a new key?',
     ends: 'This ends the link to every computer, and the work that runs over it. Each one has to be linked again.',
+    copy: 'No new key was made. A project of a linked computer waits here, and this can be the last copy. First take that project over, or delete the copy.',
+    moving: 'No new key was made. A project is moving to another computer right now. Wait until it has arrived.',
   },
   together: {
     label: 'Work for all linked computers together',
@@ -106,6 +108,7 @@ export default {
     accounts: 'Accounts that its agents may use here',
     accounts_hint: 'They use up the limits of these accounts. The sign-ins stay on this computer.',
     accounts_none: 'This computer has no account yet. Without one, only checks can run here.',
+    accounts_codex: "Codex accounts can't be lent yet, because Codex agents could read all files of this user. Checks can still run here.",
     accounts_missing: 'Choose an account too. Without one, only checks can run here.',
     more: 'More rights',
     full: 'Agents with full access',

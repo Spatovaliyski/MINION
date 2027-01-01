@@ -102,6 +102,13 @@ export type Lending = z.infer<typeof lendingSchema>;
 /** Of a computer that was just paired. */
 export const DEFAULT_LENDING: Lending = { mode: 'off', reports: false, roles: [], slots: 1, full: false, foreign: false, accounts: [] };
 
+/**
+ * Whether the agents of a provider can work here for another computer. Its commands have to be kept from reading what belongs to this computer
+ * or to a third one. Codex only has whole sandbox modes, and none of them limits reading. The one place that decides this.
+ */
+const IS_LENDABLE: Record<ProviderId, boolean> = { claude: true, codex: false };
+export const canBeLent = ({ provider }: { provider: ProviderId }): boolean => IS_LENDABLE[provider];
+
 /** What another computer does for this one, as it says itself. It decides again about each piece of work. */
 export const offerSchema = lendingSchema.omit({ accounts: true }).extend({
   /** Of its slots, those that are free for this computer now. */

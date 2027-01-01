@@ -1,4 +1,4 @@
-import { DEFAULT_LENDING, MAX_LENT_SLOTS, type LendMode, type Lending as Choice, type MachineView } from '@orc/contracts';
+import { canBeLent, DEFAULT_LENDING, MAX_LENT_SLOTS, type LendMode, type Lending as Choice, type MachineView } from '@orc/contracts';
 import { Button } from 'components/ui/Button';
 import { Dialog } from 'components/ui/Dialog';
 import { Select } from 'components/ui/Select';
@@ -19,13 +19,13 @@ const toSend = (draft: Choice): Choice => (draft.mode === 'custom' ? draft : { .
 
 const toggled = <T,>(list: readonly T[], value: T, isOn: boolean): T[] => (isOn ? [...list, value] : list.filter(other => other !== value));
 
-function Ticks({ legend, options, chosen, onChange }: { legend: string; options: readonly { value: string; label: string }[]; chosen: readonly string[]; onChange: (chosen: string[]) => void }) {
+function Ticks({ legend, options, chosen, onChange }: { legend: string; options: readonly { value: string; label: string; isDisabled?: boolean }[]; chosen: readonly string[]; onChange: (chosen: string[]) => void }) {
   return (
     <fieldset className={choices.files}>
       <legend className={cssClasses.legend}>{legend}</legend>
-      {options.map(({ value, label }) => (
+      {options.map(({ value, label, isDisabled = false }) => (
         <label key={value} className={choices.file}>
-          <input type="checkbox" checked={chosen.includes(value)} onChange={event => onChange(toggled(chosen, value, event.target.checked))} />
+          <input type="checkbox" checked={chosen.includes(value) && !isDisabled} disabled={isDisabled} onChange={event => onChange(toggled(chosen, value, event.target.checked))} />
           <span>{label}</span>
         </label>
       ))}
@@ -52,7 +52,10 @@ export function Lending({ machine, others, linkSlots, onClose }: Lending.Props) 
   // One that was chosen and whose project is gone can still be taken away.
   const offeredRoles = [...roles, ...lending.roles.filter(role => !roles.some(known => known.name === role)).map(role => ({ name: role, title: role }))];
   const isNewMain = lending.mode === 'off' && draft.mode !== 'off' && others.length > 0;
-  const needsAccount = (draft.reports || draft.roles.length > 0) && draft.accounts.length === 0;
+  const unlendable = accounts.filter(account => !canBeLent(account)).map(({ id }) => id);
+  // One that was chosen before this rule must not make every later choice fail.
+  const lentAccounts = draft.accounts.filter(id => !unlendable.includes(id));
+  const needsAccount = (draft.reports || draft.roles.length > 0) && lentAccounts.length === 0 && unlendable.length < accounts.length;
 
   return (
     <Dialog
@@ -73,7 +76,7 @@ export function Lending({ machine, others, linkSlots, onClose }: Lending.Props) 
         className={cssClasses.form}
         onSubmit={async event => {
           event.preventDefault();
-          if (await run(() => service.lend(machine.id, toSend(draft), isNewMain))) onClose();
+          if (await run(() => service.lend(machine.id, toSend({ ...draft, accounts: lentAccounts }), isNewMain))) onClose();
         }}
       >
         <p className={choices.warn}>{t('linked.lending.risk', { name })}</p>
@@ -119,11 +122,12 @@ export function Lending({ machine, others, linkSlots, onClose }: Lending.Props) 
               <div className={cssClasses.part}>
                 <Ticks
                   legend={t('linked.lending.accounts')}
-                  options={accounts.map(({ id, alias }) => ({ value: id, label: alias }))}
+                  options={accounts.map(({ id, alias }) => ({ value: id, label: alias, isDisabled: unlendable.includes(id) }))}
                   chosen={draft.accounts}
                   onChange={chosen => set({ accounts: chosen })}
                 />
                 <p className={cssClasses.hint}>{t('linked.lending.accounts_hint')}</p>
+                {unlendable.length > 0 && <p className={cssClasses.hint}>{t('linked.lending.accounts_codex')}</p>}
                 {needsAccount && <p className={choices.warn}>{t('linked.lending.accounts_missing')}</p>}
               </div>
             ) : (

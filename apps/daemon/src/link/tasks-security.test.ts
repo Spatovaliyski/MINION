@@ -299,7 +299,7 @@ describe('a hostile main', () => {
     job.start();
     await eventually('the agent', async () => turnsOn(mac).length === 1);
     const { request } = turnsOn(mac)[0]!;
-    expect(request).toMatchObject({ access: 'write', isLent: true, cwd: placeIn(mac, raw.id, PROJECT).folder('t1') });
+    expect(request).toMatchObject({ access: 'write', isLent: true, cwd: placeIn(mac, raw.id, PROJECT).folder('t1'), repoDir: placeIn(mac, raw.id, PROJECT).repo });
     expect(request).not.toHaveProperty('isDirect');
     // Two jobs of this account are open here by now, and its own owner allows no more.
     mac.app.store.tx(w => w.updateAccount(accountOn(mac), { maxParallel: 2 }));
@@ -311,6 +311,31 @@ describe('a hostile main', () => {
     await mac.browser.call('setLending', { params: { id: raw.id }, body: { lending: { mode: 'off', reports: false, roles: [], slots: 1, full: false, foreign: false, accounts: [] } } });
     expect(await ended(mac, 0)).toMatchObject({ outcome: 'interrupted' });
     expect(jobsHere(mac)).toEqual([]);
+  });
+
+  it('gets no Codex account, which could read all files of this user, even when it was lent before', async () => {
+    const { mac, main, offer } = await startHelper();
+    const identity = 'codex@example.com';
+    mac.app.store.tx(w => {
+      w.createAccount({ id: 'codex', alias: 'Codex', provider: 'codex', auth: 'subscription', homeDir: path.join(mac.dataDir, 'accounts', 'codex'), sandbox: 'not_applicable', createdAt: 1 });
+      w.updateAccount('codex', { status: 'ready', identity });
+    });
+    const raw = await main('Main');
+    const { lending } = mac.app.store.read.machine(raw.id)!;
+    const all = { ...lending, accounts: [accountOn(mac), 'codex'] };
+    const answer = await mac.browser.ask('setLending', { params: { id: raw.id }, body: { lending: all } });
+    expect(answer.json.error).toMatchObject({ code: 'rule_broken', message: expect.stringContaining('Codex') });
+    expect(mac.app.store.read.machine(raw.id)!.lending).toEqual(lending);
+
+    mac.app.store.tx(w => w.updateMachine(raw.id, { lending: all }));
+    const offered = () => raw.heard.flatMap(message => (message.t === 'offer' ? [message.accounts.map(account => account.accountKey)] : []));
+    const before = offered().length;
+    await mac.browser.call('updateMachineSettings', { body: { linkSlots: 3 } });
+    await eventually('the next offer', async () => offered().length > before);
+    expect(offered().at(-1)).toEqual([accountKey]);
+    const key = accountKeyOf({ provider: 'codex', auth: 'subscription', identity })!;
+    expect(await offer(raw, 'codex', { work: { accountKey: key } }).heard('job.refused')).toMatchObject({ why: 'account' });
+    expect([mac.fakes.codex.turns, jobsHere(mac)]).toEqual([[], []]);
   });
 
   it('gets a token that reaches only its own turn there, and a dangerous command waits for an answer', async () => {

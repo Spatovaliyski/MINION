@@ -26,6 +26,7 @@ import { describeError } from '../log.ts';
 import { namesIn } from '../machine/diskTree.ts';
 import { emitTask } from '../tasks/steps.ts';
 import { COLLECTED, QUARANTINE, shortName } from './copies.ts';
+import { needLinkGit } from './gitVersion.ts';
 import type { JobRef, Jobs, Talk } from './jobs.ts';
 import { createWindow, damaged, incomingPack, inPieces, nextAnswer, refusalIn, sendPack, type TransferLimits, type Turns } from './packs.ts';
 import { readable, saidThere, type Cargo } from './problems.ts';
@@ -140,6 +141,11 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
   };
   sessions.receive('project.forgotten', (machineId, { projectId, mainEpoch }) => store.tx(w => w.confirmForget({ machineId, projectId, taskId: null, epoch: mainEpoch })));
   sessions.receive('task.forgotten', (machineId, { projectId, taskId, epoch }) => store.tx(w => w.confirmForget({ machineId, projectId, taskId, epoch })));
+
+  const needSendable = async (project: ProjectRecord, sha: Sha): Promise<void> => {
+    await needLinkGit(core);
+    await needNoLfs(git, project, sha);
+  };
 
   // For one job -------------------------------------------------------------------
 
@@ -318,7 +324,10 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
       setProjectMachines: async ({ params: { id }, body: { helpers, helperGates } }) => {
         const project = needMainProject(store.read, id);
         const before = new Set(store.read.projectHelpers(id).map(({ machineId }) => machineId));
-        if (helpers.some(({ machineId }) => !before.has(machineId))) await needNoLfs(git, project, await git.head(project.rootPath, project.baseBranch));
+        if (helpers.some(({ machineId }) => !before.has(machineId))) {
+          await needLinkGit(core);
+          await needNoLfs(git, project, await git.head(project.rootPath, project.baseBranch));
+        }
         const view = store.tx(w => {
           const at = clock();
           needMainProject(w, id);
@@ -335,18 +344,18 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
     },
     send: (ref, commits, signal) => {
       const { project } = jobOf(ref);
-      return inWords('project', needNoLfs(git, project, commits.head ?? commits.base).then(() => jobs.lasting(ref, signal, graceMs, () => sendOnce(ref, project, commits, signal))));
+      return inWords('project', needSendable(project, commits.head ?? commits.base).then(() => jobs.lasting(ref, signal, graceMs, () => sendOnce(ref, project, commits, signal))));
     },
     sendCheck: (ref, commits, signal) => {
       const { project } = jobOf(ref);
-      return inWords('project', needNoLfs(git, project, commits.head ?? commits.base).then(() => jobs.lasting(ref, signal, graceMs, () => sendCheckOnce(ref, project, commits, signal))));
+      return inWords('project', needSendable(project, commits.head ?? commits.base).then(() => jobs.lasting(ref, signal, graceMs, () => sendCheckOnce(ref, project, commits, signal))));
     },
     prepare: (ref, signal) => {
       const begin = async (): Promise<void> => {
         const { job, project } = jobOf(ref);
         const task = taskOf(job);
         const base = task.baseSha ?? (await git.head(project.rootPath, project.baseBranch));
-        await needNoLfs(git, project, base);
+        await needSendable(project, base);
         await giveUpFolder(project, task);
         if (job.kind !== 'report' && (task.branch === null || task.baseSha === null)) {
           // Chosen here and stored before anything is sent, or a crash would leave work that nobody finds.

@@ -179,6 +179,16 @@ describe.runIf(process.platform === 'win32' && process.arch === 'x64')('findProg
     expect(await find('git')).toBeNull();
   });
 
+  it.each([
+    ['git version 2.50.1 (Apple Git-155)\n', '2.50.1'],
+    ['git version 2.39.5 (Apple Git-154)\n', '2.39.5'],
+    ['git version 2.55.0.windows.3\r\n', '2.55.0'],
+    ['git version 2.50.1\n', '2.50.1'],
+  ])('reads the version of Git from %j', async (stdout, version) => {
+    outputs[file('bin/git.exe')] = stdout;
+    expect((await finder(['bin'])('git'))?.version).toBe(version);
+  });
+
   it('asks a program for its version once, until its file changes', async () => {
     const git = file('bin/git.exe');
     const find = finder(['bin']);

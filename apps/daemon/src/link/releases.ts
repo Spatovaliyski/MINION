@@ -6,6 +6,9 @@ import { pinOf, type Identities } from './identity.ts';
 /** As many as one message holds. */
 const MAX_SENT = 50;
 
+/** So many changes of the main nobody can have missed. A number without end would leave no room for the next one. */
+export const MAX_STEPS = 1_000_000;
+
 /** What is signed. In JSON, so that the end of one part can't be read as the beginning of the next. */
 const textOf = ({ handoverId, projectId, epoch, digest }: Omit<HandoverRelease, 'signature'>, oldPin: string, newPin: string): Buffer =>
   Buffer.from(JSON.stringify(['minion-handover-1', handoverId, projectId, oldPin, newPin, epoch, digest]));
@@ -109,6 +112,8 @@ export const createReleases = ({ store, clock }: Pick<Core, 'store' | 'clock'>, 
       if (identities.known()?.pin === pin) return true;
       const handovers = read.handovers({ projectId });
       return read.releases(projectId).some(release => {
+        // Kept for others to check. Nobody here knows who signed it, so it proves nothing about this computer.
+        if (release.oldKey === null) return false;
         const direction = handovers.find(({ id }) => id === release.handoverId)?.direction;
         return (direction === 'out' && signerOf(release) === pin) || (direction === 'in' && release.newPin === pin);
       });

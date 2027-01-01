@@ -197,6 +197,33 @@ describe('pairing', () => {
     expect(next.bytes()).toBe(0);
   });
 
+  it('ends at a fake that has the name of the right one, and the same code then works with that', async () => {
+    const [pc, mac] = await two();
+    const code = await codeOf(pc);
+    const fake = newKey();
+    const heard: Raw[] = [];
+    const server = tls.createServer({ key: fake.key, cert: fake.cert, requestCert: true, rejectUnauthorized: false }, socket => {
+      const raw = rawOf(socket);
+      heard.push(raw);
+      // It takes the word of the Mac and shows a number, but it can't prove that it knows the code.
+      void raw.hears('pair.commit').then(async ({ version }) => {
+        raw.say({ t: 'pair.nonce', nonce: 'd'.repeat(64), name: 'PC', version, system: 'windows' });
+        await raw.hears('pair.reveal');
+        raw.say({ t: 'pair.proof', proof: 'e'.repeat(64) });
+      });
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as net.AddressInfo;
+    await mac.browser.call('joinLink', { body: { address: `127.0.0.1:${port}`, code } });
+    expect(await stepIs(mac, 'failed')).toMatchObject({ problem: 'failed' });
+    server.close();
+    expect(JSON.stringify(heard[0]!.heard)).not.toContain(code);
+    expect(await pc.pairing()).toMatchObject({ step: { state: 'waiting', code } });
+    await mac.browser.call('joinLink', { body: { address: await pc.address(), code } });
+    await Promise.all([stepIs(pc, 'number'), stepIs(mac, 'number')]);
+    await nobody(pc, mac);
+  });
+
   it('shows two numbers when somebody is in between, even one who knows the code', async () => {
     const [pc, mac] = await two();
     const code = await codeOf(pc);

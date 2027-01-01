@@ -9,10 +9,12 @@ import { useAction } from 'hooks/useAction';
 import { useEnvironment } from 'hooks/useEnvironment';
 import { useLinkState } from 'hooks/useLinkState';
 import { useSettings } from 'hooks/useSettings';
+import { useToast } from 'hooks/useToast';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkService } from 'services/Link';
 import { linkedMachines, shownMachines } from 'utils/machines';
+import { isCopyRefusal } from 'utils/mainNeed';
 import shared from '../shared.scss';
 import { Copies } from './components/Copies';
 import { Linking } from './components/Linking';
@@ -28,6 +30,7 @@ export function LinkedComputers() {
   const { link, error, reload, put } = useLinkState();
   const { settings, saving, saveMachine } = useSettings();
   const { busy, run } = useAction();
+  const { addToast } = useToast();
   const [service] = React.useState(() => new LinkService());
   const [isRenewing, setIsRenewing] = React.useState(false);
   const togetherHintId = React.useId();
@@ -42,6 +45,24 @@ export function LinkedComputers() {
     const result = await run(action);
     if (result) put(result.value);
     return result !== null;
+  };
+
+  const renewKey = async () => {
+    const result = await run(
+      async () => {
+        try {
+          return await service.renewKey();
+        } catch (error) {
+          if (isCopyRefusal(error)) return null;
+          throw error;
+        }
+      },
+      { conflict: 'linked.key.moving' },
+    );
+    if (!result) return;
+    if (!result.value) return addToast({ kind: 'error', message: t('linked.key.copy') });
+    put(result.value);
+    setIsRenewing(false);
   };
 
   return (
@@ -121,9 +142,7 @@ export function LinkedComputers() {
             <Button
               kind="danger"
               loading={busy}
-              onClick={async () => {
-                if (await change(() => service.renewKey())) setIsRenewing(false);
-              }}
+              onClick={() => void renewKey()}
             >
               {t('linked.key.renew')}
             </Button>

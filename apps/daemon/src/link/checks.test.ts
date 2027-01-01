@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connected, eventually, pair, pairRaw, stopComputers } from './testing/link-bench.ts';
+import { connected, eventually, everythingStored, pair, pairRaw, stopComputers } from './testing/link-bench.ts';
 import { approve, beating, createNotes, inState, isBeating, lend, runsOf, startCheckers, submit } from './testing/check-bench.ts';
 import { commitIn, errorsOf, gitIn, newProject, placeIn, share, speaker, startSharer } from './testing/share-bench.ts';
 import { namesIn } from '../machine/diskTree.ts';
@@ -232,6 +232,32 @@ describe('what a helper says', () => {
     expect(notes.ran(pc)).toEqual(['typecheck PC', 'boundaries PC', 'test PC']);
     expect(runsOf(pc, id)).toContain('verify boundaries aborted there');
     expect(pc.app.store.read.task(id)!.wait).toEqual([]);
+  });
+
+  it('is taken only as it can be, once for each gate, and stored without its secrets', async () => {
+    const { pc, project, raw, accept } = await startMain();
+    const { id } = submit(pc, project);
+    const { say } = await accept(0);
+    const secret = `sk-ant-api03-${'a1B2'.repeat(20)}`;
+    say('check.gate', { gate: 'typecheck', ...running });
+    say('check.gate', { gate: 'typecheck', ...passed, exitCode: 1 });
+    // The main takes its own time.
+    say('check.gate', { gate: 'typecheck', ...passed, endedAt: Date.now() + 1e9 });
+    say('check.gate', { gate: 'invented', ...running });
+    const text = Buffer.from(`Key ${secret} is set\n`);
+    for (const piece of [text.subarray(0, 30), text.subarray(30)]) say('check.log', { gate: 'typecheck', bytes: piece.length, isLast: true }, piece);
+    say('check.gate', { gate: 'typecheck', status: 'failed', exitCode: 1, tail: text.toString() });
+    say('check.gate', { gate: 'typecheck', ...running });
+    say('check.gate', { gate: 'typecheck', ...passed });
+    say('check.done', { failure: null });
+    await inState(pc, id, 'ready');
+    expect(errorsOf(raw)).toEqual(['invalid', 'invalid', 'forbidden', 'forbidden', 'forbidden']);
+    const run = pc.app.store.read.gateRuns({ taskId: id }).find(({ gate }) => gate === 'typecheck')!;
+    expect(run).toMatchObject({ status: 'failed', machineId: raw.id });
+    expect(run.endedAt).toBeLessThanOrEqual(Date.now());
+    expect(readFileSync(run.logPath, 'utf8')).toContain('Key [redacted] is set');
+    expect(pc.app.store.read.pendingMessages(project.id, `task:${id}`)[0]?.body).toContain('Key [redacted] is set');
+    expect(everythingStored(pc)).not.toContain(secret);
   });
 
   it('counts only for the gates, the commit and the connection that were asked', async () => {

@@ -54,7 +54,11 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-An older version refuses a database whose format an update has changed. Before such a change MINION keeps a copy in `~/.minion`, named after the old format, such as `minion.db.backup-14`. Put it back: delete `minion.db`, `minion.db-wal` and `minion.db-shm`, then rename the copy to `minion.db`. There is only the copy from before the last change. What happened since then is lost, but commits and branches of tasks stay in the repository. For the next update, first run `git switch main`.
+An older version refuses a database whose format an update has changed. Before such a change MINION keeps a copy in `~/.minion`, named after the old format, such as `minion.db.backup-14`. Put it back: delete `minion.db`, `minion.db-wal` and `minion.db-shm`, then rename the copy to `minion.db`. There is only the copy from before the last change. What happened since then is lost, but commits and branches of tasks stay in the repository.
+
+If this computer is linked with others, connect one of them that knows its projects before work goes on: start MINION there and wait until both show each other as online. A project may have moved to another main computer since the copy was made, and the old one learns that only from the others. Until then both could work on it, merge and push.
+
+For the next update, first run `git switch main`.
 
 ## Try a change without touching your data
 

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { ApprovalRequest } from '@orc/contracts';
+import { isInside } from '../guard.ts';
 import { appSecrets, turnOptions, type TurnLaunch } from '../session.ts';
 
 const createCalls = (mcp: TurnLaunch['request']['mcp'] = { url: '', token: '' }) => {
@@ -73,4 +74,39 @@ it('keeps every key and login of the app from the commands of an agent, except w
   } finally {
     rmSync(dataDir, { recursive: true, force: true });
   }
+});
+
+it('opens to the commands of work for another computer only its own task, and nothing else of the app', () => {
+  const dataDir = join(tmpdir(), 'orc-data');
+  const at = (...names: string[]) => join(dataDir, ...names);
+  const { request, ...rest } = createCalls().launch;
+  const mine = at('link', 'pc', 'project');
+  const launch: TurnLaunch = {
+    ...rest, exe: at('programs', 'claude'), commandSandbox: true, dataDir, tempDir: at('scratch', 'mine', 'lent-1'),
+    request: { ...request, cwd: join(mine, 'work', 't1'), repoDir: join(mine, 'repo'), isLent: true, account: { ...request.account, homeDir: at('accounts', 'mine') } },
+  };
+  const readsOf = (one: TurnLaunch) => {
+    const { denyRead, allowRead } = turnOptions(one).sandbox!.filesystem!;
+    return { denyRead, allowRead };
+  };
+  const reads = readsOf(launch);
+  expect(reads).toEqual({
+    denyRead: [dataDir, at('accounts', 'mine')],
+    allowRead: [join(mine, 'work', 't1'), join(mine, 'repo'), at('accounts', 'mine', 'shell-snapshots'), at('scratch', 'mine', 'lent-1'), at('programs', 'claude')],
+  });
+  // What is open wins over what is closed, so none of it may hold or lie in something secret.
+  const secrets = [
+    at('accounts', 'mine', '.credentials.json'), at('accounts', 'mine', 'api-key'), at('accounts', 'mine', 'anthropic'), at('accounts', 'mine', '.claude.json'), at('accounts', 'mine', 'projects'), at('accounts', 'other'), at('minion.db'), at('link-identity.json'), at('home-network.json'),
+    at('worktrees'), at('scratch', 'mine'), join(mine, 'work', 't2'), join(mine, 'incoming'), at('link', 'pc', 'other'), at('link', 'laptop'),
+  ];
+  for (const secret of secrets) {
+    expect([secret, reads.allowRead!.some(open => isInside(secret, open) || isInside(open, secret) && !isInside(launch.tempDir, secret))]).toEqual([secret, false]);
+    expect([secret, isInside(secret, dataDir)]).toEqual([secret, true]);
+  }
+  // One that is installed elsewhere needs no word of its own.
+  expect(readsOf({ ...launch, exe: '/usr/local/bin/claude' }).allowRead).toEqual(reads.allowRead!.slice(0, -1));
+
+  const signIn = ['.credentials.json', 'api-key', 'anthropic'].map(name => `${at('accounts', 'mine')}/${name}`);
+  const ours = { ...launch, request: { ...launch.request, isLent: false } };
+  expect(readsOf(ours)).toEqual({ denyRead: [...signIn, ...appSecrets(dataDir, { homeDir: at('accounts', 'mine') })], allowRead: undefined });
 });

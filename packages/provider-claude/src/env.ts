@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentTempName, APP_SLUG, type ProviderAccount } from '@orc/contracts';
@@ -7,14 +8,18 @@ const GIT_BASH = 'CLAUDE_CODE_GIT_BASH_PATH';
 
 const TEMP_NAMES = new Set(['TEMP', 'TMP', 'TMPDIR']);
 
-export const tempDirOf = (scratchDir: string, account: ProviderAccount): string => join(scratchDir, agentTempName(account));
+/** `lentCwd`: the folder of work for another computer. It gets a place of its own, because its commands may read all of it. */
+export const tempDirOf = (scratchDir: string, account: ProviderAccount, lentCwd?: string): string => {
+  const own = join(scratchDir, agentTempName(account));
+  return lentCwd === undefined ? own : join(own, `lent-${createHash('sha256').update(lentCwd).digest('hex').slice(0, 12)}`);
+};
 
 /**
  * One temporary folder per account, so that the app can tell what its agents left and delete it.
  * Never emptied here: another turn of the same account may be using it.
  */
-export const makeTempDir = async (scratchDir: string, account: ProviderAccount): Promise<string> => {
-  const temp = tempDirOf(scratchDir, account);
+export const makeTempDir = async (scratchDir: string, account: ProviderAccount, lentCwd?: string): Promise<string> => {
+  const temp = tempDirOf(scratchDir, account, lentCwd);
   await mkdir(temp, { recursive: true });
   return temp;
 };

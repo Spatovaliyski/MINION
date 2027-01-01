@@ -46,7 +46,7 @@ export default {
     both: 'You confirm on {{name}} too, within 10 minutes. If the move breaks off before all is there, this computer stays the main one.',
     submit: 'Ask {{name}}',
     pick: 'Choose a computer.',
-    conflict: 'This project is already moving, or {{name}} is not ready. Check and try again.',
+    conflict: 'This project is already moving, or the other computer is not ready. Check and try again.',
   },
   /** The list in the settings of linked computers. */
   moves: 'Projects that move',

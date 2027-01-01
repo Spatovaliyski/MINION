@@ -6,7 +6,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import tls, { type TLSSocket } from 'node:tls';
-import { LINK_FRAME, LINK_PROTOCOL, type Id, type LinkMessage, type LinkPairing, type LinkState, type Log, type MachineView } from '@orc/contracts';
+import { LINK_FRAME, LINK_PROTOCOL, type Id, type LinkMessage, type LinkPairing, type LinkState, type Log, type MachineView, type Platform } from '@orc/contracts';
 import { createFakeProvider, type FakeProvider, type FakeScript } from '@orc/provider-fake';
 import { startApp, type App } from '../../app.ts';
 import { makeCertificate } from '../../home/certificate.ts';
@@ -39,6 +39,8 @@ export interface Computer {
   /** Its agents. New ones after `restart`. */
   fakes: Record<'claude' | 'codex', FakeProvider>;
   options: LinkOptions;
+  /** What Git says its version is, in place of the real one. */
+  git: { version: string | null };
   /** Whether it keeps itself from sleeping. */
   isAwake(): boolean;
   state(): Promise<LinkState>;
@@ -81,9 +83,15 @@ export const startComputer = async (name: string, link: LinkOptions = {}, { isOn
     return () => void awake--;
   };
   const scripts: FakeScript[] = [];
-  const computer = { name, dataDir, log, clock, scripts, options, isAwake: () => awake > 0 } as Computer;
+  const git: Computer['git'] = { version: null };
+  const computer = { git, name, dataDir, log, clock, scripts, options, isAwake: () => awake > 0 } as Computer;
   const start = async () => {
-    const platform = { ...testPlatform(dataDir), keepAwake };
+    const real = testPlatform(dataDir);
+    const findProgram: Platform['findProgram'] = async (program, override) => {
+      const found = await real.findProgram(program, override);
+      return found && program === 'git' && git.version !== null ? { ...found, version: git.version } : found;
+    };
+    const platform = { ...real, keepAwake, findProgram };
     const fake = (provider: 'claude' | 'codex') => createFakeProvider({ provider, scripts, signedInByDefault: true, checkCommand: createDangerCheck({ platform, dataDir }) });
     computer.fakes = { claude: fake('claude'), codex: fake('codex') };
     computer.app = await startApp(

@@ -14,6 +14,7 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 afterEach(stopComputers);
 
 const PROJECT = 'p1';
+const SECRET = `sk-ant-api03-${'a1B2'.repeat(20)}`;
 
 /** A helper whose main says whatever it likes. */
 const startHelper = async (options: LinkOptions = {}) => {
@@ -22,9 +23,12 @@ const startHelper = async (options: LinkOptions = {}) => {
   const root = path.join(path.dirname(mac.dataDir), 'theirs');
   mkdirSync(root);
   gitIn(root, ['init', '-q', '-b', 'main']);
-  const files = notes.files();
+  const files: Record<string, string> = notes.files();
+  const config = JSON.parse(files['minion.json']!) as { gates: object[] };
+  config.gates.push({ name: 'prints', run: 'node prints.cjs' });
+  Object.assign(files, { 'minion.json': JSON.stringify(config), 'prints.cjs': `console.log('Key ${SECRET}');` });
   const base = commitIn(root, files);
-  const configHash = createGates({ platform: testPlatform(mac.dataDir) }).parseConfig(files['minion.json']).hash!;
+  const configHash = createGates({ platform: testPlatform(mac.dataDir) }).parseConfig(files['minion.json']!).hash!;
   const data = gitBytes(root, ['pack-objects', '--revs', '--stdout', '-q'], `${base}\n`);
 
   const main = async (name: string, lending: Partial<Lending> = {}, linkSlots?: number) => {
@@ -174,6 +178,13 @@ describe('a helper', () => {
     await eventually('the refusal', async () => errorsOf(raw).length === 1);
     expect([errorsOf(raw), notes.ran(mac)]).toEqual([['forbidden'], []]);
     for (const jobId of ['gate', 'hash', 'sha', 'none']) raw.say({ t: 'job.gone', jobId, epoch: 1 });
+
+    (await give(raw, 'prints')).say('check.run', { ...run, gates: ['prints'] });
+    expect((await heard(raw, 'check.done', 'prints')).failure).toBeNull();
+    const said = raw.heard.flatMap(message => (message.t === 'check.gate' && message.status === 'passed' ? [message.tail] : []));
+    expect(said).toEqual([expect.stringContaining('Key [redacted]')]);
+    expect(JSON.stringify(raw.heard)).not.toContain(SECRET);
+    raw.say({ t: 'job.gone', jobId: 'prints', epoch: 1 });
 
     notes.hold('typecheck');
     const held = await give(raw, 'held');

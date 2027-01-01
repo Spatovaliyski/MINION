@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   accountKeyText,
+  canBeLent,
   DEFAULT_LENDING,
   shownMachineNames,
   type Id,
@@ -30,7 +31,7 @@ export const offerTo = (read: Reader, { id, lending }: MachineRecord): LinkBody<
   const free = Math.min(lending.slots - running.filter(job => job.machineId === id).length, read.settings().machine.linkSlots - running.length);
   const accounts = read.accounts().flatMap((account): OfferedAccount[] => {
     const accountKey = accountKeyOf(account);
-    if (accountKey === null || !account.enabled || !lent.includes(account.id)) return [];
+    if (accountKey === null || !canBeLent(account) || !account.enabled || !lent.includes(account.id)) return [];
     const { provider, auth, status, sandbox, limitedUntil, models } = account;
     const readings = read.quotaReadings(account.id).map(({ label, minutes, usedPct, resetsAt, model, observedAt }) => ({ label, minutes, usedPct, resetsAt, model, observedAt }));
     return [{ accountKey, provider, auth, signedIn: status === 'ready', canWrite: sandbox !== 'needs_setup', sandbox, limitedUntil, models, readings }];

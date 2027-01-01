@@ -18,6 +18,8 @@ describe('useErrorToast', () => {
     [new OrcError('offline', 'x'), 'errors.specific.offline'],
     [new OrcError('forbidden', 'x'), 'errors.specific.forbidden'],
     [new OrcError('stale', 'x'), 'errors.code.stale'],
+    [new OrcError('rule_broken', 'x', { reason: 'git' }), 'errors.old_git'],
+    [new OrcError('rule_broken', 'x', { reason: 'lfs' }), 'errors.code.rule_broken'],
     [new Error('secret backend text'), 'errors.code.unknown'],
     [{ code: 'ENOENT' }, 'errors.code.unknown'],
     [undefined, 'errors.code.unknown'],

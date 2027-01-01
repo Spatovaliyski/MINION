@@ -83,6 +83,20 @@ describe('LinkedComputers', () => {
     expect(daemon.changes().map(({ call }) => call)).toEqual(['POST /api/link/identity']);
     expect(screen.queryByText('MacBook')).toBeNull();
   });
+
+  it.each([
+    ['a copy that waits here', { reason: 'copy' }, 'linked.key.copy'],
+    ['a project that moves', undefined, 'linked.key.moving'],
+  ])('should say that no new key was made because of %s', async (_, details, text) => {
+    await open(state([machine()]), { 'POST /api/link/identity': failWith('conflict', details) });
+
+    await press('linked.key.renew');
+    await press('linked.key.renew', dialog());
+
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('MacBook')).toBeTruthy();
+  });
 });
 
 describe('showing a code', () => {
@@ -300,8 +314,8 @@ describe('the linked computers', () => {
 describe('lending', () => {
   const LEND = 'PUT /api/machines/m1/lending';
   const mode = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name: new RegExp(`^linked\\.lending\\.${name}\\s*linked`) });
-  const openLending = async (own: Partial<MachineView> = {}, others: MachineView[] = []) => {
-    const opened = await open(state([machine(own), ...others]), { [LEND]: machine(), 'GET /api/overview': overview({ accounts: [account({ id: 'a1', alias: 'Work' })] }) });
+  const openLending = async (own: Partial<MachineView> = {}, others: MachineView[] = [], more: ReturnType<typeof account>[] = []) => {
+    const opened = await open(state([machine(own), ...others]), { [LEND]: machine(), 'GET /api/overview': overview({ accounts: [account({ id: 'a1', alias: 'Work', provider: 'claude' }), ...more] }) });
     fireEvent.click(screen.getAllByRole('button', { name: 'linked.list.change_name' })[0]!);
     await settle();
     return opened;
@@ -339,6 +353,21 @@ describe('lending', () => {
     await press('linked.save');
 
     expect(bodies(daemon, LEND)).toEqual([{ lending: lending({ mode: 'custom', slots: 3, reports: true, roles: ['backend'], accounts: ['a1'] }) }]);
+  });
+
+  it('should not let a Codex account be chosen, and say why', async () => {
+    const codex = account({ id: 'a2', alias: 'Codex Work', provider: 'codex' });
+    // As if it had been chosen before that rule.
+    const { daemon } = await openLending({ lending: lending({ mode: 'custom', reports: true, accounts: ['a2'] }) }, [], [codex]);
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Codex Work' });
+    expect([box.disabled, box.checked]).toEqual([true, false]);
+    expect(screen.getByText('linked.lending.accounts_codex')).toBeTruthy();
+    expect(screen.getByText('linked.lending.accounts_missing')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Work' }));
+    await press('linked.save');
+
+    expect(bodies(daemon, LEND)).toEqual([{ lending: lending({ mode: 'custom', reports: true, accounts: ['a1'] }) }]);
   });
 
   it('should take every right back with "nothing"', async () => {

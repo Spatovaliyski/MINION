@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LEAD_ROLE, type HandoverRelease, type Id, type Sha } from '@orc/contracts';
 import { taskBranch } from '@orc/git';
 import { waitFor } from '../testing/bench.ts';
+import { MAX_STEPS } from './releases.ts';
 import { createDigest, type Part } from './staging.ts';
 import { confirm, handoverIs, handoverOn, mainOn, PICTURE, placeOn, stagingOn } from './testing/handover-bench.ts';
 import { eventually, greetAs, newKey, pairRaw, stolenKey, stopComputers, type Key, type Raw } from './testing/link-bench.ts';
@@ -72,9 +73,9 @@ const prepared = (folder: string, projectId: Id) => {
 };
 const rowOf = (sent: Sent, kind: string, number = 0): Row => sent.rows.filter(({ row }) => row === kind)[number]!;
 
-const proposeTo = async (mac: Sharer, raw: Raw, projectId: Id): Promise<Id> => {
+const proposeTo = async (mac: Sharer, raw: Raw, projectId: Id, mainEpoch = 1): Promise<Id> => {
   const handoverId = randomUUID();
-  raw.say({ t: 'handover.propose', handoverId, projectId, name: 'Given', mainEpoch: 1 });
+  raw.say({ t: 'handover.propose', handoverId, projectId, name: 'Given', mainEpoch });
   await handoverIs(mac, projectId, 'proposed');
   await mac.browser.call('acceptHandover', { params: { id: handoverId }, body: { rootPath: placeOn(mac, projectId) } });
   return handoverId;
@@ -222,6 +223,13 @@ describe('an old main in the wrong hands', () => {
     expect(mac.app.store.read.project(own)).toMatchObject({ mainState: 'here', mainEpoch: 1 });
   });
 
+  it.each([['far too high', Number.MAX_SAFE_INTEGER - 1], ['just too high', MAX_STEPS + 1]])('can not propose one with a number that is %s', async (_, mainEpoch) => {
+    const [handoverId, projectId] = [randomUUID(), randomUUID()];
+    raw.say({ t: 'handover.propose', handoverId, projectId, name: 'Given', mainEpoch });
+    await waitFor('the refusal', () => raw.heard.some(message => message.t === 'handover.cancel' && message.handoverId === handoverId && message.problem === 'refused'));
+    expect(await handoverOn(mac, projectId)).toBeUndefined();
+  });
+
   it('needs the one right release, and even then nothing runs, merges or is pushed before the owner has said yes', async () => {
     const projectId = randomUUID();
     const made = prepared(path.dirname(mac.dataDir), projectId);
@@ -274,6 +282,64 @@ describe('an old main in the wrong hands', () => {
     await eventually('the question about the merge', async () => read.pendingApprovals({ taskId: made.review }).length === 1);
     await sleep(1500);
     nothingRan();
+  });
+});
+
+describe('an old main that gives a project here and then to a third computer', () => {
+  let mac: Sharer;
+  let raw: Linked;
+  let third: Linked;
+  beforeAll(async () => {
+    mac = await startSharer('Mac');
+    signIn(mac);
+    raw = await pairRaw(mac, 'Raw');
+    third = await pairRaw(mac, 'Third');
+  });
+  afterAll(stopComputers);
+
+  /** With a number that leaves room for steps before this one. */
+  const FROM = 5;
+  const show = (from: Raw, releases: HandoverRelease[]) => from.say({ t: 'mains', mains: [{ projectId: releases[0]!.projectId, epoch: releases.at(-1)!.epoch, releases }] });
+
+  it.each<[string, (release: Omit<HandoverRelease, 'signature'>) => HandoverRelease]>([
+    ['that nobody here can check', release => signed(newKey(), raw.key.pin, release)],
+    ['that it signed to itself', release => signed(raw.key, raw.key.pin, release)],
+  ])('can not make this one step down by itself, with a step %s under the number of the handover', async (_, borrowed) => {
+    const projectId = randomUUID();
+    const made = prepared(path.dirname(mac.dataDir), projectId);
+    const handoverId = await proposeTo(mac, raw, projectId, FROM);
+    const { read } = mac.app.store;
+    // The true way that it took before is kept all the same, for others to check.
+    const earlier = signed(newKey(), raw.key.pin, { handoverId: randomUUID(), projectId, epoch: FROM - 2, digest: 'd'.repeat(64) });
+    show(raw, [earlier]);
+    await eventually('the step to be kept', async () => read.releases(projectId).length === 1);
+    show(raw, [borrowed({ handoverId, projectId, epoch: FROM, digest: 'd'.repeat(64) })]);
+    const digest = sendOver(raw, handoverId, made.sent);
+    await handoverIs(mac, projectId, 'prepared');
+    expect(read.releases(projectId).map(release => release.handoverId)).toEqual([earlier.handoverId]);
+    raw.say({ t: 'handover.release', release: signed(raw.key, stolenKey(mac).pin, { handoverId, projectId, epoch: FROM + 1, digest }) });
+    await handoverIs(mac, projectId, 'done');
+    await confirm(mac, projectId);
+
+    show(third, [signed(raw.key, third.key.pin, { handoverId: randomUUID(), projectId, epoch: FROM + 2, digest: 'd'.repeat(64) })]);
+    await eventually('the claim to be heard', async () => mainOn(mac, projectId) !== 'here');
+    // Two claim it, so the owner chooses. It is not given up on the word of somebody who has given it away.
+    expect(mainOn(mac, projectId)).toBe('conflict');
+  });
+
+  it('can not show the step first and propose the handover under its number then', async () => {
+    const projectId = randomUUID();
+    const first = await proposeTo(mac, raw, projectId, FROM);
+    const handoverId = randomUUID();
+    show(raw, [signed(raw.key, raw.key.pin, { handoverId, projectId, epoch: FROM, digest: 'd'.repeat(64) })]);
+    await eventually('the step to be kept', async () => mac.app.store.read.releases(projectId).length === 1);
+    raw.say({ t: 'handover.cancel', handoverId: first, problem: 'stopped' });
+    await eventually('the end of the first', async () => mac.app.store.read.handover(first)?.state === 'cancelled');
+    raw.say({ t: 'handover.propose', handoverId, projectId, name: 'Given', mainEpoch: FROM });
+    await waitFor('the refusal', () => raw.heard.some(message => message.t === 'handover.cancel' && message.handoverId === handoverId && message.problem === 'refused'));
+    expect(mac.app.store.read.handover(handoverId)).toBeNull();
+    // An honest one is not in the way of that.
+    await proposeTo(mac, raw, projectId, FROM);
   });
 });
 

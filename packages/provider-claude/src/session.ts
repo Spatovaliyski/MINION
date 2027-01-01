@@ -2,7 +2,7 @@ import { query, type EffortLevel, type HookCallback, type Options, type SDKUserM
 import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { APP_SLUG, DANGER_REASONS, MCP_SERVER_NAME, type Approve, type CheckCommand, type Danger, type ProviderAccount, type TurnRequest } from '@orc/contracts';
-import { checkToolCall, dangerOf, TEAM_TOOLS, toolsFor } from './guard.ts';
+import { checkToolCall, dangerOf, isInside, TEAM_TOOLS, toolsFor } from './guard.ts';
 import type { Child } from './spawn.ts';
 import { approvalDetail } from './translate.ts';
 
@@ -90,7 +90,7 @@ export const turnOptions = (launch: TurnLaunch): Options => {
     mcpServersDelivery: 'initialize',
     ...(launch.commandSandbox && access === 'write'
       ? {
-          sandbox: { enabled: true, failIfUnavailable: true, filesystem: { denyWrite: gitFolders(cwd, isDirect), denyRead: [...accountSecrets(request.account), ...appSecrets(launch.dataDir, request.account)] } },
+          sandbox: { enabled: true, failIfUnavailable: true, filesystem: { denyWrite: gitFolders(cwd, isDirect), ...(isLent ? lentReads(launch) : { denyRead: [...accountSecrets(request.account), ...appSecrets(launch.dataDir, request.account)] }) } },
           // Holds no secrets, and the oldest supported version can't read it from stdin.
           settingsDelivery: 'argv' as const,
         }
@@ -181,6 +181,26 @@ export const appSecrets = (dataDir: string, { homeDir }: Pick<ProviderAccount, '
   const files = ['link-identity.json', 'home-network.json', `${APP_SLUG}.db`, `${APP_SLUG}.db-wal`, `${APP_SLUG}.db-shm`];
   return [...files.map(name => join(dataDir, name)), ...names.map(name => join(accounts, name)).filter(folder => relative(folder, homeDir) !== '')];
 };
+
+/**
+ * What commands may read of MINION's own folder when they work for another computer: nothing but what is named here. So a folder that is
+ * made later stays closed too. `allowRead` wins over `denyRead`, whichever is the longer path, so nothing open may hold something secret:
+ * never the folder of the account, which has its sign-in and the conversations of everybody.
+ */
+export const lentReads = ({ request: { cwd, repoDir, account }, dataDir, tempDir, exe }: Pick<TurnLaunch, 'request' | 'dataDir' | 'tempDir' | 'exe'>) => ({
+  denyRead: [dataDir, account.homeDir],
+  allowRead: [
+    cwd,
+    // The Git data of the worktree is there.
+    ...(repoDir === undefined ? [] : [repoDir]),
+    // Claude Code begins each command with the state of the shell that it keeps there.
+    join(account.homeDir, 'shell-snapshots'),
+    // For this work alone, see `tempDirOf`.
+    tempDir,
+    // Its search commands are Claude Code itself, which MINION may have installed in its own folder.
+    ...(isInside(exe, dataDir) ? [exe] : []),
+  ],
+});
 
 /** Starts Claude Code without sending it a prompt, so it answers questions about the account and uses no quota. */
 export const openStatusSession = (launch: Launch, cwd: string) => {

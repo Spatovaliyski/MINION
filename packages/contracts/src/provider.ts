@@ -61,6 +61,8 @@ export interface TurnRequest {
    * belongs to this computer or to a third one. As far as the provider's program can limit that. Left out: no.
    */
   isLent?: boolean;
+  /** Of `isLent`: the repository that `cwd` is a worktree of. The agent's commands may read it too, because Git needs it. */
+  repoDir?: string;
   /**
    * Valid for this turn only. Must not appear on a command line, in an event or in a log.
    * Null: a turn without any tool, not even for reading. The agent only answers its prompt.

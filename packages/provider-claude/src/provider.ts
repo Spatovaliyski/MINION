@@ -75,8 +75,8 @@ export const createClaudeProvider =
       return key;
     };
 
-    const envFor = async (account: ProviderAccount, apiKey: string | null, base = platform.minimalEnv()): Promise<Record<string, string>> =>
-      claudeEnv(base, account, apiKey, await makeTempDir(scratchDir, account));
+    const envFor = async (account: ProviderAccount, apiKey: string | null, base = platform.minimalEnv(), lentCwd?: string): Promise<Record<string, string>> =>
+      claudeEnv(base, account, apiKey, await makeTempDir(scratchDir, account, lentCwd));
 
     const authStatus = async (account: ProviderAccount): Promise<AuthStatus> => {
       const { path } = await findProgram();
@@ -252,6 +252,7 @@ export const createClaudeProvider =
 
       async *run(request, approve) {
         const running = checksOf(request.account).startTurn();
+        const lentCwd = request.isLent ? request.cwd : undefined;
         const turn = runTurn(
           {
             platform,
@@ -260,12 +261,12 @@ export const createClaudeProvider =
             commandSandbox: options.commandSandbox,
             windows,
             dataDir: platform.dataDir(),
-            tempDir: tempDirOf(scratchDir, request.account),
+            tempDir: tempDirOf(scratchDir, request.account, lentCwd),
             checkCommand,
             prepare: async ({ account, env }) => {
               await running.ready;
               const [{ path }, apiKey] = await Promise.all([findProgram(), loadKey(account)]);
-              return { exe: path, env: await envFor(account, apiKey, env), apiKey };
+              return { exe: path, env: await envFor(account, apiKey, env, lentCwd), apiKey };
             },
             mergeQuota: window => knownQuota.merge(request.account.id, window, Date.now()),
             readUsage: async session => {

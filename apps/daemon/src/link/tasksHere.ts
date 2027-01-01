@@ -10,6 +10,7 @@ import {
   MAX_PICTURE_BYTES,
   OrcError,
   agentEventSchema,
+  canBeLent,
   TEXT_BATCH_MS,
   type AccountRecord,
   type AgentEvent,
@@ -95,7 +96,7 @@ export interface TasksHereParts {
   providers: TurnProviders;
   sessions: Pick<Sessions, 'receive'>;
   jobs: Jobs;
-  copies: Pick<Copies, 'use'>;
+  copies: Pick<Copies, 'use' | 'placeOf'>;
   folderOf: Helping['folderOf'];
   mcpUrl(): string;
   /** What runs here for this main has changed. */
@@ -321,7 +322,7 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
   /** Why it can't begin. Said as the end of the turn, so that the main knows what to do with its task. */
   const obstacle = ({ job, start }: Running, account: AccountRecord | null, cwd: string | null): DoneEvent | null => {
     const { machineId } = job;
-    if (!account || account.removedAt !== null || !account.enabled || account.status !== 'ready' || !read.machine(machineId)?.lending.accounts.includes(account.id) || accountKeyOf(account) !== start.accountKey) {
+    if (!account || !canBeLent(account) || account.removedAt !== null || !account.enabled || account.status !== 'ready' || !read.machine(machineId)?.lending.accounts.includes(account.id) || accountKeyOf(account) !== start.accountKey) {
       return failed('auth', 'This account can not be used on that computer now');
     }
     if (cwd === null) return failed('process', 'The folder of this task is not ready on that computer');
@@ -349,6 +350,7 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
         instructions: start.instructions,
         access: start.access,
         isLent: true,
+        repoDir: copies.placeOf(ref.machineId, job.projectId).repo,
         ...(start.isAutoReviewed && { isAutoReviewed: true }),
         ...(start.hasTodo && { hasTodo: true }),
         mcp: { url: mcpUrl(), token },
@@ -486,7 +488,7 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
   return {
     accountFor: (machineId, { kind, accountKey }, isFull) => {
       const { lending } = read.machine(machineId)!;
-      const account = read.accounts().find(one => one.enabled && lending.accounts.includes(one.id) && accountKeyOf(one) === accountKey);
+      const account = read.accounts().find(one => canBeLent(one) && one.enabled && lending.accounts.includes(one.id) && accountKeyOf(one) === accountKey);
       if (!account || account.status !== 'ready') return { why: 'account' };
       if (kind === 'change' && !isFull && account.sandbox === 'needs_setup') return { why: 'sandbox' };
       // Its main counts what it gives away itself, and can't know what else this account does here.
