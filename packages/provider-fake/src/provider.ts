@@ -191,6 +191,11 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
   const memories = new Map<string, Map<string, unknown>>();
   const quota = new Map<Id, Map<string, QuotaWindow>>();
   const modelLists = new Map<Id, readonly ModelInfo[] | null>();
+  /** Null: it doesn't say. */
+  const listOf = (accountId: Id): readonly ModelInfo[] | null => {
+    const list = modelLists.get(accountId);
+    return list === undefined ? models : list;
+  };
   const sandboxes = new Map<Id, SandboxState>();
   const running = new Set<{ accountId: Id; stop: AbortController }>();
   const signIns = new Set<{ accountId: Id; cancel(): void }>();
@@ -522,6 +527,8 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
   async function* execute(turn: Turn, ref: string): AsyncGenerator<AgentEvent> {
     const { request } = turn;
     yield { type: 'session', ref };
+    const used = listOf(request.account.id)?.find(({ id, isDefault }) => (request.model === undefined ? isDefault : id === request.model));
+    if (used) yield { type: 'using', model: used.id, modelName: used.name };
     if ((await loginOf(request.account)) === null) {
       turn.end = errorDone('auth', 'This account is signed out');
       return;
@@ -657,9 +664,9 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
       return [...quotaOf(account.id).values()];
     },
     async listModels(account) {
-      const list = modelLists.get(account.id);
+      const list = listOf(account.id);
       if (list === null) throw new OrcError('unavailable', 'The simulated provider did not say which models it has.');
-      return (list ?? models).map(model => ({ ...model }));
+      return list.map(model => ({ ...model }));
     },
     async dispose(accountId) {
       const mine = (entry: { accountId: Id }) => accountId === undefined || entry.accountId === accountId;

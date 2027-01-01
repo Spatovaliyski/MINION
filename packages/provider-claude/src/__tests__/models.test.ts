@@ -22,18 +22,28 @@ describe('the answer of Claude Code', () => {
   });
 
   it('keeps the levels of effort, and none for a model that takes none', () => {
-    const opus = { ...OPUS, supportsEffort: true, supportedEffortLevels: ['low', 'max'] };
-    expect(latest([opus, HAIKU])!.map(({ efforts }) => efforts)).toEqual([['low', 'max'], []]);
+    const opus = { ...OPUS, supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'xhigh', 'ultra-deep', 'low'] };
+    const levels = [
+      { id: 'low', name: 'Low' },
+      { id: 'medium', name: 'Medium', mark: 'recommended' },
+      { id: 'xhigh', name: 'Extra' },
+      // One that Claude Code got after this was written.
+      { id: 'ultra-deep', name: 'Ultra deep' },
+    ];
+    expect(latest([opus, HAIKU])!.map(({ efforts }) => efforts)).toEqual([levels, []]);
+    // Nothing is recommended for a model nobody knows.
+    expect(latest([{ ...opus, resolvedModel: 'my-model' }])![0]!.efforts!.filter(({ mark }) => mark)).toEqual([]);
     // A Claude Code that says nothing about effort leaves it unknown.
     expect(latest([OPUS, HAIKU])!.map(({ efforts }) => efforts)).toEqual([undefined, undefined]);
   });
 
   it('adds the older models of the lines it lists, with the levels they take', () => {
     const older = (reply: unknown[]) => readModels(reply)!.filter(({ isOlder }) => isOlder);
+    const ids = (reply: unknown[]) => older(reply).map(({ efforts, ...model }) => ({ ...model, efforts: efforts?.map(({ id }) => id) }));
     const sonnet = entry('sonnet', 'claude-sonnet-5-5', { supportsEffort: true, supportedEffortLevels: ['low'] });
 
     // Not Sonnet 5.6: this Claude Code or this plan doesn't have it yet. And no Fable, which isn't listed at all.
-    expect(older([sonnet, HAIKU])).toEqual([
+    expect(ids([sonnet, HAIKU])).toEqual([
       { id: 'claude-sonnet-5', name: 'Sonnet 5', description: '', isDefault: false, isOlder: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
       { id: 'claude-sonnet-4-6', name: 'Sonnet 4.6', description: '', isDefault: false, isOlder: true, efforts: ['low', 'medium', 'high', 'max'] },
       { id: 'claude-haiku-4-5', name: 'Haiku 4.5', description: '', isDefault: false, isOlder: true, efforts: [] },

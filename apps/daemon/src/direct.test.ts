@@ -33,12 +33,12 @@ const change = (patch: Partial<RoleInput>) => {
 describe('an agent without a team', () => {
   it('starts with the accounts of the Manager, and is no member of the team', async () => {
     await start([]);
-    await bench.bind(LEAD_ROLE, [[CLAUDE, AUTO_MODEL], [CODEX, 'gpt-5.5']]);
+    await bench.bind(LEAD_ROLE, [[CLAUDE, AUTO_MODEL, 'high'], [CODEX, 'gpt-5.5']]);
     expect((await bench.browser.call('snapshot', project())).direct).toBeNull();
     expect(await choose('direct')).toMatchObject({ mode: 'direct' });
 
     const snapshot = await bench.browser.call('snapshot', project());
-    expect(snapshot.direct).toMatchObject({ name: DIRECT_ROLE, active: true, bindings: [{ accountId: CLAUDE, model: null }, { accountId: CODEX, model: 'gpt-5.5' }] });
+    expect(snapshot.direct).toMatchObject({ name: DIRECT_ROLE, active: true, bindings: [{ accountId: CLAUDE, model: null, effort: 'high' }, { accountId: CODEX, model: 'gpt-5.5' }] });
     expect(snapshot.roles.map(({ name }) => name)).not.toContain(DIRECT_ROLE);
     expect(bench.events('roles.updated').at(-1)).toMatchObject({ payload: { direct: { name: DIRECT_ROLE } } });
     expect((await bench.browser.ask('createTask', { ...project(), body: { title: 'T', brief: 'B', acceptance: 'A', role: DIRECT_ROLE, dependsOn: [] } })).status).toBeGreaterThanOrEqual(400);

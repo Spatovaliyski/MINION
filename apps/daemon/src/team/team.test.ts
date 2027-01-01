@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AUTO_MODEL, type ModelInfo } from '@orc/contracts';
+import { AUTO_EFFORT, AUTO_MODEL, type ModelInfo } from '@orc/contracts';
 import { demoScripts, sampleModels } from '@orc/provider-fake';
 import { runGit } from '../testing/git.ts';
 import { newKey, testPlatform, waitFor } from '../testing/bench.ts';
@@ -215,6 +215,41 @@ describe('tools', () => {
     list([]);
     expect(await roleOnBoard()).not.toHaveProperty('models');
     expect(await create('opus')).toMatchObject({ ok: false, value: expect.stringContaining('has models to choose from') });
+  });
+
+  it('offers the Manager levels of effort only where the role leaves them open, and takes no other', async () => {
+    bench = await startTeam([manager(...idle), worker(...idle)]);
+    const task = { title: 't', brief: 'b', acceptance: 'a', role: 'backend' };
+    const session = await lead();
+    const board = async () => {
+      const { value } = await bench.call(session, 'get_board', {});
+      return [value.roles.find((role: { name: string }) => role.name === 'backend').efforts, typeof value.aboutEfforts];
+    };
+    const create = (effort?: string) => bench.call(session, 'create_task', { ...task, ...(effort !== undefined && { effort }) });
+    expect(await board()).toEqual([undefined, 'undefined']);
+    expect(await create('high')).toMatchObject({ ok: false, value: expect.stringMatching(/fixed effort.*Leave out "effort"/) });
+
+    await bench.bind('backend', [[CLAUDE, 'opus', AUTO_EFFORT]]);
+    expect(await board()).toEqual([['low, medium, high, xhigh, max'], 'string']);
+    // By model where they differ, and none for a model that has none.
+    await bench.bind('backend', [[CLAUDE, 'opus', AUTO_EFFORT], [CODEX, 'gpt-6-luna', AUTO_EFFORT]]);
+    expect(await board()).toEqual([['opus: low, medium, high, xhigh, max', 'gpt-6-luna: low, medium, high, xhigh'], 'string']);
+    for (const wrong of ['minimal', 'auto', '']) {
+      expect(await create(wrong)).toMatchObject({ ok: false, value: expect.stringContaining('leave out "effort": low, medium, high, xhigh, max') });
+    }
+    expect(bench.tasks()).toEqual([]);
+
+    const { value: { id } } = await create('max');
+    expect(bench.task(id).effort).toBe('max');
+    await bench.until('its turn', () => bench.fakes.claude.turns.some(({ request }) => request.effort === 'max'));
+    expect((await bench.call(session, 'get_task', { taskId: id })).value).toMatchObject({ effort: 'max' });
+    expect((await bench.call(session, 'update_task', { taskId: id, effort: null })).value).not.toHaveProperty('note');
+    expect(bench.task(id).effort).toBeNull();
+    expect((await bench.call(session, 'get_task', { taskId: id })).value).not.toHaveProperty('effort');
+    await bench.call(session, 'update_task', { taskId: id, effort: 'low' });
+
+    await bench.bind('backend', [[CLAUDE, 'opus', 'high']]);
+    expect((await bench.call(session, 'get_task', { taskId: id })).value).toMatchObject({ effort: 'high', chosenEffortNotUsed: 'low' });
   });
 
   it('tells the Manager which model a task really gets', async () => {

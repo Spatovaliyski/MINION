@@ -2,6 +2,7 @@
 import type {
   AccountView,
   ApprovalView,
+  EffortLevel,
   EventMap,
   EventType,
   GroupUsage,
@@ -77,6 +78,9 @@ export const account = (o: Partial<AccountView> = {}): AccountView => ({
   ...o,
 });
 
+/** Levels as a provider lists them. Their names are the ids in capitals. */
+export const levels = (...ids: string[]): EffortLevel[] => ids.map(id => ({ id, name: id.toUpperCase() }));
+
 export const model = (id: string, name: string, o: Partial<ModelInfo> = {}): ModelInfo => ({ id, name, description: '', isDefault: false, ...o });
 
 export const session = (o: Partial<SessionView> = {}): SessionView => ({
@@ -87,6 +91,7 @@ export const session = (o: Partial<SessionView> = {}): SessionView => ({
   accountId: 'a1',
   title: 'Lead',
   runningTurn: null,
+  setup: null,
   context: null,
   skills: [],
   createdAt: T0,
@@ -107,6 +112,7 @@ export const task = (o: Partial<TaskView> = {}): TaskView => ({
   leadReviews: true,
   mayPush: false,
   model: null,
+  effort: null,
   dependsOn: [],
   correctivePasses: 0,
   branch: null,

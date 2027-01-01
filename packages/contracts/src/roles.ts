@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { AuthKind, ProviderId, RoleAccess } from './common.ts';
 import { idSchema, LEAD_ROLE, roleAccessSchema, roleNameSchema } from './common.ts';
-import { effortSchema, modelChoiceSchema } from './models.ts';
+import { effortChoiceSchema, modelChoiceSchema } from './models.ts';
 
 export const roleBindingSchema = z.strictObject({
   accountId: idSchema,
@@ -10,7 +10,7 @@ export const roleBindingSchema = z.strictObject({
   /** Chosen per account, because the accounts of a role can be from different providers. */
   model: modelChoiceSchema,
   /** Left out: as the provider usually does. Counts only where the model takes it, see `effortFor`. */
-  effort: effortSchema.optional(),
+  effort: effortChoiceSchema.optional(),
 });
 export type RoleBinding = z.infer<typeof roleBindingSchema>;
 

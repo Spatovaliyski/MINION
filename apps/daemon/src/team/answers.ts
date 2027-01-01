@@ -1,7 +1,7 @@
 import { isOwnersRole, LEAD_ROLE, letteredOptions, readingApplies, roleAddress, taskIdOf, type AccountState, type AccountView, type AgentRole, type DiffPage, type Id, type MachineLimits, type Ms, type Note, type ProjectSearchHit, type Reader, type ReviewFlag, type Role, type Sha, type TaskView } from '@orc/contracts';
 import { clockTime } from '@orc/core';
 import { need, needProject } from '../emit.ts';
-import { choicesOf, latestOf, modelFacts } from '../tasks/models.ts';
+import { choicesOf, effortsOf, latestOf, modelFacts } from '../tasks/models.ts';
 import { isOver, isOwnersTask } from '../tasks/steps.ts';
 import { cut } from '../tasks/text.ts';
 
@@ -46,7 +46,7 @@ const taskLine = (read: Reader, task: TaskView): Record<string, unknown> => {
       endsIn: kind === 'report' ? 'a report' : null,
       pushAllowed: task.mayPush || null,
       priority: priority === 0 ? null : priority,
-      // What an earlier turn ran with isn't stored, so nothing is claimed about a task that is over.
+      // About its next turn, so nothing is claimed about a task that is over.
       ...(!isOver(task) && modelFacts(read, task)),
       dependsOn,
       waitsFor: wait.map(reason => cut(reason.text, SHORT)),
@@ -85,6 +85,15 @@ const modelLines = (read: Reader, role: Role): Record<string, unknown>[] =>
     });
   });
 
+/** The levels the Manager can choose, so nothing for a role with a fixed effort. By model only where they differ. */
+const effortLines = (read: Reader, role: Role): string[] => {
+  const latest = effortsOf(read, role).filter(({ model }) => !model.isOlder);
+  const groups = [...Map.groupBy(latest, ({ levels }) => levels.map(({ id }) => id).join(', '))];
+  return groups.map(([levels, same]) => (groups.length === 1 ? levels : `${[...new Set(same.map(({ model }) => model.id))].join(', ')}: ${levels}`));
+};
+/** Only on a board with levels to choose from: in the instructions every other Manager would pay for it too. */
+const EFFORT_HINT = 'Give a task more effort when it is hard or risky and less when it is simple. More costs more tokens. Leave it out when in doubt.';
+
 /**
  * `reader`: only the Manager gives out tasks, so only it learns who takes them, how many can work at once,
  * and which questions are its own.
@@ -92,6 +101,8 @@ const modelLines = (read: Reader, role: Role): Record<string, unknown>[] =>
 export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now: Ms, machine: MachineLimits): Record<string, unknown> => {
   const project = needProject(read, projectId);
   const roles = read.roles(projectId);
+  const mine = reader === 'lead' ? roles.filter(role => role.name !== LEAD_ROLE && role.active && !isOwnersRole(role)) : [];
+  const efforts = new Map(mine.map(role => [role.name, effortLines(read, role)]));
   // Only what this team works with. The owner's other accounts and projects are none of its business.
   const bound = new Set(roles.flatMap(role => role.bindings.map(({ accountId }) => accountId)));
   const accounts = read.accountViews().filter(({ id }) => bound.has(id));
@@ -110,15 +121,15 @@ export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now:
   return {
     project: { name: project.name, baseBranch: project.baseBranch, mergePolicy: project.mergePolicy, gates: project.config.gates },
     ...(reader === 'lead' && {
-      roles: roles
-        .filter(role => role.name !== LEAD_ROLE && role.active && !isOwnersRole(role))
-        .map(role => ({
-          name: role.name,
-          title: role.title,
-          ...compact({ onlyReports: role.access === 'read' || null }),
-          accounts: role.bindings.flatMap(({ accountId }) => names.get(accountId) ?? []),
-          ...compact(some('models', modelLines(read, role), MAX_LIST, line => line)),
-        })),
+      roles: mine.map(role => ({
+        name: role.name,
+        title: role.title,
+        ...compact({ onlyReports: role.access === 'read' || null }),
+        accounts: role.bindings.flatMap(({ accountId }) => names.get(accountId) ?? []),
+        ...compact(some('models', modelLines(read, role), MAX_LIST, line => line)),
+        ...compact({ efforts: efforts.get(role.name) }),
+      })),
+      ...([...efforts.values()].some(lines => lines.length > 0) && { aboutEfforts: EFFORT_HINT }),
     }),
     tasks: [...shownFinished, ...open.slice(0, MAX_OPEN)].map(task => taskLine(read, task)),
     ...(open.length > MAX_OPEN && { openTasksLeftOut: open.length - MAX_OPEN }),

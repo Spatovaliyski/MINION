@@ -756,6 +756,22 @@ ALTER TABLE tasks ADD COLUMN stack_base_sha TEXT CHECK ((stack_base_sha IS NULL)
 ALTER TABLE tasks ADD COLUMN stack_top_sha TEXT CHECK ((stack_top_sha IS NULL) = (stack_sha IS NULL));
 `;
 
+/**
+ * What each turn was started with, as JSON (`TurnSetup`), and the effort of a task. The levels in the lists of
+ * models were only ids. They get a name to be shown by until the provider is asked again, which is soon after the start.
+ */
+const TURN_SETUP = `
+ALTER TABLE turns ADD COLUMN setup TEXT CHECK (json_valid(setup));
+ALTER TABLE tasks ADD COLUMN effort TEXT CHECK (effort <> '');
+UPDATE accounts SET models = (
+  SELECT json_group_array(json(CASE WHEN json_type(m.value, '$.efforts') = 'array'
+    THEN json_set(m.value, '$.efforts', json((
+      SELECT json_group_array(json_object('id', e.value, 'name', upper(substr(e.value, 1, 1)) || substr(e.value, 2)) ORDER BY e.key)
+      FROM json_each(m.value, '$.efforts') e)))
+    ELSE m.value END) ORDER BY m.key)
+  FROM json_each(accounts.models) m);
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -777,6 +793,7 @@ export const migrations: readonly Migration[] = [
   { version: 18, name: 'question choices', sql: QUESTION_CHOICES },
   { version: 19, name: 'pushes', sql: PUSHES },
   { version: 20, name: 'merge stacks', sql: MERGE_STACKS },
+  { version: 21, name: 'turn setup', sql: TURN_SETUP },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

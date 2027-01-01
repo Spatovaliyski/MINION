@@ -1,6 +1,6 @@
-import { AUTO_MODEL } from '@orc/contracts';
+import { AUTO_EFFORT, AUTO_MODEL } from '@orc/contracts';
 import { render, screen } from '@testing-library/react';
-import { account, model } from '../../../testing/fixtures';
+import { account, levels, model } from '../../../testing/fixtures';
 import { AccountLine } from '..';
 
 // What goes into a sentence matters here, so the words come with it.
@@ -9,7 +9,7 @@ vi.mock('react-i18next', () => {
   return { useTranslation: () => ({ t }) };
 });
 
-const CLAUDE = account({ alias: 'Claude Max', provider: 'claude', models: [model('claude-opus', 'Opus')] });
+const CLAUDE = account({ alias: 'Claude Max', provider: 'claude', models: [model('claude-opus', 'Opus', { efforts: levels('high') })] });
 const words = (key: string, values: object) => `${key} ${JSON.stringify(values)}`;
 const detail = (container: HTMLElement) => container.querySelector('.detail')?.textContent;
 
@@ -19,7 +19,8 @@ describe('AccountLine', () => {
     [{ model: AUTO_MODEL }, 'team.card.model_auto'],
     [{ model: 'claude-opus' }, words('team.card.model_usual_effort', { model: 'Opus' })],
     [{ model: 'gone' }, words('team.card.model_usual_effort', { model: 'gone' })],
-    [{ model: null, effort: 'high' }, words('team.card.model_with_effort', { model: 'team.card.model_usual', level: 'team.effort.high' })],
+    [{ model: null, effort: 'high' }, words('team.card.model_with_effort', { model: 'team.card.model_usual', level: 'high' })],
+    [{ model: AUTO_MODEL, effort: AUTO_EFFORT }, words('team.card.model_with_effort', { model: 'team.card.model_auto', level: 'team.card.effort_auto' })],
     [{ model: 'claude-opus', effort: 'Turbo' }, words('team.card.model_with_effort', { model: 'Opus', level: 'turbo' })],
   ])('should say model and effort: %j', (choice, text) => {
     const { container } = render(<AccountLine account={CLAUDE} choice={choice} />);
@@ -51,11 +52,11 @@ describe('AccountLine', () => {
 
   it('should leave out what only differs from nothing on a narrow card', () => {
     const { container, rerender } = render(<AccountLine account={CLAUDE} choice={{ model: null, effort: 'high' }} variant="compact" />);
-    expect(detail(container)).toBe(words('team.card.effort', { level: 'team.effort.high' }));
+    expect(detail(container)).toBe(words('team.card.effort', { level: 'HIGH' }));
 
     rerender(<AccountLine account={CLAUDE} choice={{ model: 'claude-opus', effort: 'high' }} variant="compact" />);
 
-    expect(detail(container)).toBe(words('team.card.model_with_effort', { model: 'Opus', level: 'team.effort.high' }));
+    expect(detail(container)).toBe(words('team.card.model_with_effort', { model: 'Opus', level: 'high' }));
     expect(container.firstElementChild!.classList).toContain('compact');
 
     rerender(<AccountLine account={CLAUDE} choice={{ model: 'claude-opus' }} variant="compact" />);

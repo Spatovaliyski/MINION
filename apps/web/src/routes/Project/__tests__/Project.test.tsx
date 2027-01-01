@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../testing/app';
-import { approval, event, overview, project, push, session, snapshot, T0, task, textItem } from '../../../testing/fixtures';
+import { account, approval, event, levels, model, overview, project, push, role, session, snapshot, T0, task, textItem } from '../../../testing/fixtures';
 import { installLayout } from '../../../testing/layout';
 
 beforeEach(installLayout);
@@ -96,6 +96,28 @@ it('should not call a session ended that never existed', async () => {
 
   expect(screen.getByText('session.not_found')).toBeTruthy();
   expect(screen.queryByText('composer.ended')).toBeNull();
+});
+
+it('should say what the running turn was started with, and a change of the team only from the next turn on', async () => {
+  const accounts = [account({ models: [model('opus', 'Opus 5.6', { efforts: levels('low', 'high') }), model('haiku', 'Haiku 5.5', { efforts: [] })] })];
+  const lead = (chosen: string, effort?: string) => role({ name: 'lead', bindings: [{ accountId: 'a1', rank: 0, model: chosen, effort }] });
+  const sessions = [session({ setup: { model: 'opus', effort: 'high' }, runningTurn: { id: 'turn1', startedAt: T0 } })];
+  const { daemon } = await openApp('/projects/p1', { 'GET /api/overview': overview({ sessions, accounts }), 'GET /api/projects/p1/snapshot': snapshot({ sessions, roles: [lead('opus', 'high')] }) });
+  const facts = () => screen.getAllByTitle('composer.facts.setup');
+  const send = (...events: Parameters<typeof daemon.sendEvents>) => act(() => daemon.sendEvents(...events));
+  expect(facts()).toHaveLength(1);
+  const before = facts()[0]!.textContent;
+
+  send(event(11, 'roles.updated', { projectId: 'p1', roles: [lead('haiku')], direct: null }));
+  await settle();
+  expect(facts()[0]!.textContent).toBe(before);
+
+  send(
+    event(12, 'turn.ended', { turnId: 'turn1', sessionId: 's1', outcome: 'ok' }),
+    event(13, 'turn.started', { turnId: 'turn2', sessionId: 's1', taskId: null, accountId: 'a1', messageIds: [], setup: { model: 'haiku', effort: null } }),
+  );
+  await settle();
+  expect(facts()[0]!.textContent).toBe('Haiku 5.5');
 });
 
 it('should not pretend to watch a turn while the PC is away', async () => {

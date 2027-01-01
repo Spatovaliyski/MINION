@@ -72,6 +72,10 @@ export default {
     follow_up_brief_merged: 'This follows up on the task "{{title}}" ({{id}}), which was merged as {{sha}}.\n\nWhat to do now:\n',
   },
   facts: {
+    setup: 'Model and effort: {{text}}',
+    setup_short: '{{model}}, {{effort}}',
+    usual_model: 'Usual model',
+    usual_effort: 'usual effort',
     skills: 'Skills used: {{names}}',
     branch: 'Branch: {{name}}',
     folder: 'Folder: {{path}}',

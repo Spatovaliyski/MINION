@@ -1,4 +1,4 @@
-import { AUTO_MODEL, effortSchema, modelInfoSchema, type ModelInfo } from '@orc/contracts';
+import { AUTO_MODEL, effortSchema, MAX_EFFORT_LEVELS, modelInfoSchema, readableEffort, type EffortLevel, type ModelInfo } from '@orc/contracts';
 
 /** Far more than Claude Code lists. The Manager reads all of them on the board. */
 const MAX_MODELS = 50;
@@ -35,6 +35,37 @@ const releaseOf = (fullName: unknown): Release | null => {
   return { line, version: Number(major) * 100 + Number(minor ?? 0), name: `${line.charAt(0).toUpperCase()}${line.slice(1)} ${major}${minor ? `.${minor}` : ''}` };
 };
 
+/** The name of a model by its full name, such as an answer carries it. Null when it isn't one of Anthropic's. */
+export const modelNameOf = (fullName: string): string | null => releaseOf(fullName)?.name ?? null;
+
+/**
+ * Claude Code reports only ids. These are the names in the effort menu of Anthropic's own apps, which the help spells
+ * out as "Extra high": https://support.claude.com/en/articles/8664678. Any other level is shown by its id.
+ */
+const LEVEL_NAMES = new Map([
+  ['low', 'Low'],
+  ['medium', 'Medium'],
+  ['high', 'High'],
+  ['xhigh', 'Extra'],
+  ['max', 'Max'],
+]);
+
+/**
+ * The recommended level of a model is its default, says the same page. Which one that is, by model:
+ * https://code.claude.com/docs/en/model-config#adjust-effort-level (December 2026). Null for a model it doesn't name.
+ */
+const recommendedFor = ({ line, version }: Release): string | null => {
+  if ((line === 'opus' || line === 'sonnet') && version >= 505) return 'medium';
+  if ((line === 'fable' && version === 502) || (line === 'haiku' && version === 505)) return 'medium';
+  if (line === 'opus' && version === 407) return 'xhigh';
+  return (line === 'fable' && version < 502) || ((line === 'opus' || line === 'sonnet') && version >= 406) ? 'high' : null;
+};
+
+const levelsFrom = (ids: readonly string[], release: Release | null): EffortLevel[] => {
+  const recommended = release && recommendedFor(release);
+  return [...new Set(ids)].slice(0, MAX_EFFORT_LEVELS).map(id => ({ id, name: LEVEL_NAMES.get(id) ?? readableEffort(id), ...(id === recommended && { mark: 'recommended' as const }) }));
+};
+
 /** As Anthropic documents them, because Claude Code says it only for the models it lists. */
 const effortsSince = (version: number): string[] => {
   if (version >= 407) return ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -48,14 +79,14 @@ const lineOf = (value: unknown, maxLength: number): string =>
   typeof value === 'string' ? value.slice(0, maxLength).replace(/[\p{C}\s]+/gu, ' ').trim() : '';
 
 /** Undefined when Claude Code doesn't say which levels a model takes. */
-const effortsOf = ({ supportsEffort, supportedEffortLevels }: Record<string, unknown>, saysEffort: boolean): string[] | undefined => {
+const effortsOf = ({ supportsEffort, supportedEffortLevels, resolvedModel }: Record<string, unknown>, saysEffort: boolean): EffortLevel[] | undefined => {
   // Where it is said at all, leaving it out means none.
   if (supportsEffort !== true) return saysEffort ? [] : undefined;
   if (!Array.isArray(supportedEffortLevels)) return undefined;
-  return supportedEffortLevels.flatMap(level => effortSchema.safeParse(level).data ?? []);
+  return levelsFrom(supportedEffortLevels.flatMap(level => effortSchema.safeParse(level).data ?? []), releaseOf(resolvedModel));
 };
 
-const readModel = ({ value, displayName, description, resolvedModel }: Record<string, unknown>, isDefault: boolean, efforts: string[] | undefined): ModelInfo | null => {
+const readModel = ({ value, displayName, description, resolvedModel }: Record<string, unknown>, isDefault: boolean, efforts: EffortLevel[] | undefined): ModelInfo | null => {
   const id = lineOf(value, NAME_LENGTH);
   // A cut or cleaned id would name another model, or none.
   if (id !== value || id === AUTO_MODEL) return null;
@@ -74,7 +105,7 @@ const olderModels = (newest: ReadonlyMap<string, number>, saysEffort: boolean): 
       const id = `claude-${line}-${number}`;
       const release = releaseOf(id);
       if (!release || release.version >= version) return [];
-      return [{ id, name: release.name, description: '', isDefault: false, isOlder: true, ...(saysEffort && { efforts: effortsSince(release.version) }) }];
+      return [{ id, name: release.name, description: '', isDefault: false, isOlder: true, ...(saysEffort && { efforts: levelsFrom(effortsSince(release.version), release) }) }];
     }),
   );
 

@@ -38,7 +38,7 @@ export class TasksService extends HttpClient {
 }
 
 export namespace TasksService {
-  export type NewTask = { title: string; role: string; kind?: TaskKind; brief: string; acceptance: string; dependsOn?: Id[]; model?: string; leadReviews?: boolean; pictures?: string[] };
+  export type NewTask = { title: string; role: string; kind?: TaskKind; brief: string; acceptance: string; dependsOn?: Id[]; model?: string; effort?: string; leadReviews?: boolean; pictures?: string[] };
   export type Diff = DiffPage & { flags: ReviewFlag[] };
   export type GateLog = { run: GateRunView; lines: string[]; truncated: boolean };
 }

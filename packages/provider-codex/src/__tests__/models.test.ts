@@ -24,10 +24,14 @@ describe('the answer of Codex', () => {
     ]);
   });
 
-  it('keeps the levels of effort that Codex names', () => {
-    const levels = [{ reasoningEffort: 'low', description: 'Fast' }, { reasoningEffort: 'Not A Level' }, null, { reasoningEffort: 'xhigh' }];
-    expect(readModels([entry('sol', { supportedReasoningEfforts: levels }), entry('luna', { supportedReasoningEfforts: [] }), entry('old')])!.map(({ efforts }) => efforts)).toEqual([
-      ['low', 'xhigh'],
+  it('keeps the levels of effort that Codex names, in its order and with its words', () => {
+    const levels = [{ reasoningEffort: 'low', description: 'Fast' }, { reasoningEffort: 'Not A Level' }, null, { reasoningEffort: 'xhigh' }, { reasoningEffort: 'very-new', description: 'x'.repeat(500) }];
+    expect(readModels([entry('sol', { supportedReasoningEfforts: levels, defaultReasoningEffort: 'low' }), entry('luna', { supportedReasoningEfforts: [] }), entry('old')])!.map(({ efforts }) => efforts)).toEqual([
+      [
+        { id: 'low', name: 'Low', description: 'Fast', mark: 'default' },
+        { id: 'xhigh', name: 'Extra High' },
+        { id: 'very-new', name: 'Very new', description: 'x'.repeat(200) },
+      ],
       [],
       undefined,
     ]);

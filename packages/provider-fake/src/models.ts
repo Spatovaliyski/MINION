@@ -1,9 +1,22 @@
-import type { ModelInfo, ProviderId } from '@orc/contracts';
+import type { EffortLevel, ModelInfo, ProviderId } from '@orc/contracts';
 
-const LEVELS = ['low', 'medium', 'high', 'xhigh'];
+const CLAUDE_LEVELS: EffortLevel[] = [
+  { id: 'low', name: 'Low' },
+  { id: 'medium', name: 'Medium', mark: 'recommended' },
+  { id: 'high', name: 'High' },
+  { id: 'xhigh', name: 'Extra' },
+  { id: 'max', name: 'Max' },
+];
+/** Another name for the same id, and a level less, so that the page is seen with both. */
+const LEVELS: EffortLevel[] = [
+  { id: 'low', name: 'Low', description: 'Fast responses with lighter reasoning' },
+  { id: 'medium', name: 'Medium', description: 'Balances speed and reasoning depth for everyday tasks', mark: 'default' },
+  { id: 'high', name: 'High', description: 'Greater reasoning depth for complex problems' },
+  { id: 'xhigh', name: 'Extra High', description: 'Extra high reasoning depth for complex problems' },
+];
 
-const model = (id: string, name: string, description: string, isDefault = false, efforts = [...LEVELS, 'max']): ModelInfo => ({ id, name, description, isDefault, efforts });
-const older = (id: string, name: string, description = '', efforts?: string[]): ModelInfo => ({ ...model(id, name, description, false, efforts), isOlder: true });
+const model = (id: string, name: string, description: string, isDefault = false, efforts = CLAUDE_LEVELS): ModelInfo => ({ id, name, description, isDefault, efforts });
+const older = (id: string, name: string, description = '', efforts?: EffortLevel[]): ModelInfo => ({ ...model(id, name, description, false, efforts), isOlder: true });
 
 /** As the real programs listed them in December 2026 (Claude Code 2.1.358, Codex 0.162.1), without prices. */
 export const sampleModels: Record<ProviderId, readonly ModelInfo[]> = {

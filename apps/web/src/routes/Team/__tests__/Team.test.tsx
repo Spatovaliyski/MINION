@@ -1,9 +1,9 @@
-import type { Role } from '@orc/contracts';
+import { AUTO_EFFORT, type Role } from '@orc/contracts';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../testing/app';
 import { modelsIn, pickModel } from '../../../testing/modelMenu';
 import { setViewport } from '../../../testing/viewport';
-import { account, event, model, overview, snapshot, task } from '../../../testing/fixtures';
+import { account, event, levels, model, overview, snapshot, task } from '../../../testing/fixtures';
 import { everyonePlan, nameFor, sortRoles, splitPlan, withFirstAccount } from '../team';
 
 const role = (o: Partial<Role> = {}): Role => ({
@@ -282,15 +282,25 @@ describe('Team', () => {
   });
 
   it('should say once what holds for every account', async () => {
-    const thinking = { ...withModels, models: [model('opus', 'Opus 5', { isDefault: true, efforts: ['low', 'high'] })] };
+    const thinking = { ...withModels, models: [model('opus', 'Opus 5', { isDefault: true, efforts: levels('low', 'high') })] };
     const { editor } = await editorOf(
       [role({ bindings: [bound('c1', 'auto'), { accountId: 'a1', rank: 1, model: 'auto' }] })],
-      [thinking, { ...codex, models: [model('gpt-x', 'GPT X', { efforts: ['high'] })] }],
+      [thinking, { ...codex, models: [model('gpt-x', 'GPT X', { efforts: levels('high') })] }],
     );
 
     expect(editor.getAllByLabelText('team.editor.effort_of')).toHaveLength(2);
     expect(editor.getAllByText('team.editor.effort_hint')).toHaveLength(1);
     expect(editor.getAllByText('team.editor.model_auto_hint')).toHaveLength(1);
+  });
+
+  it('should save Auto as the effort, and say what that means only then', async () => {
+    const { daemon, editor } = await editorOf([role({ bindings: [bound('c1', 'opus')] })], [{ ...withModels, models: [model('opus', 'Opus 5', { efforts: levels('low') })] }]);
+    expect(screen.queryByText('team.editor.effort_auto_hint')).toBeNull();
+
+    fireEvent.change(editor.getByLabelText('team.editor.effort_of'), { target: { value: AUTO_EFFORT } });
+    expect(screen.getByText('team.editor.effort_auto_hint')).toBeTruthy();
+    await click(editor.getByRole('button', { name: 'team.editor.save' }));
+    expect(daemon.changes()).toMatchObject([{ body: { bindings: [{ ...bound('c1', 'opus'), effort: AUTO_EFFORT }] } }]);
   });
 
   it('should not offer Auto to the Manager, and start it on the usual model', async () => {

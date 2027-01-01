@@ -22,6 +22,7 @@ import { installableSchema, installSchema } from './installing.ts';
 import { projectConfigSchema, reviewFlagSchema } from './gates.ts';
 import { GATE_TAIL_LINES, MAX_PICTURES, OWNER_TESTING_DEFAULT_MINUTES, OWNER_TESTING_MAX_MINUTES, TASK_BRIEF_MAX_CHARS, TIMELINE_PAGE_DEFAULT, TIMELINE_PAGE_MAX } from './limits.ts';
 import { noteSchema, noteTextSchema } from './memory.ts';
+import { effortSchema } from './models.ts';
 import { homeNetworkSchema, homePairingSchema, typedCodeSchema } from './home.ts';
 import { openingSchema, openRequestSchema } from './opening.ts';
 import { phoneAccessSchema } from './phone.ts';
@@ -742,6 +743,8 @@ export const routes = {
       priority: z.number().int().min(-100).max(100).optional(),
       /** One that an account of the role has while its model is AUTO_MODEL. `invalid` otherwise. */
       model: z.string().trim().min(1).max(100).optional(),
+      /** A level that an account of the role has while its effort is AUTO_EFFORT. `invalid` otherwise. */
+      effort: effortSchema.optional(),
       /** Left out: as in the project. */
       leadReviews: z.boolean().optional(),
       /** For its worker, such as how something should look. */

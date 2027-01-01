@@ -1,4 +1,4 @@
-import { AUTO_MODEL, type AccountView, type ModelInfo, type RoleBinding } from '@orc/contracts';
+import { AUTO_EFFORT, AUTO_MODEL, type AccountView, type ModelInfo, type RoleBinding } from '@orc/contracts';
 import classnames from 'classnames';
 import { ProviderTile } from 'components/ProviderTile';
 import type { TFunction } from 'i18next';
@@ -17,8 +17,9 @@ const choiceText = ({ model, effort }: Choice, models: readonly ModelInfo[], isS
   const name = model === null ? t('team.card.model_usual') : model === AUTO_MODEL ? t('team.card.model_auto') : modelName(model, models);
   // A narrow card says only what differs from the usual.
   if (!effort) return isNamed && !isShort ? t('team.card.model_usual_effort', { model: name }) : name;
-  if (isShort && model === null) return t('team.card.effort', { level: effortName(effort, t) });
-  return t('team.card.model_with_effort', { model: name, level: effortName(effort, t).toLowerCase() });
+  const level = effort === AUTO_EFFORT ? t('team.card.effort_auto') : effortName(effort, model, models);
+  if (isShort && model === null) return t('team.card.effort', { level });
+  return t('team.card.model_with_effort', { model: name, level: level.toLowerCase() });
 };
 
 /** A role's account in one line. Without one, it says that the role can't work. */

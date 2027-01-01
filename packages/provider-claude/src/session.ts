@@ -28,9 +28,6 @@ const NO_TOOLS = { decision: 'deny', reason: 'This turn has no tools. Answer wit
 /** Has to be said for a resumed session: without a model it goes on with the one it was saved with. */
 const USUAL_MODEL = 'default';
 
-/** What Claude Code takes. A level of another provider must not end the turn. */
-const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'] satisfies EffortLevel[];
-
 export interface TurnLaunch extends Launch {
   request: TurnRequest;
   approve: Approve;
@@ -63,7 +60,8 @@ export const turnOptions = (launch: TurnLaunch): Options => {
     abortController: abort,
     ...(request.resumeRef ? { resume: request.resumeRef } : {}),
     ...(model ? { model } : {}),
-    ...(request.effort !== undefined && EFFORTS.includes(request.effort) ? { effort: request.effort as EffortLevel } : {}),
+    // Newer levels than the SDK's type knows, too. One that Claude Code doesn't have gives a warning and the usual effort.
+    ...(request.effort !== undefined ? { effort: request.effort as EffortLevel } : {}),
     systemPrompt: { type: 'preset', preset: 'claude_code', append: request.instructions },
     tools: mcp ? toolsFor(access, isDirect) : [],
     allowedTools: mcp ? [`${TEAM_TOOLS}*`] : [],

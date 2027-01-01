@@ -16,6 +16,8 @@ export function AgentChoices({ role, accounts, inColumns = false, disabled, onCh
   const { t } = useTranslation();
   const [account] = accountsOf(role, accounts);
   const choice = role.bindings.find(({ accountId }) => accountId === account?.id);
+  // Auto goes by a task, and these two have none.
+  const canBeAuto = role.name !== LEAD_ROLE && role.name !== DIRECT_ROLE;
   const usable = accounts.filter(({ id, enabled }) => enabled || id === account?.id);
 
   if (usable.length === 0) {
@@ -47,8 +49,7 @@ export function AgentChoices({ role, accounts, inColumns = false, disabled, onCh
             className={cssClasses.choice}
             account={account}
             value={choice.model}
-            // Auto goes by a task, and these two have none.
-            canBeAuto={role.name !== LEAD_ROLE && role.name !== DIRECT_ROLE}
+            canBeAuto={canBeAuto}
             isOwners={isOwnersRole(role)}
             isInline
             disabled={disabled}
@@ -59,6 +60,8 @@ export function AgentChoices({ role, accounts, inColumns = false, disabled, onCh
             account={account}
             model={choice.model}
             value={choice.effort}
+            canBeAuto={canBeAuto}
+            isOwners={isOwnersRole(role)}
             isInline
             disabled={disabled}
             onChange={effort => onChange(withFirstChoice(role, accounts, { model: choice.model, effort }))}

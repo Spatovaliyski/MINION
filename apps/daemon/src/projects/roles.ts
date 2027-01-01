@@ -1,4 +1,4 @@
-import { AUTO_MODEL, DIRECT_ROLE, isOwnersRole, LEAD_ROLE, OrcError, type Id, type Ms, type Role, type RoleInput, type Writer } from '@orc/contracts';
+import { AUTO_EFFORT, AUTO_MODEL, DIRECT_ROLE, isOwnersRole, LEAD_ROLE, OrcError, type Id, type Ms, type Role, type RoleInput, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
 import { emitProject, emitRoles, need, needProject } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
@@ -18,7 +18,11 @@ export const makeDirect = (w: Writer, projectId: Id, at: Ms): void => {
   const before = w.role(projectId, DIRECT_ROLE);
   if (before && before.bindings.length > 0) return;
   // Auto chooses by the difficulty of a task, and there is none.
-  const bindings = (w.role(projectId, LEAD_ROLE)?.bindings ?? []).map(binding => (binding.model === AUTO_MODEL ? { ...binding, model: null } : binding));
+  const bindings = (w.role(projectId, LEAD_ROLE)?.bindings ?? []).map(({ model, effort, ...binding }) => ({
+    ...binding,
+    model: model === AUTO_MODEL ? null : model,
+    ...(effort !== undefined && effort !== AUTO_EFFORT && { effort }),
+  }));
   w.saveRole(projectId, DIRECT_ROLE, { ...DIRECT_FIXED, instructions: before?.instructions ?? '', bindings });
   emitRoles(w, projectId, at);
 };

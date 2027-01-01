@@ -1,7 +1,8 @@
+import { AUTO_EFFORT } from '@orc/contracts';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { failWith, type Answers } from '../../../testing/daemon';
 import { openApp, settle } from '../../../testing/app';
-import { account, approval, event, hold, model, note, overview, project, push, pushed, question, session, snapshot, T0, task } from '../../../testing/fixtures';
+import { account, approval, event, hold, levels, model, note, overview, project, push, pushed, question, session, snapshot, T0, task } from '../../../testing/fixtures';
 import { modelsIn, pickModel } from '../../../testing/modelMenu';
 import { pngFile } from '../../../testing/pictures';
 import { setViewport } from '../../../testing/viewport';
@@ -370,12 +371,13 @@ describe('Board', () => {
         { accountId: 'a1', rank: 1, model: 'auto' },
       ]),
     ];
-    const openForm = async (accounts = [work, claude]) => {
+    const openForm = async (accounts = [work, claude], effort?: string) => {
+      const roles = staffed.map(row => ({ ...row, bindings: row.bindings.map(binding => ({ ...binding, ...(effort && { effort }) })) }));
       const { daemon } = await open(
         {},
         {
           'GET /api/overview': overview({ accounts }),
-          'GET /api/projects/p1/snapshot': snapshot({ roles: staffed }),
+          'GET /api/projects/p1/snapshot': snapshot({ roles }),
           'POST /api/projects/p1/tasks': task({ id: 't2' }),
         },
       );
@@ -414,6 +416,20 @@ describe('Board', () => {
     it('should send none when none is chosen', async () => {
       const form = await openForm();
       expect(await form.create()).not.toHaveProperty('model');
+    });
+
+    it('should offer the levels of a role on Auto effort, for the chosen model', async () => {
+      const own = { ...work, models: [model('gpt-x', 'GPT X', { isDefault: true, efforts: levels('low', 'max') }), model('mini', 'Mini', { efforts: [] })] };
+      const form = await openForm([own, claude], AUTO_EFFORT);
+      const efforts = () => screen.queryByLabelText('board.new.effort');
+      form.pick('board.new.effort', 'max');
+      form.pickModel('Mini');
+      expect(efforts()).toBeNull();
+      form.pickModel('GPT X');
+      expect(await form.create()).toMatchObject({ model: 'gpt-x', effort: 'max' });
+      cleanup();
+      await openForm([own, claude]);
+      expect(efforts()).toBeNull();
     });
 
     it('should name the accounts when several are on Auto, and forget the choice with the role', async () => {

@@ -260,7 +260,7 @@ export const createWorkers = (parts: WorkerParts): Workers => {
       // Whatever the role or the project allows: a report never changes the owner's own folder.
       ...(task.kind === 'report' ? { access: 'read' as const } : writeAccess(project.approvalMode)),
       model,
-      effort: effortOfTurn(w, role, session.accountId, model),
+      effort: effortOfTurn(w, role, session.accountId, model, task.effort),
       onEnd,
     });
     const turnId = need(w.runningTurn(session.id), 'turn').id;

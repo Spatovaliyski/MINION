@@ -98,12 +98,12 @@ describe('applyEvent', () => {
       event(14, 'lead.paused', { projectId: 'p1', reason: 'Three turns' }),
       event(15, 'lead.wait', { projectId: 'p1', reasons: wait, until: null }),
       event(16, 'quota.updated', { accountId: 'a1', readings: [], limitedUntil: T0 }),
-      event(17, 'turn.started', { turnId: 'turn2', sessionId: 's1', taskId: null, accountId: 'a1', messageIds: [] }),
+      event(17, 'turn.started', { turnId: 'turn2', sessionId: 's1', taskId: null, accountId: 'a1', messageIds: [], setup: { model: 'opus', effort: 'high' } }),
     ]);
 
     for (const state of [views(next), details(next)]) {
       expect(state.tasks).toMatchObject([{ wait, waitUntil: T0, progressNote: 'Halfway' }]);
-      expect(state.sessions).toMatchObject([{ runningTurn: { id: 'turn2', startedAt: T0 + 17_000 } }]);
+      expect(state.sessions).toMatchObject([{ runningTurn: { id: 'turn2', startedAt: T0 + 17_000 }, setup: { model: 'opus', effort: 'high' } }]);
     }
     expect(views(next).projects).toMatchObject([{ leadPausedReason: 'Three turns', leadWait: wait }]);
     expect(details(next).project).toMatchObject({ leadPausedReason: 'Three turns', leadWait: wait });

@@ -268,6 +268,9 @@ const model = (id: string, more: Json = {}): Json => ({ id, model: id, displayNa
 const thread = (id: string) => ({ thread: { id, path: null, cwd: '', cliVersion: '0.180.0' } });
 class Refusal extends Error {}
 
+/** What a thread runs with, as both answers for one say it. */
+const usingOf = ({ model }: Json) => ({ model: model ?? 'gpt-6.1-sol', reasoningEffort: 'medium' });
+
 const handlers: Record<string, (params: Json) => unknown> = {
   initialize: () => {
     initialized = true;
@@ -338,12 +341,12 @@ const handlers: Record<string, (params: Json) => unknown> = {
     if (has('no-mcp')) throw new Refusal('error creating thread: required MCP servers failed to initialize: orc: no connection');
     const made: Thread = { id: uid('thread'), params, sandbox: sandboxOf(params.sandbox), turn: null };
     loaded.set(made.id, made);
-    return { ...thread(made.id), sandbox: made.sandbox, approvalPolicy: has('never-asks') ? 'never' : params.approvalPolicy };
+    return { ...thread(made.id), sandbox: made.sandbox, approvalPolicy: has('never-asks') ? 'never' : params.approvalPolicy, ...usingOf(params) };
   },
   'thread/resume': params => {
     const known = loaded.get(params.threadId);
     // Answers for a loaded thread, but with its old settings.
-    if (known) return { ...thread(known.id), sandbox: known.sandbox, approvalPolicy: known.params.approvalPolicy };
+    if (known) return { ...thread(known.id), sandbox: known.sandbox, approvalPolicy: known.params.approvalPolicy, ...usingOf(known.params) };
     if (params.threadId === 'thread-empty') throw new Refusal('failed to read thread: thread-store internal error: failed to read session metadata C:\\x.jsonl: rollout at C:\\x.jsonl is empty');
     if (params.threadId === 'thread-damaged') throw new Refusal('failed to read session metadata C:\\x.jsonl: rollout at C:\\x.jsonl does not start with session metadata');
     if (!savedThreads().includes(params.threadId)) throw new Refusal(`no rollout found for thread id ${params.threadId}`);
@@ -351,7 +354,7 @@ const handlers: Record<string, (params: Json) => unknown> = {
     loaded.set(made.id, made);
     // Still under the id of the turn before.
     if (used.has(made.id) && !has('silent-count')) behind.push({ method: 'thread/tokenUsage/updated', params: used.get(made.id) });
-    return { ...thread(made.id), sandbox: made.sandbox, approvalPolicy: params.approvalPolicy };
+    return { ...thread(made.id), sandbox: made.sandbox, approvalPolicy: params.approvalPolicy, ...usingOf(params) };
   },
   'thread/unsubscribe': ({ threadId }) => ({ status: loaded.delete(threadId) ? 'unsubscribed' : 'notLoaded' }),
   'turn/start': async ({ threadId, input }) => {

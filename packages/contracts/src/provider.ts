@@ -1,7 +1,7 @@
 import type { AuthKind, ContextUse, ErrorKind, Id, Ms, ProviderId, SandboxState, TokenUse } from './common.ts';
 import type { TurnApprovalDetail } from './approval.ts';
 import type { CheckCommand } from './danger.ts';
-import type { ModelInfo } from './models.ts';
+import type { ModelInfo, ReportedSetup } from './models.ts';
 import type { PictureType } from './pictures.ts';
 import type { Platform, ProgramInfo } from './platform.ts';
 import type { QuotaWindow } from './quota.ts';
@@ -105,6 +105,11 @@ export type SeenPicture = { data: string } | { path: string };
 export type AgentEvent =
   /** Sent once the provider can really resume it. */
   | { type: 'session'; ref: string }
+  /**
+   * What the provider really uses, as far as it says so. Again when that changes, and `effort` only where it is
+   * certain. Never what was merely asked for.
+   */
+  | ({ type: 'using' } & ReportedSetup)
   /** Live text. `block` is any string that is unique within the turn. */
   | { type: 'text_delta'; block: string; text: string }
   /**
@@ -190,7 +195,8 @@ export interface ProviderAdapter {
 
   /**
    * The models this account can choose, best first, without hidden ones and without an entry that
-   * only stands for the default. Sends no prompt, so it uses no quota. Throws when it can't ask.
+   * only stands for the default. Each with its levels of effort, named as the provider names them: the page has no
+   * names of its own. Sends no prompt, so it uses no quota. Throws when it can't ask.
    */
   listModels(account: ProviderAccount): Promise<ModelInfo[]>;
 

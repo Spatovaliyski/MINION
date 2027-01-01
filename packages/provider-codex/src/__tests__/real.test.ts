@@ -151,18 +151,22 @@ describe.skipIf(!exe)(`installed Codex ${exe?.version ?? '(not found)'}`, { time
       expect(pictures()).toBe(1);
     });
 
-    it('sends the chosen effort to the model, and goes back to the usual one without it', async () => {
+    it('sends the chosen effort to the model, goes back to the usual one without it, and never reports the one before', async () => {
       const b = bench(model.config);
       const asked = () => JSON.parse(model.bodies.at(-1)!).reasoning?.effort as string | undefined;
       model.script('one');
       const first = await b.run('hello', { ...mcp('effort') });
       const usual = asked();
+      const reported = (events: AgentEvent[]) => events.flatMap(event => (event.type === 'using' ? [event.effort ?? usual] : []));
+      // Codex says nothing about the usual one, or says which it is.
+      expect(reported(first.events)).toEqual([usual]);
       model.script('two');
       await b.run('again', { ...mcp('effort'), resumeRef: refOf(first.events), effort: 'low' });
       expect(asked()).toBe('low');
       model.script('three');
-      await b.run('once more', { ...mcp('effort'), resumeRef: refOf(first.events) });
+      const last = await b.run('once more', { ...mcp('effort'), resumeRef: refOf(first.events) });
       expect(asked()).toBe(usual);
+      expect(reported(last.events)).toEqual([usual]);
     });
 
     it.each(['write', 'full'] as const)('ignores the settings of the main repository in a worktree and sends its rules once, with %s access', async access => {

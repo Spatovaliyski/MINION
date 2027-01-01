@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AUTO_MODEL, CONFIG_FILE, type TaskRecord } from '@orc/contracts';
+import { AUTO_EFFORT, AUTO_MODEL, CONFIG_FILE, type TaskRecord } from '@orc/contracts';
 import type { FakeContext, FakeStep } from '@orc/provider-fake';
 import { testPlatform, waitFor } from '../testing/bench.ts';
 import { runGit } from '../testing/git.ts';
@@ -371,6 +371,54 @@ describe('the model of a task', () => {
 
     expect(bench.fakes.codex.turns.map(({ request }) => request.effort)).toEqual([undefined, 'low']);
     expect(bench.fakes.claude.turns[0]?.request.effort).toBe('high');
+  });
+
+  /** What each turn of a worker was asked to run with, in the order they began. */
+  const effortsOf = (provider: 'claude' | 'codex') => bench.fakes[provider].turns.filter(({ request }) => request.access === 'write').map(({ request }) => request.effort);
+
+  it('takes the effort of a task where the role has Auto, and the usual one where its model has no such level', async () => {
+    bench = await startTeam([quiet, inTurns(...['a', 'b', 'c', 'd'].map(name => [write(name), submit()]))], { model: AUTO_MODEL });
+    await bench.bind('backend', [[CLAUDE, AUTO_MODEL, AUTO_EFFORT]]);
+    const id = await bench.addTask({ effort: 'max' });
+    await bench.inState(id, 'review');
+    await bench.inState(await bench.addTask(), 'review');
+    await bench.inState(await bench.addTask({ model: 'haiku', effort: 'high' }), 'review');
+    // A role with a fixed effort takes none from a task, not even one that was chosen before.
+    await bench.bind('backend', [[CLAUDE, AUTO_MODEL, 'low']]);
+    await again(id);
+
+    expect(effortsOf('claude')).toEqual(['max', undefined, undefined, 'low']);
+    await expect(bench.addTask({ effort: 'max' })).rejects.toThrow();
+  });
+
+  it('goes on with the usual effort on an account of another provider that lacks the level', async () => {
+    bench = await startTeam([quiet, inTurns([write('a.txt'), { type: 'limit', resetsInMs: 3_600_000 }], [write('b.txt'), submit()])]);
+    await bench.bind('backend', [[CLAUDE, null, AUTO_EFFORT], [CODEX, 'gpt-6-luna', AUTO_EFFORT]]);
+    const id = await bench.addTask({ effort: 'max' });
+    await bench.inState(id, 'review');
+
+    expect([effortsOf('claude'), effortsOf('codex')]).toEqual([['max'], [undefined]]);
+    expect(bench.task(id).effort).toBe('max');
+  });
+
+  it('is kept with the turn, so that a change of the team counts from the next one', async () => {
+    let finish = (): void => {};
+    const wait = new Promise<void>(resolve => (finish = resolve));
+    bench = await startTeam([quiet, inTurns(async () => (await wait, [write('a.txt'), submit()]), [write('b.txt'), submit()])]);
+    await bench.bind('backend', [[CODEX, 'gpt-6-luna', 'low']]);
+    const id = await bench.addTask();
+    const setup = () => bench.app.store.read.sessionView(bench.app.store.read.taskView(id)?.sessionId ?? '')?.setup;
+    const before = { model: 'gpt-6-luna', effort: 'low', reported: { model: 'gpt-6-luna', modelName: expect.any(String) } };
+    await bench.until('its report', () => setup()?.reported);
+
+    await bench.bind('backend', [[CODEX, 'gpt-6-astra', 'high']]);
+    expect(setup()).toEqual(before);
+    expect(bench.events('turn.started').at(-1)).toMatchObject({ payload: { setup: { model: 'gpt-6-luna', effort: 'low' } } });
+    finish();
+    await bench.inState(id, 'review');
+    expect(setup()).toEqual(before);
+    await again(id);
+    expect(setup()).toMatchObject({ model: 'gpt-6-astra', effort: 'high', reported: { model: 'gpt-6-astra' } });
   });
 
   it('is left to the provider when the account was taken off the role while the folder was made', async () => {

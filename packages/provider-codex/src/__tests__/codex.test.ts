@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyTurnText, type AgentEvent, type ApprovalRequest, type Danger } from '@orc/contracts';
+import { applyTurnText, type AgentEvent, type ApprovalRequest, type Danger, type TurnRequest } from '@orc/contracts';
 import { createBench, isAlive, type Bench } from '../testing/bench.ts';
 
 const benches: Bench[] = [];
@@ -77,6 +77,13 @@ describe('a turn', () => {
     await b.run('hello', { effort: 'low' });
     await b.run('again');
     expect(b.received('turn/start').map(({ params }) => params.effort)).toEqual(['low', undefined]);
+  });
+
+  it('says what the turn runs with, and an effort only where none was asked for', async () => {
+    const b = bench();
+    const using = async (more: Partial<TurnRequest>) => (await b.run('hello', more)).events.filter(({ type }) => type === 'using');
+    expect(await using({ model: 'gpt-6-luna', effort: 'low' })).toEqual([{ type: 'using', model: 'gpt-6-luna' }]);
+    expect(await using({})).toEqual([{ type: 'using', model: 'gpt-6.1-sol', effort: 'medium' }]);
   });
 
   it('starts a turn that only answers without any server, command or search', async () => {

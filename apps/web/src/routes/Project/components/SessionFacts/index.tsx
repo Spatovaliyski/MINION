@@ -1,5 +1,5 @@
 import classnames from 'classnames';
-import { Folder, GitBranch, Sparkles, type LucideIcon } from 'lucide-react';
+import { Cpu, Folder, GitBranch, Sparkles, type LucideIcon } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import cssClasses from './SessionFacts.scss';
@@ -30,11 +30,12 @@ const endOf = (path: string): string => {
 const withoutId = (branch: string): string => branch.replace(/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}-/, '…');
 
 /** What the agent of this chat uses and where it works. A press shows all of it, because a phone can't hover. */
-export function SessionFacts({ skills, branch, folder, className }: SessionFacts.Props) {
+export function SessionFacts({ setup, skills, branch, folder, className }: SessionFacts.Props) {
   const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
   const names = skills.join(', ');
   const facts: Fact[] = [
+    ...(setup !== null ? [{ key: 'setup', Icon: Cpu, short: setup, long: setup, full: t('composer.facts.setup', { text: setup }) }] : []),
     ...(skills.length > 0
       ? [{ key: 'skills', Icon: Sparkles, short: skills.slice(0, MAX_SHOWN_SKILLS).join(', '), more: skills.length - MAX_SHOWN_SKILLS, long: names, full: t('composer.facts.skills', { names }) }]
       : []),
@@ -52,7 +53,7 @@ export function SessionFacts({ skills, branch, folder, className }: SessionFacts
       onClick={() => setOpen(!open)}
     >
       {facts.map(({ key, Icon, short, more = 0, long, full }) => (
-        <span key={key} className={classnames(cssClasses.fact, key === 'branch' && cssClasses.branch)} title={full}>
+        <span key={key} className={classnames(cssClasses.fact, key === 'branch' && cssClasses.branch, key === 'setup' && cssClasses.setup)} title={full}>
           <Icon size={14} strokeWidth={1.75} aria-hidden />
           <span className={cssClasses.value}>{open ? long : short}</span>
           {!open && more > 0 && <span>{t('composer.facts.more', { count: more })}</span>}
@@ -64,6 +65,8 @@ export function SessionFacts({ skills, branch, folder, className }: SessionFacts
 
 export namespace SessionFacts {
   export interface Props {
+    /** Model and effort, ready to be read. Null when they are not known or shown elsewhere. */
+    setup: string | null;
     /** In the order of their first use. */
     skills: readonly string[];
     /** Null when it isn't known, as with the folder. Then nothing is said about it. */

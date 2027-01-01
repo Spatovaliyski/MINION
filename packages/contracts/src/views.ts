@@ -31,7 +31,7 @@ import { brainStatusSchema } from './brain.ts';
 import { reviewFlagSchema } from './gates.ts';
 import { installableSchema, packageSchema } from './installing.ts';
 import { handoffSchema } from './handoff.ts';
-import { modelInfoSchema } from './models.ts';
+import { modelInfoSchema, turnSetupSchema } from './models.ts';
 import { pictureViewSchema } from './pictures.ts';
 import { questionOptionSchema } from './question.ts';
 import { quotaReadingSchema } from './quota.ts';
@@ -131,6 +131,8 @@ export const taskViewSchema = z.object({
   mayPush: z.boolean(),
   /** Chosen for this task by the Manager or the owner. Counts only where the role says AUTO_MODEL, see `modelFor`. */
   model: z.string().nullable(),
+  /** As `model`, for roles with AUTO_EFFORT, see `effortFor`. */
+  effort: z.string().nullable(),
   dependsOn: z.array(idSchema),
   correctivePasses: z.number().int(),
   branch: z.string().nullable(),
@@ -170,6 +172,8 @@ export const sessionViewSchema = z.object({
   accountId: idSchema,
   title: z.string(),
   runningTurn: z.object({ id: idSchema, startedAt: msSchema }).nullable(),
+  /** What its running turn was started with, or else its last one. Null before the first. Left out when that turn is from before this was kept. */
+  setup: turnSetupSchema.nullable().optional(),
   /** As of its last turn. Null while no turn could tell. `used` null: the provider does not report it. */
   context: contextUseSchema.nullable(),
   /** The names of the skills its agent has used, in the order of their first use, as far as the provider reports that. */
