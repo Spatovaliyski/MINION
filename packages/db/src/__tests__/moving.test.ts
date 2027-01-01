@@ -38,7 +38,7 @@ const filled = (): Store => {
   store.tx(w => {
     w.createProject(newProject('p2'));
     w.saveRole('p2', 'coder', { title: 'Coder', access: 'write', instructions: '', bindings: [] });
-    w.updateProject('p1', { mergePolicy: 'auto', rules: 'Be kind' });
+    w.updateProject('p1', { mergePolicy: 'auto', rules: 'Be kind', agentTodos: false });
     w.createTask(newTask('made'));
     w.createTask(newTask('plain', { dependsOn: ['made'] }));
     w.createTask(newTask('over'));
@@ -49,6 +49,7 @@ const filled = (): Store => {
     begin(w, 'turn', 'chat', ['hello']);
     text(w, 'chat', 'turn', '1', 'Hi', true);
     w.endTurn('turn', { outcome: 'ok', at: NOW + 9 });
+    w.updateSession('chat', { todo: { turnId: 'turn', steps: [{ text: 'Read', state: 'open' }] } });
     w.createHold(newHold('hold', { taskId: 'made' }));
     w.createNote(newNote('kept'));
     w.createNote(newNote('proposed', { approved: false, author: { by: 'agent', role: 'coder', taskId: 'made', projectId: 'p1', machineId: 'helper' } }));
@@ -64,13 +65,13 @@ it('brings the board and the chats, and sets itself whatever could be believed o
   there.tx(w => w.importProject(leave(filled()), arrival()));
   const { read } = there;
   expect(read.project('p1')).toMatchObject({
-    name: 'Arrived', rootPath: 'D:/arrived', rules: 'Be kind', mergePolicy: 'manual', pushPolicy: 'ask', approvalMode: 'ask', copyFiles: [], mainState: 'arrived', mainMachineId: 'old', mainEpoch: 2,
+    name: 'Arrived', rootPath: 'D:/arrived', rules: 'Be kind', agentTodos: false, mergePolicy: 'manual', pushPolicy: 'ask', approvalMode: 'ask', copyFiles: [], mainState: 'arrived', mainMachineId: 'old', mainEpoch: 2,
   });
   // Work with commits waits for the owner. What has none has nothing to look at.
   expect(read.task('made')).toMatchObject({ state: 'ready', headSha: SHA2, worktree: null, fromHelper: true, makers: ['old'], mergeRecorded: false });
   expect(read.task('plain')).toMatchObject({ dependsOn: ['made'], fromHelper: false, makers: [] });
   expect(read.task('over')).toMatchObject({ state: 'cancelled', fromHelper: false });
-  expect(read.session('chat')).toMatchObject({ accountId: 'mine', endedAt: NOW + 50 });
+  expect(read.session('chat')).toMatchObject({ accountId: 'mine', endedAt: NOW + 50, todo: { turnId: 'turn', steps: [{ text: 'Read', state: 'open' }] } });
   expect(read.events(0, 100).filter(({ projectId }) => projectId === 'p1').map(({ type }) => type)).toEqual(['message.created', 'turn.started', 'turn.text']);
   expect(read.activeHolds({ taskId: 'made' }, NOW)).toHaveLength(1);
   expect(read.notes('p1').map(({ id }) => id)).toEqual(['kept']);

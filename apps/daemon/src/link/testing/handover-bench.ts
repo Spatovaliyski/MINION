@@ -45,7 +45,7 @@ export const fill = async (pc: Sharer) => {
   const lead = roles.find(({ name }) => name === LEAD_ROLE)!;
   await call(pc)('saveRole', { params: { ...params, name: LEAD_ROLE }, body: { title: lead.title, access: lead.access, instructions: lead.instructions, bindings } });
   await call(pc)('saveRole', { params: { ...params, name: 'developer' }, body: { title: 'Developer', access: 'write', instructions: 'Rules of developer', bindings } });
-  await call(pc)('updateProject', { params, body: { mergePolicy: 'manual', leadReviews: false, pushPolicy: 'ask' } as never });
+  await call(pc)('updateProject', { params, body: { mergePolicy: 'manual', leadReviews: false, agentTodos: false, pushPolicy: 'ask' } as never });
   await call(pc)('saveRules', { params, body: { rules: 'Be kind' } });
   await call(pc)('createNote', { body: { projectId: project.id, text: 'The sky is blue' } });
   pc.scripts.push(

@@ -50,7 +50,7 @@ describe('a project that moves to another computer', () => {
     expect(before.transcript.length).toBeGreaterThan(6);
     const { read } = mac.app.store;
     expect(read.notes(projectId).map(({ text }) => text)).toEqual(['The sky is blue']);
-    expect(read.project(projectId)).toMatchObject({ name: 'repo', rules: 'Be kind', mainState: 'arrived', mainMachineId: await pc.id(), mainEpoch: 2, approvalMode: 'ask', mergePolicy: 'manual', copyFiles: [] });
+    expect(read.project(projectId)).toMatchObject({ name: 'repo', rules: 'Be kind', agentTodos: false, mainState: 'arrived', mainMachineId: await pc.id(), mainEpoch: 2, approvalMode: 'ask', mergePolicy: 'manual', copyFiles: [] });
     expect(read.role(projectId, 'developer')?.bindings).toMatchObject([{ accountId: accountOn(mac) }]);
     const root = read.project(projectId)!.rootPath;
     expect(gitIn(root, ['log', '--format=%H %s', 'main'])).toBe(gitIn(project.root, ['log', '--format=%H %s', 'main']));

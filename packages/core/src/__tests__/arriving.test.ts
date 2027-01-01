@@ -4,7 +4,7 @@ import { createRowCheck } from '../index.ts';
 const id = (number: number): string => `${String(number).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const SHA = 'a'.repeat(40);
 const project = {
-  row: 'project', id: id(1), name: 'P', baseBranch: 'main', mode: 'team', mergePolicy: 'manual', pushPolicy: 'ask', approvalMode: 'ask', copyFiles: [], leadReviews: true, maxTurnsPerHour: 60, rules: '',
+  row: 'project', id: id(1), name: 'P', baseBranch: 'main', mode: 'team', mergePolicy: 'manual', pushPolicy: 'ask', approvalMode: 'ask', copyFiles: [], leadReviews: true, agentTodos: true, maxTurnsPerHour: 60, rules: '',
   helperGates: null, doneGoalId: null, createdAt: 1,
 };
 const lead = { row: 'role', name: 'lead', title: 'Manager', access: 'read', instructions: '', bindings: [], reportsTo: 'lead', contacts: [], active: true };
@@ -12,6 +12,10 @@ const task = (number: number, more: object = {}) => ({
   row: 'task', id: id(number), role: 'developer', kind: 'change', title: 'x', brief: 'x', acceptance: 'x', state: 'ready', priority: 0, model: null, effort: null, dependsOn: [], planAfter: false,
   leadReviews: null, correctivePasses: 0, errorCount: 0, nudges: 0, interruptions: 0, branch: null, baseSha: null, headSha: null, flags: [], handoff: null, submission: null, progressNote: null,
   lastError: null, goalId: null, createdAt: 1, updatedAt: 1, ...more,
+});
+const session = (turnId: string) => ({
+  row: 'session', id: id(5), taskId: null, role: 'lead', accountKey: null, title: 'x', handoff: null, costTotalUsd: 0, context: null, skills: [], todo: { turnId, steps: [{ text: 'x', state: 'open' }] },
+  createdAt: 1, endedAt: 1, archivedAt: null,
 });
 const message = { row: 'message', id: id(8), idempotencyKey: 'k', taskId: null, sessionId: null, sender: 'owner', recipient: 'lead', body: 'x', badge: null, source: null, wakes: false, attempts: 0, deliveredTurn: null, createdAt: 1 };
 const question = {
@@ -47,5 +51,6 @@ it.each<[string, object[], string]>([
   ['commits without a base', [project, lead, task(2, { branch: 'minion/00000002-a', headSha: SHA })], 'build on nothing'],
   ['a message from a task that did not come', [project, lead, { ...message, sender: `task:${id(3)}` }], 'task that did not come'],
   ['a message whose key belongs to something here', [project, lead, { ...message, idempotencyKey: `wait:${id(99)}` }], 'key belongs to something else'],
+  ['a list of a turn that did not come', [project, lead, session(id(6))], 'turn that did not come'],
   ['a question of no conversation', [project, lead, question], 'session that did not come'],
 ])('refuses %s', (_, rows, why) => expect(() => check(...rows)).toThrow(why));

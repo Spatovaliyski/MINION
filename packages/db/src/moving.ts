@@ -63,8 +63,8 @@ export const readDeparting = (sql: Sql, { project, roles, account }: Leaving, { 
     sql.each(`SELECT ${table.select('x')}${more} FROM ${table.name} x WHERE ${condition} ORDER BY x.rowid`, { projectId }, row => take(table.decode(row) as R & Record<string, unknown>));
   const inProject = 'x.project_id = @projectId';
 
-  const { id, name, baseBranch, mode, mergePolicy, pushPolicy, approvalMode, copyFiles, leadReviews, maxTurnsPerHour, rules, helperGates, doneGoalId, createdAt } = project;
-  each({ row: 'project', id, name, baseBranch, mode, mergePolicy, pushPolicy, approvalMode, copyFiles, leadReviews, maxTurnsPerHour, rules, helperGates, doneGoalId, createdAt });
+  const { id, name, baseBranch, mode, mergePolicy, pushPolicy, approvalMode, copyFiles, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, doneGoalId, createdAt } = project;
+  each({ row: 'project', id, name, baseBranch, mode, mergePolicy, pushPolicy, approvalMode, copyFiles, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, doneGoalId, createdAt });
   for (const { projectId: _, bindings, ...role } of roles) {
     each({
       row: 'role',
@@ -121,8 +121,10 @@ export const readDeparting = (sql: Sql, { project, roles, account }: Leaving, { 
     }
     return keys.get(accountId) ?? null;
   };
-  visit(sessionsTable, inProject, ({ id, taskId, role, accountId, title, handoff, costTotalUsd, context, skills, createdAt, endedAt, archivedAt }) =>
-    each({ row: 'session', id, taskId, role, accountKey: keyOf(accountId), title, handoff: handoffs.get(id) ?? handoff, costTotalUsd, context, skills, createdAt, endedAt: endedAt ?? at, archivedAt }),
+  // A turn that still runs stays here, and so does its list.
+  const hasLeft = (turnId: Id): boolean => sql.value<Id>("SELECT id FROM turns WHERE id = @turnId AND state <> 'running'", { turnId }) !== undefined;
+  visit(sessionsTable, inProject, ({ id, taskId, role, accountId, title, handoff, costTotalUsd, context, skills, todo, createdAt, endedAt, archivedAt }) =>
+    each({ row: 'session', id, taskId, role, accountKey: keyOf(accountId), title, handoff: handoffs.get(id) ?? handoff, costTotalUsd, context, skills, todo: todo && hasLeft(todo.turnId) ? todo : null, createdAt, endedAt: endedAt ?? at, archivedAt }),
   );
   visit(
     turnsTable,
@@ -285,9 +287,9 @@ export const storeArrived = (sql: Sql, rows: Iterable<HandoverRow>, arrival: Arr
     if (row.row !== 'task') addDependencies();
     switch (row.row) {
       case 'project': {
-        const { baseBranch, mode, leadReviews, maxTurnsPerHour, rules, helperGates, createdAt, doneGoalId } = row;
+        const { baseBranch, mode, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, createdAt, doneGoalId } = row;
         projectsTable.insert(sql, {
-          id: projectId, name, rootPath, baseBranch, mode, leadReviews, maxTurnsPerHour, rules, helperGates, config, createdAt, copyFiles: [],
+          id: projectId, name, rootPath, baseBranch, mode, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, config, createdAt, copyFiles: [],
           mergePolicy: 'manual', pushPolicy: 'ask', approvalMode: 'ask', mainState: 'arrived', mainMachineId: machineId, mainEpoch: epoch,
         });
         sql.run('UPDATE projects SET done_goal_id = @doneGoalId WHERE id = @projectId', { projectId, doneGoalId });

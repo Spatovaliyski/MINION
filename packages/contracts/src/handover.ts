@@ -33,6 +33,7 @@ import { effortChoiceSchema, modelChoiceSchema, turnSetupSchema } from './models
 import { pictureTypeSchema } from './pictures.ts';
 import { questionOptionSchema } from './question.ts';
 import { roleInputSchema } from './roles.ts';
+import { MAX_TODO_STEP_CHARS, MAX_TODO_STEPS, todoStateSchema } from './todo.ts';
 
 /**
  * What moves with a project to its new main. The old main may be in the wrong hands, so a row has no field for anything that
@@ -76,6 +77,7 @@ export const handoverRowSchema = z.discriminatedUnion('row', [
     mode: projectModeSchema,
     ...oldChoices,
     leadReviews: z.boolean(),
+    agentTodos: z.boolean(),
     maxTurnsPerHour: z.number().int().min(1).max(1000),
     rules: z.string().max(20_000),
     helperGates: z.array(z.string().max(40)).max(20).nullable(),
@@ -135,6 +137,13 @@ export const handoverRowSchema = z.discriminatedUnion('row', [
     costTotalUsd: z.number().nonnegative(),
     context: contextUseSchema.nullable(),
     skills: z.array(z.string().max(200)).max(1000),
+    todo: z
+      .strictObject({
+        turnId: idSchema,
+        steps: z.array(z.strictObject({ text: z.string().min(1).max(MAX_TODO_STEP_CHARS), state: todoStateSchema })).min(1).max(MAX_TODO_STEPS),
+        usage: tokenUseSchema.optional(),
+      })
+      .nullable(),
     createdAt: msSchema,
     endedAt: msSchema,
     archivedAt: msSchema.nullable(),

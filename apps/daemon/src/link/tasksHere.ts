@@ -4,6 +4,8 @@ import {
   LINK_MAX_OPEN_ASKS,
   LINK_MAX_OPEN_TOOLS,
   LINK_MAX_TOOLS_PER_MINUTE,
+  LINK_MAX_TURN_BYTES,
+  LINK_MAX_TURN_EVENTS,
   LINK_MAX_TURN_PICTURE_BYTES,
   MAX_PICTURE_BYTES,
   OrcError,
@@ -39,6 +41,7 @@ import type { TurnProviders } from '../places.ts';
 import { createStreamRedactor, redact, redactDeep, type StreamRedactor } from '../redact.ts';
 import { cut } from '../tasks/text.ts';
 import { applyToAccount } from '../turns/outcome.ts';
+import { paceTodo, type TodoPace } from '../turns/todos.ts';
 import type { Copies } from './copies.ts';
 import type { Helping } from './helping.ts';
 import type { JobRef, Jobs } from './jobs.ts';
@@ -60,6 +63,9 @@ const MAX_NAME = 200;
 const MINUTE: Ms = 60_000;
 /** Somewhat below what the main allows, whose minute is not quite the same. */
 const MAX_TOOLS = LINK_MAX_TOOLS_PER_MINUTE - 20;
+
+/** A quarter of what one turn may send. The rest is for what the agent says and does. Beyond it, only its last list is sent. */
+const TODO_BUDGET = { lists: LINK_MAX_TURN_EVENTS / 4, bytes: LINK_MAX_TURN_BYTES / 4 };
 
 const STOPPED: DoneEvent = { type: 'done', outcome: 'interrupted', text: 'Stopped' };
 
@@ -112,6 +118,7 @@ interface Running {
   texts: Map<string, { redactor: StreamRedactor; ready: string }>;
   textTimer: NodeJS.Timeout | undefined;
   aliveAt: number;
+  todo: TodoPace;
   pictureBytes: number;
 }
 
@@ -179,10 +186,12 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
       turn.textTimer ??= setTimeout(() => flushTexts(turn), TEXT_MS);
       return;
     }
-    if (event.type === 'alive') {
+    // A list that is held back is a sign of life as well.
+    if (event.type === 'todo') turn.todo.heard(event);
+    if (event.type === 'alive' || event.type === 'todo') {
       if (performance.now() - turn.aliveAt < ALIVE_MS) return;
       turn.aliveAt = performance.now();
-      return sendEvent(turn, event);
+      return sendEvent(turn, { type: 'alive' });
     }
     if (event.type === 'text') turn.texts.delete(cut(event.block, MAX_NAME));
     flushTexts(turn);
@@ -341,6 +350,7 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
         access: start.access,
         isLent: true,
         ...(start.isAutoReviewed && { isAutoReviewed: true }),
+        ...(start.hasTodo && { hasTodo: true }),
         mcp: { url: mcpUrl(), token },
         env: platform.minimalEnv(worktreeEnv),
         signal: stop.signal,
@@ -353,7 +363,7 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
     for await (const event of events) {
       if (event.type === 'done') done = event;
       else if (!stop.signal.aborted) {
-        hadOutput ||= event.type === 'text' || event.type === 'text_delta' || event.type === 'tool';
+        hadOutput ||= event.type === 'text' || event.type === 'text_delta' || event.type === 'tool' || event.type === 'todo';
         pass(turn, event, account, cwd);
       }
     }
@@ -368,6 +378,8 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
     for (const { reject } of [...turn.tools.values()]) reject(new OrcError('expired', 'Your turn has ended'));
     for (const text of turn.texts.values()) text.ready += text.redactor.end();
     flushTexts(turn);
+    const { list, isWaiting } = turn.todo.close();
+    if (list && isWaiting) sendEvent(turn, list);
     turn.isOver = true;
     sendEvent(turn, { ...done, text: cut(redact(done.text), MAX_TEXT) } as LinkAgentEvent);
   };
@@ -409,6 +421,11 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
     const turn: Running = {
       ref, job, start, out: createOutbox(jobs, ref), stop: new AbortController(), isOver: false, quiet: quiet.promise, tokenHash: hashToken(token),
       asks: new Map(), tools: new Map(), toolTimes: [], texts: new Map(), textTimer: undefined, aliveAt: -Infinity, pictureBytes: 0,
+      todo: paceTodo({
+        write: list => sendEvent(turn, list),
+        onError: error => log('error', 'The to-do list of an agent could not be passed on', describeError(error)),
+        budget: TODO_BUDGET,
+      }),
     };
     turns.set(key, turn);
     tokens.set(turn.tokenHash, turn);

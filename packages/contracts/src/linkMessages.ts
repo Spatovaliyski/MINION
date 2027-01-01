@@ -330,6 +330,7 @@ export const linkMessages = {
       effort: effortSchema.nullable(),
       access: z.enum(['read', 'write', 'full']),
       isAutoReviewed: z.boolean(),
+      hasTodo: z.boolean(),
       tools: z.array(linkToolSchema),
     }),
   }),

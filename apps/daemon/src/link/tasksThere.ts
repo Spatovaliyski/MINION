@@ -32,6 +32,7 @@ import { need, startsHere } from '../emit.ts';
 import { describeError } from '../log.ts';
 import { NotNow, NotThere, type Elsewhere, type TurnProviders } from '../places.ts';
 import { release } from '../tasks/steps.ts';
+import { todoBytes } from '../turns/todos.ts';
 import { LinkLost, type JobMessageName, type JobRef, type Jobs } from './jobs.ts';
 import { accountKeyOf } from './lending.ts';
 import { createOutbox, type Outbox } from './outbox.ts';
@@ -291,6 +292,7 @@ export const createTasksThere = ({ core, sessions, jobs, sharing, callTool, tool
       effort: request.effort ?? null,
       access: request.access,
       isAutoReviewed: request.isAutoReviewed ?? false,
+      hasTodo: request.hasTodo ?? false,
       tools: toolsOf(callerOf(turn)) as LinkMessage<'turn.start'>['tools'],
     });
   };
@@ -458,7 +460,7 @@ export const createTasksThere = ({ core, sessions, jobs, sharing, callTool, tool
     if (turn === 'forbidden') return turn;
     const { event, seq } = message;
     turn.said.events++;
-    turn.said.bytes += 'text' in event ? event.text.length : 'summary' in event ? event.summary.length : 0;
+    turn.said.bytes += 'text' in event ? event.text.length : 'summary' in event ? event.summary.length : 'steps' in event ? todoBytes(event.steps) : 0;
     if (turn.said.events > LINK_MAX_TURN_EVENTS || turn.said.bytes > LINK_MAX_TURN_BYTES) return flooded(turn);
     confirm(turn, seq);
     if (event.type === 'done') jobs.ack(turn.ref, seq);

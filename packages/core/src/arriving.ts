@@ -54,7 +54,7 @@ export const createRowCheck = ({ projectId, baseBranch, isBranchOf, isTaken }: R
   const branches = new Set<string>();
   const tasks: CheckedTask[] = [];
   const roles: CheckedRows['roles'] = [];
-  /** Named before they came: what a task waits for, and the turn that submitted it. */
+  /** Named before they came: what a task waits for, and the turn that submitted it or wrote a list. */
   const later: { kind: 'task' | 'turn'; id: Id }[] = [];
   let project: CheckedRows['project'] | null = null;
   let at = 0;
@@ -121,6 +121,7 @@ export const createRowCheck = ({ projectId, baseBranch, isBranchOf, isTaken }: R
         fresh(row.id);
         mustKnow('task', row.taskId);
         of.session.add(row.id);
+        if (row.todo) later.push({ kind: 'turn', id: row.todo.turnId });
         return;
       case 'turn':
         fresh(row.id);

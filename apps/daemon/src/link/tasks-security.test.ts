@@ -150,6 +150,21 @@ describe('a hostile helper', () => {
     expect((await pc.browser.ask('linkState')).status).toBe(200);
   });
 
+  it('loses its work when the steps of its to-do lists are too much', async () => {
+    const { pc, project, helper, accept } = await startMain();
+    const raw = await helper('Raw');
+    addTask(pc, project.id, 'First');
+    const turn = await accept(raw);
+    const steps = Array.from({ length: 50 }, () => ({ text: 'x'.repeat(10_000), state: 'open' }));
+    for (let i = 0; i < 20; i++) turn.event({ type: 'todo', steps });
+    turn.tool('half', 'get_task', {});
+    await turn.heard('turn.toolResult');
+    for (let i = 0; i < 25; i++) turn.event({ type: 'todo', steps });
+    await turn.heard('job.cancel');
+    expect(raw.isClosed()).toBe(false);
+    await eventually('the task to be back', async () => taskOf(pc, turn.taskId).machineId === null);
+  });
+
   it('is cut off when it sends countless small words, while another one works on', async () => {
     const { pc, project, helper, accept, offer } = await startMain({ timing: { maxEvents: 300 } });
     const [loud, calm] = [await helper('Loud', 1), await helper('Calm', 0)];
@@ -245,7 +260,7 @@ const startHelper = async (options: LinkOptions = {}) => {
     talk.say('prepare', { base, branch: `minion/${jobId}-work`, configHash });
     await talk.heard('prepare.done');
     const start = (body: object = {}) =>
-      talk.say('turn.start', { turnId: `turn-${jobId}`, sessionId: 's1', resume: false, accountKey, prompt: 'Work', instructions: '', images: 0, model: null, effort: null, access: 'write', isAutoReviewed: false, tools: ['get_task', 'submit_result'], ...body });
+      talk.say('turn.start', { turnId: `turn-${jobId}`, sessionId: 's1', resume: false, accountKey, prompt: 'Work', instructions: '', images: 0, model: null, effort: null, access: 'write', isAutoReviewed: false, hasTodo: false, tools: ['get_task', 'submit_result'], ...body });
     return { ...talk, start };
   };
   const call = (at: number, name: string, args: object = {}) =>
@@ -324,6 +339,29 @@ describe('a hostile main', () => {
     await eventually('the token to be over', async () => (await call(0, 'get_task', {})).status === 401);
   });
 
+  it('gets few of many to-do lists, always the last one, and never a secret', async () => {
+    const { mac, main, give } = await startHelper();
+    const secret = `sk-ant-api03-${'a1B2'.repeat(20)}`;
+    const list = (text: string) => ({ type: 'todo' as const, steps: [{ text, state: 'doing' as const }] });
+    const long = { type: 'todo' as const, steps: [`Use ${secret}`, 'x'.repeat(20_000), ...Array.from({ length: 100 }, () => 'y')].map(text => ({ text, state: 'open' as const })) };
+    mac.scripts.push({ name: 'plans', steps: [long, ...Array.from({ length: 300 }, (_, i) => list(`Number ${i}`)), list(`Last, with ${secret}`), { type: 'done', text: 'Done' }] });
+    const raw = await main('Main');
+    const job = await give(raw, 'job');
+    job.start({ hasTodo: true });
+    await ended(mac, 0);
+    const events = () => raw.heard.flatMap(message => (message.t === 'turn.event' ? [message.event] : []));
+    await eventually('the end', async () => events().some(({ type }) => type === 'done'));
+    const lists = events().flatMap(event => (event.type === 'todo' ? [event.steps] : []));
+    expect(lists[0]).toHaveLength(50);
+    expect(lists[0]![0]!.text).toBe('Use [redacted]');
+    expect(lists[0]![1]!.text).toMatch(/^x+ \[\.\.\.\]$/);
+    // The first, the last, and at most one for each second that it took.
+    expect(lists.length).toBeLessThan(20);
+    expect(lists.at(-1)).toEqual([{ text: 'Last, with [redacted]', state: 'doing' }]);
+    expect(events().at(-1)).toMatchObject({ type: 'done', outcome: 'ok' });
+    expect(JSON.stringify(raw.heard)).not.toContain('sk-ant');
+  });
+
   it('reaches nothing of another main: slots, sessions, folders and what runs', async () => {
     const { mac, main, offer, give } = await startHelper();
     mac.scripts.push({ name: 'any', steps: hang });
@@ -347,7 +385,7 @@ describe('a hostile main', () => {
     expect(await offer(y, 'y2', { work: { taskId: 't2' } }).heard('job.refused')).toMatchObject({ why: 'slots' });
 
     const thief = speaker(x, 'y1', 1);
-    for (const [name, body] of [['turn.stop', { turnId: 'turn-y1' }], ['commit', { message: 'x' }], ['turn.start', { turnId: 'z', sessionId: 's1', resume: true, accountKey, prompt: 'x', instructions: '', images: 0, model: null, effort: null, access: 'write', isAutoReviewed: false, tools: [] }]] as const) thief.say(name, body);
+    for (const [name, body] of [['turn.stop', { turnId: 'turn-y1' }], ['commit', { message: 'x' }], ['turn.start', { turnId: 'z', sessionId: 's1', resume: true, accountKey, prompt: 'x', instructions: '', images: 0, model: null, effort: null, access: 'write', isAutoReviewed: false, hasTodo: false, tools: [] }]] as const) thief.say(name, body);
     await eventually('the answers', async () => x.heard.filter(message => message.t === 'job.gone' && message.jobId === 'y1').length === 3);
     // The project of somebody else is none of this computer, so it can't be passed on.
     expect((await mac.browser.ask('setProjectMachines', { params: { id: PROJECT }, body: { helpers: [{ machineId: x.id, sendIgnoredFiles: false }], helperGates: null } })).status).toBe(404);

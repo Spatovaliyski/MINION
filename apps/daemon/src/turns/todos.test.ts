@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MAX_TODO_STEP_CHARS, MAX_TODO_STEPS, type Store, type TodoState, type TodoStep, type TurnOutcome } from '@orc/contracts';
 import { openStore } from '@orc/db';
-import { openTurnTodo } from './todos.ts';
+import { openTurnTodo, paceTodo, todoBytes } from './todos.ts';
 
 let dir: string;
 let store: Store;
@@ -66,6 +66,18 @@ it('waits longer when only the tokens have changed, and says nothing when nothin
   expect(todoOf('work')).toEqual({ turnId: 'u1', steps: steps('doing', 'open'), usage: usage(30) });
   end('interrupted');
   expect(seen).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ['lists', { lists: 2, bytes: Infinity }],
+  ['bytes', { lists: Infinity, bytes: 2 * todoBytes(steps('doing')) }],
+])('passes no more on than its budget of %s, and still knows the last list', async (_, budget) => {
+  const write = vi.fn();
+  const pace = paceTodo({ write, onError: error => expect.unreachable(String(error)), everyMs: { steps: 0, usage: 0 }, budget });
+  for (let i = 0; i < 5; i += 1) pace.heard({ type: 'todo', steps: steps('doing'), usage: usage(i) });
+  await sleep(50);
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(pace.close()).toEqual({ list: { type: 'todo', steps: steps('doing'), usage: usage(4) }, isWaiting: true });
 });
 
 it('keeps plain text of a limited length and number, without secrets', () => {

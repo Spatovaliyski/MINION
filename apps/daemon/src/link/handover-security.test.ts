@@ -54,7 +54,7 @@ const prepared = (folder: string, projectId: Id) => {
   const sent: Sent = {
     rows: [
       {
-        row: 'project', id: projectId, name: 'Given', baseBranch: 'main', mode: 'team', mergePolicy: 'auto', pushPolicy: 'auto', approvalMode: 'auto', copyFiles: ['.env'], leadReviews: false,
+        row: 'project', id: projectId, name: 'Given', baseBranch: 'main', mode: 'team', mergePolicy: 'auto', pushPolicy: 'auto', approvalMode: 'auto', copyFiles: ['.env'], leadReviews: false, agentTodos: true,
         maxTurnsPerHour: 60, rules: '', helperGates: null, doneGoalId: null, createdAt: AT,
       },
       role(LEAD_ROLE, 'read'),
