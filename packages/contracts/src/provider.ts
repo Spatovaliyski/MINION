@@ -135,7 +135,7 @@ export interface ApprovalRequest {
   /** Aborts when the provider no longer waits for the answer. */
   signal: AbortSignal;
 }
-/** `deny`: the owner said no, or nobody can answer any more. `refused`: the Manager said no, and this tells the agent why. */
+/** `deny`: the owner said no, or nobody can answer any more. `refused`: the Manager said no or nobody answered in time, and this tells the agent so. */
 export type ApprovalAnswer = 'allow' | 'deny' | { refused: string };
 /** Never rejects. Ends as `deny` when the turn ends or the signal aborts. */
 export type Approve = (request: ApprovalRequest) => Promise<ApprovalAnswer>;

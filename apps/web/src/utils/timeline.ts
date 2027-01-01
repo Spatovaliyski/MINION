@@ -153,9 +153,9 @@ export const reduceTimeline = (data: TimelineData, event: StoredEvent, known: re
       return patchItems(append({ ...row, kind: 'approval', approval }), item => (item.kind === 'approval' && item.approval.id === approval.id ? { ...item, approval } : null));
     }
     case 'approval.resolved': {
-      const { approvalId, status, lead } = event.payload;
+      const { approvalId, status, lead, unanswered } = event.payload;
       return patchItems(data, item =>
-        item.kind === 'approval' && item.approval.id === approvalId ? { ...item, approval: { ...item.approval, status, decidedAt: event.at, ...(lead && { lead }) } } : null,
+        item.kind === 'approval' && item.approval.id === approvalId ? { ...item, approval: { ...item.approval, status, decidedAt: event.at, ...(lead && { lead }), ...(unanswered && { unanswered }) } } : null,
       );
     }
     case 'question.created': {

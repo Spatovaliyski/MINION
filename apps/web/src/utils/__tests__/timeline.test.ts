@@ -103,6 +103,11 @@ describe('reduceTimeline', () => {
     expect(run([...asked, event(2, 'approval.resolved', { approvalId: 'ap1', status: 'denied', lead: { did: 'denied', reason: 'No' } })]).items).toMatchObject([{ approval: { status: 'denied', lead: { did: 'denied', reason: 'No' } } }]);
   });
 
+  it('should say that a request was declined by itself', () => {
+    const { items } = run([event(1, 'approval.created', { approval: approval({ ownerUntil: T0 }) }, { sessionId: 's1' }), event(2, 'approval.resolved', { approvalId: 'ap1', status: 'denied', unanswered: true })]);
+    expect(items).toMatchObject([{ approval: { status: 'denied', unanswered: true } }]);
+  });
+
   it('should follow approvals and questions', () => {
     const own = { sessionId: 's1' };
     const { items } = run([

@@ -134,15 +134,15 @@ const namingHelpers = <R extends { machineId?: Id }>(table: Table<R>): Table<R> 
 const approvalRows = namingHelpers(
   defineTable<ApprovalRecord>(
     'approvals',
-    ['id', 'projectId', 'turnId', 'taskId', 'title', 'detail', 'status', 'createdAt', 'decidedAt', 'lead', 'machineId'],
-    { json: ['detail', 'lead'] },
+    ['id', 'projectId', 'turnId', 'taskId', 'title', 'detail', 'status', 'createdAt', 'decidedAt', 'lead', 'ownerUntil', 'unanswered', 'machineId'],
+    { json: ['detail', 'lead'], bool: ['unanswered'] },
   ),
 );
 export const approvalsTable: Table<ApprovalRecord> = {
   ...approvalRows,
   decode: row => {
     const record = approvalRows.decode(row);
-    if (record.lead === null) delete record.lead;
+    for (const name of ['lead', 'ownerUntil', 'unanswered'] as const) if (!record[name]) delete record[name];
     return record;
   },
 };

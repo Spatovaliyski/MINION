@@ -77,8 +77,11 @@ export const UPLOAD_TIMEOUT_MS = 3 * 60_000;
 export const MESSAGE_BATCH_MS = 10 * SECOND;
 /** Commands that several workers ask about at once cost one turn too, but each of them stands still meanwhile. */
 export const REQUEST_BATCH_MS = 2 * SECOND;
-/** Then a command that the Manager was asked about goes to the owner as well. Nothing is ever allowed by waiting. */
-export const LEAD_DECIDES_MS = 5 * MINUTE;
+/**
+ * How long a request of a worker with full access waits for the Manager, and then, or from the start, for the owner. After that it is
+ * declined, so that no worker stands still for a night. Nothing is ever allowed by waiting.
+ */
+export const DECIDES_MS = 5 * MINUTE;
 /** Of a command that the Manager decides about. It has to see all of it, and a longer one would cost too much: that goes to the owner. */
 export const MAX_LEAD_COMMAND = 4000;
 /** Gate failure, merge failure and lead change requests each use one. The next goes to the owner. */

@@ -4,6 +4,7 @@ import {
   OrcError,
   type ApprovalAnswer,
   type ApprovalDetail,
+  type ApprovalRecord,
   type ApprovalRequest,
   type ApprovalStatus,
   type Id,
@@ -19,7 +20,7 @@ import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import { redact, redactDeep } from '../redact.ts';
 import { ruleFor } from './commands.ts';
-import { createLeadRequests, refusedText, type LeadRequests } from './leadRequests.ts';
+import { createLeadRequests, ownerTime, refusedText, type LeadRequests } from './leadRequests.ts';
 
 export interface AskingTurn {
   turnId: Id;
@@ -61,7 +62,8 @@ export interface Approvals {
   /** The Manager of this project answers a request of one of its workers. Call `after` once that is stored. */
   decideAsLead(w: Writer, projectId: Id, id: Id, answer: { decision: 'allow_once' | 'decline' | 'pass_to_owner'; reason: string }, at: Ms): { result: Record<string, unknown>; after?: () => void };
   unreadByLead: LeadRequests['unread'];
-  watch: LeadRequests['watch'];
+  /** Ends what a worker with full access has waited for long enough. Returns what stops it. */
+  watch(): () => void;
   handlers: Handlers;
 }
 
@@ -74,13 +76,13 @@ export const createApprovals = (core: Core): Approvals => {
   const dangerous = new Map<Id, Set<Id>>();
 
   /** False when somebody decided earlier. The first decision stands. */
-  const resolve = (w: Writer, id: Id, status: Exclude<ApprovalStatus, 'pending'>, at: Ms, lead?: LeadPart): boolean => {
-    if (!w.resolveApproval(id, status, at, lead)) return false;
+  const resolve = (w: Writer, id: Id, status: Exclude<ApprovalStatus, 'pending'>, at: Ms, how: Partial<Pick<ApprovalRecord, 'lead' | 'unanswered'>> = {}): boolean => {
+    if (!w.resolveApproval(id, status, at, how)) return false;
     const approval = need(w.approval(id), 'approval');
     const { turnId, projectId } = approval;
     if (approval.lead) leads.settled(w, approval, at);
     const session = turnId === null ? null : w.session(need(w.turn(turnId), 'turn').sessionId);
-    w.emit({ type: 'approval.resolved', payload: { approvalId: id, status, ...(lead && { lead }) }, projectId, sessionId: session?.id ?? null, at });
+    w.emit({ type: 'approval.resolved', payload: { approvalId: id, status, ...how }, projectId, sessionId: session?.id ?? null, at });
     return true;
   };
 
@@ -128,7 +130,7 @@ export const createApprovals = (core: Core): Approvals => {
             // The owner sees what will really run, except for a secret in it.
             detail: redactDeep(shown),
             createdAt: at,
-            ...(lead && { lead }),
+            ...(lead ? { lead } : ownerTime(turn.access, turn.taskId, at)),
           });
           const approval = need(w.approval(id), 'approval');
           emitIn(w, turn.session, at, 'approval.created', { approval });
@@ -155,15 +157,20 @@ export const createApprovals = (core: Core): Approvals => {
       const approval = leads.needDecidable(w, projectId, id);
       if (decision === 'pass_to_owner') {
         leads.leave(w, approval, { did: 'passed_on', reason }, at);
-        return { result: { requestId: id, note: 'The owner decides now.' } };
+        return { result: { requestId: id, note: 'The owner decides now. Without an answer in 5 minutes it is declined.' } };
       }
       const asked = waiting.get(id);
       const { status, note } = DECIDED[decision];
-      if (!asked || !resolve(w, id, status, at, { did: status, reason })) throw new OrcError('conflict', 'Its worker no longer waits for this');
+      if (!asked || !resolve(w, id, status, at, { lead: { did: status, reason } })) throw new OrcError('conflict', 'Its worker no longer waits for this');
       return { result: { requestId: id, note }, after: () => asked.answer(decision === 'allow_once' ? 'allow' : { refused: refusedText(reason) }) };
     },
     unreadByLead: leads.unread,
-    watch: leads.watch,
+    watch: () =>
+      leads.watch((w, { id }, text, at) => {
+        const asked = waiting.get(id);
+        if (!resolve(w, id, asked ? 'denied' : 'expired', at, asked ? { unanswered: true } : {})) return () => {};
+        return () => asked?.answer({ refused: text });
+      }),
     handlers: {
       decideApproval: ({ params: { id }, body: { decision, remember } }, visitor) => {
         if (remember && !mayUse('local', visitor.device, visitor.arrivedAt)) throw new OrcError('forbidden', 'Only on the PC can you allow a command for good');

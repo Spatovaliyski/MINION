@@ -83,7 +83,7 @@ export const applyTurnText = (
  * task.wait (wait, waitUntil), task.progress (progressNote), lead.wait (leadWait),
  * lead.paused and lead.resumed (leadPausedReason), role.chat (roleChats), quota.updated (readings, limitedUntil),
  * turn.started and turn.ended (SessionView.runningTurn, setup), message.delivered (deliveredTurn, isEditable),
- * approval.resolved (status, decidedAt, lead), hold.released (the hold is gone).
+ * approval.resolved (status, decidedAt, lead, unanswered), hold.released (the hold is gone).
  * Every other change of a view, such as `ProjectView.progress`, `AccountView.running` or
  * `TaskView.sessionId`, comes with the `*.updated` event of that view, or `task.state`.
  */
@@ -171,8 +171,8 @@ export const eventSchemas = {
   'hold.released': z.object({ holdId: idSchema, by: z.enum(['owner', 'system', 'expiry']) }),
   /** Also sent again when it goes on from the Manager to the owner. */
   'approval.created': z.object({ approval: approvalViewSchema }),
-  /** `lead`: only when the Manager decided. */
-  'approval.resolved': z.object({ approvalId: idSchema, status: approvalStatusSchema.exclude(['pending']), lead: leadPartSchema.optional() }),
+  /** `lead`: only when the Manager decided. `unanswered`: only when nobody did in time. */
+  'approval.resolved': z.object({ approvalId: idSchema, status: approvalStatusSchema.exclude(['pending']), lead: leadPartSchema.optional(), unanswered: z.literal(true).optional() }),
 
   'gate.started': z.object({ run: gateRunViewSchema }),
   'gate.finished': z.object({ run: gateRunViewSchema }),

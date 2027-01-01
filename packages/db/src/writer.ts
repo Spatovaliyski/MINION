@@ -634,12 +634,12 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
 
     // Approvals and gates ---------------------------------------------------
     createApproval: approval => approvalsTable.insert(sql, approval),
-    resolveApproval: (id, status, at, lead) => {
+    resolveApproval: (id, status, at, { lead, unanswered } = {}) => {
       if (need(read.approval(id), 'approval', id).status !== 'pending') return false;
-      return approvalsTable.update(sql, id, { status, decidedAt: at, ...(lead && { lead }) });
+      return approvalsTable.update(sql, id, { status, decidedAt: at, ...(lead && { lead }), ...(unanswered && { unanswered }) });
     },
-    leaveApproval: (id, lead) => {
-      if (sql.run("UPDATE approvals SET lead = @lead WHERE id = @id AND status = 'pending' AND lead IS NOT NULL", { id, lead: JSON.stringify(lead) }) === 0) throw missing('approval', id);
+    leaveApproval: (id, lead, ownerUntil) => {
+      if (sql.run("UPDATE approvals SET lead = @lead, owner_until = @ownerUntil WHERE id = @id AND status = 'pending' AND lead IS NOT NULL", { id, ownerUntil, lead: JSON.stringify(lead) }) === 0) throw missing('approval', id);
     },
     setPushWish: (approvalId, choice) => {
       if (sql.run('UPDATE approvals SET push_wish = @wish WHERE id = @approvalId', { approvalId, wish: choice && JSON.stringify(choice) }) === 0) throw missing('approval', approvalId);

@@ -92,13 +92,17 @@ describe('TaskPanel', () => {
         decided('r2', { status: 'allowed', lead: { did: 'passed_on', reason: 'Yours' } }),
         decided('r3', { status: 'expired', lead: { did: 'asked', reason: null } }),
         decided('r4', { decidedAt: null, lead: { did: 'asked', reason: null } }),
+        decided('r5', { status: 'denied', unanswered: true, ownerUntil: T0, detail: { kind: 'command', command: 'rm -rf /', cwd: null, danger: { isCertain: true, why: 'system', target: '/' } } }),
       ],
     });
     expect(panel().getByText('taskPanel.decided_by_manager')).toBeTruthy();
+    expect(panel().getByText('taskPanel.unanswered')).toBeTruthy();
 
     await show('history');
-    expect(panel().getAllByText(/^taskPanel.history.request/).map(({ textContent }) => textContent)).toEqual(['manager_denied', 'owner_allowed', 'expired'].map(key => `taskPanel.history.request.${key}`));
+    expect(panel().getAllByText(/^taskPanel.history.request/).map(({ textContent }) => textContent)).toEqual(['manager_denied', 'owner_allowed', 'expired', 'nobody_denied'].map(key => `taskPanel.history.request.${key}`));
     expect(panel().getByText('rm -rf $A')).toBeTruthy();
+    expect(within(panel().getByText('rm -rf /').parentElement!).getByText('needs.kind.danger')).toBeTruthy();
+    expect(panel().getAllByText('needs.kind.danger')).toHaveLength(1);
     expect(panel().getByText('Not needed here')).toBeTruthy();
     expect(panel().getByText('taskPanel.history.passed_on')).toBeTruthy();
   });

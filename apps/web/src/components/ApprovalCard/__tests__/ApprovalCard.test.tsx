@@ -76,6 +76,17 @@ describe('ApprovalCard', () => {
     expect(screen.getByRole('button', { name: 'needs.allow' })).toBeTruthy();
   });
 
+  it.each([true, false])('should say until when the owner can answer, if it does not wait for ever (dangerous: %s)', isCertain => {
+    const detail = { kind: 'command' as const, command: 'rm -rf $X', cwd: null, danger: { isCertain, why: 'unknown_target' as const, target: null } };
+    const { rerender } = render(<ApprovalCard approval={approval({ detail, ownerUntil: 5 })} />);
+    expect(screen.getByText(/^needs.answer_until/)).toBeTruthy();
+
+    rerender(<ApprovalCard approval={approval({ detail })} />);
+    expect(screen.queryByText(/^needs.answer_until/)).toBeNull();
+    rerender(<ApprovalCard approval={approval({ detail, status: 'denied', unanswered: true, ownerUntil: 5 })} />);
+    expect(screen.getByText('needs.decided_by.nobody')).toBeTruthy();
+  });
+
   it('should say who decided, and why', () => {
     const { rerender } = render(<ApprovalCard approval={approval({ status: 'denied', lead: { did: 'denied', reason: 'Not needed' } })} />);
     expect(screen.getByText('needs.decided_by.manager: Not needed')).toBeTruthy();

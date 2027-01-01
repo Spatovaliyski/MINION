@@ -81,8 +81,12 @@ export const approvalViewSchema = z
     status: approvalStatusSchema,
     createdAt: msSchema,
     decidedAt: msSchema.nullable(),
-    /** Left out: the Manager has no part in it. Unless it says `allowed` or `denied`, the owner decided what is decided. */
+    /** Left out: the Manager has no part in it. Unless it says `allowed` or `denied`, or nobody answered, the owner decided what is decided. */
     lead: leadPartSchema.optional(),
+    /** Only of a worker with full access, once the owner has the request: when it is declined by itself. Left out: it waits for ever. */
+    ownerUntil: msSchema.optional(),
+    /** It was declined because that time was over. */
+    unanswered: z.literal(true).optional(),
     /** The helper that asks. Left out: this computer. */
     machineId: idSchema.optional(),
   })

@@ -1,5 +1,6 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LEAD_DECIDES_MS, MAX_LEAD_COMMAND, type ApprovalMode, type ApprovalRecord, type Id } from '@orc/contracts';
+import { DECIDES_MS, DIRECT_ROLE, MAX_LEAD_COMMAND, type ApprovalMode, type ApprovalRecord, type Id } from '@orc/contracts';
 import type { FakeStep } from '@orc/provider-fake';
 import { newKey } from '../testing/bench.ts';
 import { emitQuota } from '../testing/quota.ts';
@@ -191,9 +192,8 @@ describe('without an answer of the Manager', () => {
     await bench.addTask();
     const { id } = await next();
     const session = await lead();
-    bench.pass(LEAD_DECIDES_MS + 1000);
+    bench.pass(DECIDES_MS + 1000);
     await isLeft(id);
-    bench.pass(10 * LEAD_DECIDES_MS);
     expect(now(id).status).toBe('pending');
     expect(hasSaid(`Ran ${UNCLEAR}`)).toBe(false);
     expect(bench.events('approval.created').map(({ payload }) => (payload as { approval: ApprovalRecord }).approval.lead?.did)).toEqual(['asked', 'no_answer']);
@@ -247,5 +247,135 @@ describe('without an answer of the Manager', () => {
     expect(await answer(id, 'allow_once')).toMatchObject({ ok: false });
     expect(now(id)).toMatchObject({ status: 'expired', lead: { did: 'asked' } });
     expect(await answer(again.id, 'allow_once')).toMatchObject({ ok: true });
+  });
+});
+
+describe('without an answer of the owner, with full access', () => {
+  const MINUTE = 60_000;
+  /** Long enough for the app to look after the clock was moved. */
+  const settle = () => sleep(150);
+  /** What the agents of both providers were answered. */
+  const answersOf = (): unknown[] => {
+    const answers: unknown[] = [];
+    for (const fake of Object.values(bench.fakes)) {
+      const { run } = fake;
+      fake.run = (request, approve) => run(request, async asked => {
+        const given = await approve(asked);
+        answers.push(given);
+        return given;
+      });
+    }
+    return answers;
+  };
+  const LONG = `${UNCLEAR} ${'x'.repeat(MAX_LEAD_COMMAND)}`;
+
+  it.each([
+    ['a dangerous one', DANGEROUS, 'backend'],
+    ['one that the Manager passed on', UNCLEAR, 'backend'],
+    ['one without an answer of the Manager', UNCLEAR, 'backend'],
+    ['one too long for the Manager', LONG, 'backend'],
+    ['one of a role that reports to the owner', UNCLEAR, 'frontend'],
+  ])('declines %s, and the worker goes on and submits', async (what, command, role) => {
+    await start([command]);
+    const answers = answersOf();
+    if (role === 'frontend') {
+      const { projectId: _project, name, ...rest } = read().role(bench.projectId, role)!;
+      await bench.browser.call('saveRole', { params: { id: bench.projectId, name }, body: { ...rest, reportsTo: 'owner' } });
+    }
+    const taskId = await bench.addTask({ role });
+    const { id } = await next();
+    if (what.includes('passed on')) expect(await answer(id, 'pass_to_owner', 'I can not tell')).toMatchObject({ ok: true });
+    if (what.includes('without an answer')) {
+      bench.pass(DECIDES_MS + 1000);
+      await bench.until('the owner to get it', () => now(id).lead?.did === 'no_answer');
+    }
+    expect(now(id)).toMatchObject({ status: 'pending', ownerUntil: expect.any(Number) });
+    bench.pass(DECIDES_MS + 1000);
+    await bench.until('the end of its time', () => now(id).status !== 'pending');
+    expect(now(id)).toMatchObject({ status: 'denied', unanswered: true });
+    expect(bench.events('approval.resolved').at(-1)?.payload).toEqual({ approvalId: id, status: 'denied', unanswered: true });
+
+    await bench.inState(taskId, 'review');
+    expect(hasSaid(`Ran ${command}`)).toBe(false);
+    expect(answers).toEqual([{ refused: expect.stringMatching(/^The owner did not answer in time, so it was declined and did not run\. It was stopped because .* Do not try the same in another way\. Go on without it.* ask_lead\.$/) }]);
+    // In the same turn, which ended well.
+    expect(bench.events('turn.started').filter(({ payload }) => (payload as { taskId: Id | null }).taskId === taskId)).toHaveLength(1);
+    expect((await bench.browser.call('getTask', { params: { id: taskId } })).requests).toMatchObject([{ id, status: 'denied', unanswered: true }]);
+    expect((await byOwner(id, 'allow')).status).not.toBe(200);
+  });
+
+  it('gives the owner all of the 5 minutes after the Manager passed it on', async () => {
+    await start([UNCLEAR]);
+    await bench.addTask();
+    const { id, createdAt } = await next();
+    await lead();
+    bench.pass(4 * MINUTE);
+    expect(await answer(id, 'pass_to_owner')).toMatchObject({ ok: true });
+    expect(now(id).ownerUntil).toBeGreaterThanOrEqual(createdAt + 4 * MINUTE + DECIDES_MS);
+    bench.pass(4 * MINUTE);
+    await settle();
+    expect(now(id).status).toBe('pending');
+    bench.pass(MINUTE + 1000);
+    await bench.until('the end of its time', () => now(id).unanswered);
+  });
+
+  it('counts such a one towards the dangerous ones of a turn, and ends the turn only at the limit', async () => {
+    await start([DANGEROUS, 'git push --force', 'rm -rf ~/Documents']);
+    const taskId = await bench.addTask();
+    for (const index of [0, 1]) {
+      const { id } = await next();
+      expect(bench.task(taskId).state).toBe('running');
+      bench.pass(DECIDES_MS + 1000);
+      await bench.until(`the end of ${index}`, () => now(id).unanswered);
+    }
+    expect((await bench.inState(taskId, 'needs_owner')).lastError).toMatch(/tried 3 dangerous commands in one turn/);
+  });
+
+  it('counts one answer when the owner answers as the time ends', async () => {
+    await start([DANGEROUS]);
+    await bench.addTask();
+    const { id } = await next();
+    const answered = byOwner(id, 'allow');
+    bench.pass(DECIDES_MS + 1000);
+    const isOwners = (await answered).status === 200;
+    await bench.until('a decision', () => now(id).status !== 'pending');
+    expect(now(id).status).toBe(isOwners ? 'allowed' : 'denied');
+    expect(now(id).unanswered).toBe(isOwners ? undefined : true);
+    await said(isOwners ? `Ran ${DANGEROUS}` : `Left ${DANGEROUS}`);
+    expect(bench.events('approval.resolved')).toHaveLength(1);
+  });
+
+  it('starts anew after a restart, and nothing was allowed', async () => {
+    await start([DANGEROUS]);
+    const taskId = await bench.addTask();
+    const first = await next();
+    bench.pass(4 * MINUTE);
+    await bench.restart();
+    expect(now(first.id).status).toBe('expired');
+    const again = await next();
+    expect(again.ownerUntil).toBeGreaterThan(first.ownerUntil!);
+    bench.pass(DECIDES_MS + 1000);
+    await bench.until('the end of its time', () => now(again.id).unanswered);
+    await bench.inState(taskId, 'review');
+    expect(now(first.id)).not.toHaveProperty('unanswered');
+    expect(hasSaid(`Ran ${DANGEROUS}`)).toBe(false);
+  });
+
+  it.each(['ask', 'auto', 'the agent alone'] as const)('waits as long as it takes: %s', async who => {
+    if (who === 'the agent alone') {
+      bench = await startTeam([{ name: 'direct', match: { role: 'direct' }, steps: [wants(DANGEROUS)] }]);
+      await bench.browser.call('updateProject', { params: { id: bench.projectId }, body: { mode: 'direct' } });
+      await bench.browser.call('setApprovalMode', { params: { id: bench.projectId }, body: { mode: 'full' } });
+      await bench.browser.call('sendMessage', { params: { id: bench.projectId }, body: { idempotencyKey: newKey(), to: `role:${DIRECT_ROLE}`, body: 'Go on', mode: 'queue' } });
+    } else {
+      await start([DANGEROUS], { mode: who });
+      await bench.addTask();
+    }
+    const { id } = await next();
+    bench.pass(100 * DECIDES_MS);
+    await settle();
+    expect(now(id).status).toBe('pending');
+    expect(now(id)).not.toHaveProperty('ownerUntil');
+    expect((await byOwner(id, 'allow')).status).toBe(200);
   });
 });

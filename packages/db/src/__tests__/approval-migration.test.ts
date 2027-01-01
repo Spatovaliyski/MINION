@@ -38,11 +38,20 @@ it('gives the Manager a part only in a command of a task that the check was not 
   }
 
   // It can't say something else than what happened, and what the owner alone decides never goes back.
-  expect(codeOf(() => store.tx(w => w.resolveApproval('ok', 'denied', NOW, { did: 'allowed', reason: 'x' })))).not.toBe('no error');
-  expect(codeOf(() => store.tx(w => w.leaveApproval('own', { did: 'no_answer', reason: null })))).toBe('not_found');
-  store.tx(w => w.leaveApproval('ok', { did: 'passed_on', reason: 'Yours' }));
-  expect(store.read.taskDetail('t1')?.requests).toMatchObject([{ id: 'ok', status: 'pending', lead: { did: 'passed_on', reason: 'Yours' } }]);
+  expect(codeOf(() => store.tx(w => w.resolveApproval('ok', 'denied', NOW, { lead: { did: 'allowed', reason: 'x' } })))).not.toBe('no error');
+  expect(codeOf(() => store.tx(w => w.leaveApproval('own', { did: 'no_answer', reason: null }, NOW)))).toBe('not_found');
+  store.tx(w => w.leaveApproval('ok', { did: 'passed_on', reason: 'Yours' }, NOW + 5));
+  expect(store.read.taskDetail('t1')?.requests).toMatchObject([{ id: 'ok', status: 'pending', ownerUntil: NOW + 5, lead: { did: 'passed_on', reason: 'Yours' } }]);
   store.tx(w => w.resolveApproval('ok', 'allowed', NOW + 1));
-  expect(codeOf(() => store.tx(w => w.leaveApproval('ok', { did: 'no_answer', reason: null })))).toBe('not_found');
+  expect(codeOf(() => store.tx(w => w.leaveApproval('ok', { did: 'no_answer', reason: null }, NOW)))).toBe('not_found');
   expect(store.read.approval('ok')).toMatchObject({ status: 'allowed', lead: { did: 'passed_on' } });
+
+  // Waiting is never a yes, and only what had an end can have reached it.
+  expect(create('timed', { lead: undefined as never, detail: command(true), ownerUntil: NOW + 5 })).toBe('no error');
+  expect(create('bad', { lead: undefined as never, taskId: null, ownerUntil: NOW + 5 })).not.toBe('no error');
+  for (const status of ['allowed', 'expired'] as const) expect(codeOf(() => store.tx(w => w.resolveApproval('timed', status, NOW, { unanswered: true })))).not.toBe('no error');
+  expect(codeOf(() => store.tx(w => w.resolveApproval('own', 'denied', NOW, { unanswered: true })))).not.toBe('no error');
+  store.tx(w => w.resolveApproval('timed', 'denied', NOW + 5, { unanswered: true }));
+  expect(store.read.taskDetail('t1')?.requests?.find(({ id }) => id === 'timed')).toMatchObject({ status: 'denied', unanswered: true, ownerUntil: NOW + 5 });
+  expect(store.read.approval('own')).not.toHaveProperty('unanswered');
 });

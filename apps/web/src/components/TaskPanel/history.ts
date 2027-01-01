@@ -6,7 +6,7 @@ export type HistoryEntry = { key: string; at: Ms } & (
   | { kind: 'started'; session: SessionView }
   | { kind: 'check'; run: GateRunView }
   | { kind: 'message'; message: MessageView }
-  /** A command that the Manager was asked about, once it is decided. */
+  /** What an agent with full access had to ask for, once it is decided. */
   | { kind: 'request'; request: ApprovalView }
   | { kind: 'merged' | 'accepted' | 'closed' | 'cancelled' }
 );
@@ -26,9 +26,9 @@ export const taskHistory = (task: TaskView, detail: Pick<TaskDetail, 'messages' 
     ...(task.state === 'merged' || task.state === 'accepted' || task.state === 'closed' || task.state === 'cancelled' ? [{ key: 'end', at: task.updatedAt, kind: task.state }] : []),
   ].sort((a, b) => b.at - a.at);
 
-/** Whose decision it was. Null for one that nobody decided in time. */
-export const decidedBy = ({ status, lead }: Pick<ApprovalView, 'status' | 'lead'>): 'manager' | 'owner' | null =>
-  lead?.did === 'allowed' || lead?.did === 'denied' ? 'manager' : status === 'allowed' || status === 'denied' ? 'owner' : null;
+/** Whose decision it was. `nobody`: it was declined by itself. Null when its agent stopped before. */
+export const decidedBy = ({ status, lead, unanswered }: Pick<ApprovalView, 'status' | 'lead' | 'unanswered'>): 'manager' | 'owner' | 'nobody' | null =>
+  unanswered ? 'nobody' : lead?.did === 'allowed' || lead?.did === 'denied' ? 'manager' : status === 'allowed' || status === 'denied' ? 'owner' : null;
 
 /** The live rows replace the ones that were read with the detail. */
 export const merge = <T extends { id: Id }>(read: readonly T[], live: readonly T[]): T[] => [

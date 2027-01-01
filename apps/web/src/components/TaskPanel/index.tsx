@@ -194,7 +194,9 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
   const holds = data.holds.filter(
     hold => (hold.taskId === task.id || hold.taskId === null) && (hold.kind === 'owner_paused' || hold.kind === 'owner_testing'),
   );
-  const byManager = detail.requests?.filter(request => decidedBy(request) === 'manager').length ?? 0;
+  const decided = (by: ReturnType<typeof decidedBy>) => detail.requests?.filter(request => decidedBy(request) === by).length ?? 0;
+  const byManager = decided('manager');
+  const unanswered = decided('nobody');
   const need = ownerNeed(task, data);
   const status: TaskStatus = need ? 'needs_you' : taskStatus(task);
   const since = task.state === 'running' ? workingSince(task, data.sessions) : null;
@@ -274,6 +276,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
         })}
         {place && <p className={cssClasses.line}>{lineText(place, t)}</p>}
         {byManager > 0 && <p className={cssClasses.line}>{t('taskPanel.decided_by_manager', { count: byManager })}</p>}
+        {unanswered > 0 && <p className={cssClasses.line}>{t('taskPanel.unanswered', { count: unanswered })}</p>}
         {task.state === 'review' && unchanged && <p className={cssClasses.line}>{t('taskPanel.unchanged_hint')}</p>}
         {task.state === 'review' && !unchanged && !isReport && hasGates && (
           <p className={cssClasses.line}>{checkLines(checksOf(data.project.config.gates, gateRuns, [task.headSha])).map(line => lineText(line, t)).join(' ')}</p>

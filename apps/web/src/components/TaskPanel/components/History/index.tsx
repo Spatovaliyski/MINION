@@ -1,8 +1,10 @@
 import { LEAD_ROLE, roleOf, taskIdOf, type AccountView, type ApprovalView, type Id, type Role, type Sender } from '@orc/contracts';
 import { PictureThumbnails } from 'components/PictureThumbnails';
+import { Badge } from 'components/ui/Badge';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { storedPictures } from 'utils/pictures';
+import { isDangerous } from 'utils/attention';
 import { formatDateTime } from 'utils/dateFormat';
 import { paths } from 'utils/paths';
 import { roleNameOf } from 'utils/roleChats';
@@ -14,12 +16,13 @@ const senderKey = (sender: Sender): string => `taskPanel.history.from.${taskIdOf
 /** An agent wrote the command, and the Manager the reason. */
 function Request({ request }: { request: ApprovalView }) {
   const { t } = useTranslation();
-  const { detail, status, lead } = request;
+  const { detail, status, lead, title } = request;
   const by = decidedBy(request);
   return (
     <>
       <p className={cssClasses.sender}>{t(`taskPanel.history.request.${by === null ? 'expired' : `${by}_${status === 'allowed' ? 'allowed' : 'denied'}`}`)}</p>
-      {detail.kind === 'command' && <code className={cssClasses.command}>{detail.command}</code>}
+      {isDangerous(request) && <Badge tone="danger">{t('needs.kind.danger')}</Badge>}
+      {detail.kind === 'command' ? <code className={cssClasses.command}>{detail.command}</code> : <p>{title}</p>}
       {lead?.did === 'passed_on' && <p>{t('taskPanel.history.passed_on')}</p>}
       {lead?.reason && <p className={cssClasses.message}>{lead.reason}</p>}
     </>

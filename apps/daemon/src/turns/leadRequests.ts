@@ -1,5 +1,5 @@
 import { clip } from '@orc/core';
-import { DANGER_REASONS, isWithLead, LEAD_DECIDES_MS, LEAD_ROLE, MAX_LEAD_COMMAND, OrcError, REQUEST_KEY, type ApprovalDetail, type ApprovalRecord, type DangerWhy, type EventType, type Id, type LeadPart, type Ms, type Reader, type TaskRecord, type TurnAccess, type TurnApprovalDetail, type WaitReason, type Writer } from '@orc/contracts';
+import { DANGER_REASONS, isWithLead, DECIDES_MS, LEAD_ROLE, MAX_LEAD_COMMAND, OrcError, REQUEST_KEY, type ApprovalDetail, type ApprovalRecord, type DangerWhy, type EventType, type Id, type LeadPart, type Ms, type Reader, type TaskRecord, type TurnAccess, type TurnApprovalDetail, type WaitReason, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
 import { emitIn, need, startsHere } from '../emit.ts';
 import { describeError } from '../log.ts';
@@ -12,7 +12,7 @@ type CommandDetail = Extract<ApprovalDetail, { kind: 'command' }>;
 
 /** Waits that end by themselves in a moment. With any other the Manager can't work. */
 const MOMENTARY: ReadonlySet<WaitReason['code']> = new Set<WaitReason['code']>(['batching', 'slots', 'backoff']);
-/** What can take a request away from the Manager. A turn of it that has ended may have read one and said nothing. */
+/** What brings a request with a time limit, or takes one away from the Manager. A turn of it that has ended may have read one and said nothing. */
 const RELEVANT: ReadonlySet<EventType> = new Set<EventType>(['approval.created', 'turn.ended', 'lead.wait', 'lead.paused', 'project.updated', 'project.removed', 'roles.updated']);
 /** After a failure, such as a database that was locked. */
 const RETRY_MS = 5000;
@@ -48,11 +48,22 @@ const askText = (task: TaskRecord, id: Id, { command, cwd, danger }: CommandDeta
   ].join('\n');
 
 const toldText = (task: TaskRecord, { command, danger }: CommandDetail): string =>
-  `Task ${task.id} (${task.role}) tried a command that was stopped, because ${reasonOf(danger!.why)}. Only the owner can decide about it and sees it already, so leave it to them. ${titled(task)}\nThe command:\n${quoted(clip(command, MAX_TOLD))}`;
+  `Task ${task.id} (${task.role}) tried a command that was stopped, because ${reasonOf(danger!.why)}. Only the owner can decide about it and sees it already, so leave it to them. Without their answer it is declined. ${titled(task)}\nThe command:\n${quoted(clip(command, MAX_TOLD))}`;
 
 /** For the agent whose command the Manager declined. */
 export const refusedText = (reason: string): string =>
   `The Manager declined it and wrote:\n${quoted(reason)}\nUnless this names another way, go on without the command, and say so in your result if something is left open.`;
+
+/** For the agent whose request nobody answered in time. */
+export const unansweredText = ({ detail }: ApprovalRecord, isOwners: boolean): string =>
+  [
+    `The owner did not answer in time, so it was declined and did not run.`,
+    ...(detail.kind === 'command' && detail.danger ? [`It was stopped because ${DANGER_REASONS[detail.danger.why]}.`] : []),
+    `Do not try the same in another way. Go on without it, and say so in your result if something is left open. If the task can't be done without it, ask ${isOwners ? 'the owner' : 'the Manager'} with ask_lead.`,
+  ].join(' ');
+
+/** What a request begins with, when the owner has it from the start. Not in a chat without a task: there the owner sits in front of it. */
+export const ownerTime = (access: TurnAccess, taskId: Id | null, at: Ms): Pick<ApprovalRecord, 'ownerUntil'> => (access === 'full' && taskId !== null ? { ownerUntil: at + DECIDES_MS } : {});
 
 export interface LeadRequests {
   /** What a new request starts with. Undefined when it is for the owner alone. */
@@ -66,8 +77,8 @@ export interface LeadRequests {
   settled(w: Writer, approval: ApprovalRecord, at: Ms): void;
   /** What has come in since this turn of the Manager began, each once in a turn. Goes along with the answer of a tool. */
   unread(caller: { projectId: Id; turnId: Id }): string | null;
-  /** Passes on what the Manager doesn't answer. Returns what ends it. */
-  watch(): () => void;
+  /** Passes on what the Manager doesn't answer, and has declined what the owner doesn't. `decline` returns what to do once that is stored. Returns what ends it. */
+  watch(decline: (w: Writer, approval: ApprovalRecord, text: string, at: Ms) => () => void): () => void;
 }
 
 /** The side of the Manager when a worker with full access wants to run a command that nobody can judge from its text. */
@@ -83,7 +94,7 @@ export const createLeadRequests = ({ store, clock, newId, log }: Core): LeadRequ
   };
 
   const leave: LeadRequests['leave'] = (w, approval, lead, at) => {
-    w.leaveApproval(approval.id, lead);
+    w.leaveApproval(approval.id, lead, at + DECIDES_MS);
     const task = taskOf(w, approval);
     // One that it hasn't read for want of time stays: it can still be the first to answer.
     if (lead.did === 'passed_on' || task === null || isOwnersTask(w, task)) withdraw(w, approval, at);
@@ -99,22 +110,31 @@ export const createLeadRequests = ({ store, clock, newId, log }: Core): LeadRequ
 
   const staysWithLead = (read: Reader, approval: ApprovalRecord, now: Ms): boolean => {
     const task = taskOf(read, approval);
-    return now < approval.createdAt + LEAD_DECIDES_MS && task !== null && !isOwnersTask(read, task) && isAble(read, approval.projectId) && !wasIgnored(read, approval.id);
+    return now < approval.createdAt + DECIDES_MS && task !== null && !isOwnersTask(read, task) && isAble(read, approval.projectId) && !wasIgnored(read, approval.id);
   };
 
-  /** Hands on what the Manager won't answer. Returns when to look again. */
-  const look = (): Ms => {
+  /** When its time is over, with whoever has it now. */
+  const endOf = (approval: ApprovalRecord): Ms => (isWithLead(approval) ? approval.createdAt + DECIDES_MS : (approval.ownerUntil ?? Infinity));
+  const isDue = (read: Reader, approval: ApprovalRecord, at: Ms): boolean => at >= endOf(approval) || (isWithLead(approval) && !staysWithLead(read, approval, at));
+
+  /** Hands on what the Manager won't answer, and declines what the owner didn't. Returns when to look again. */
+  const look = (decline: Parameters<LeadRequests['watch']>[0]): Ms => {
     const at = clock();
-    const open = store.read.pendingApprovals({}).filter(isWithLead);
-    if (open.some(approval => !staysWithLead(store.read, approval, at))) {
-      store.tx(w => {
-        for (const { id } of open) {
-          const approval = need(w.approval(id), 'approval');
-          if (isWithLead(approval) && !staysWithLead(w, approval, at)) leave(w, approval, { did: 'no_answer', reason: null }, at);
-        }
-      });
+    if (store.read.pendingApprovals({}).some(approval => isDue(store.read, approval, at))) {
+      const answers = store.tx(w =>
+        w.pendingApprovals({}).flatMap(approval => {
+          if (!isDue(w, approval, at)) return [];
+          if (!isWithLead(approval)) {
+            const task = taskOf(w, approval);
+            return [decline(w, approval, unansweredText(approval, task !== null && isOwnersTask(w, task)), at)];
+          }
+          leave(w, approval, { did: 'no_answer', reason: null }, at);
+          return [];
+        }),
+      );
+      for (const answer of answers) answer();
     }
-    return Math.min(Infinity, ...store.read.pendingApprovals({}).filter(isWithLead).map(({ createdAt }) => createdAt + LEAD_DECIDES_MS - at));
+    return Math.min(Infinity, ...store.read.pendingApprovals({}).map(approval => endOf(approval) - at));
   };
 
   return {
@@ -153,7 +173,7 @@ export const createLeadRequests = ({ store, clock, newId, log }: Core): LeadRequ
       for (const { id } of fresh) told.set(id, turnId);
       return fresh.map(({ body }) => body).join('\n\n');
     },
-    watch: () => {
+    watch: decline => {
       let on = true;
       let queued = false;
       let timer: NodeJS.Timeout | undefined;
@@ -163,9 +183,9 @@ export const createLeadRequests = ({ store, clock, newId, log }: Core): LeadRequ
         clearTimeout(timer);
         let next = RETRY_MS;
         try {
-          next = look();
+          next = look(decline);
         } catch (error) {
-          log('error', 'Requests to the Manager could not be looked through', describeError(error));
+          log('error', 'Requests with a time limit could not be looked through', describeError(error));
         }
         if (next === Infinity) return;
         timer = setTimeout(pass, Math.max(next, 0) + 1);

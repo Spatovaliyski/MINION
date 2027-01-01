@@ -347,7 +347,7 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
         if (!task) return null;
         const params = { id, address: `task:${id}` };
         const pictures = many(picturesTable.decode, `${PICTURES} WHERE p.task_id = @id ORDER BY p.rowid`, params);
-        const requests = many(approvalsTable.decode, `${APPROVALS} WHERE a.task_id = @id AND a.lead IS NOT NULL ORDER BY a.created_at DESC, a.rowid DESC LIMIT ${MAX_REQUESTS}`, params).reverse();
+        const requests = many(approvalsTable.decode, `${APPROVALS} WHERE a.task_id = @id AND (a.lead IS NOT NULL OR a.owner_until IS NOT NULL) ORDER BY a.created_at DESC, a.rowid DESC LIMIT ${MAX_REQUESTS}`, params).reverse();
         return {
           ...(pictures.length > 0 && { pictures: pictures.map(picture => ({ id: picture.id, type: picture.type, bytes: picture.bytes })) }),
           task: taskViewOf(task),
