@@ -7,6 +7,7 @@ import { DraftsProvider } from 'hooks/useDraft';
 import { EnvironmentProvider } from 'hooks/useEnvironment';
 import { useFileDropGuard } from 'hooks/useFileDropGuard';
 import { LiveProvider, useConnection, useOverview } from 'hooks/useLive';
+import { MachinesProvider } from 'hooks/useMachines';
 import { useNotices } from 'hooks/useNotices';
 import { usePreviewMarks } from 'hooks/usePreviewMarks';
 import { SystemProvider } from 'hooks/useSystem';
@@ -57,9 +58,11 @@ export function Connected() {
     <LiveProvider>
       <SystemProvider>
         <EnvironmentProvider>
-          <DraftsProvider>
-            <Gate />
-          </DraftsProvider>
+          <MachinesProvider>
+            <DraftsProvider>
+              <Gate />
+            </DraftsProvider>
+          </MachinesProvider>
         </EnvironmentProvider>
       </SystemProvider>
     </LiveProvider>

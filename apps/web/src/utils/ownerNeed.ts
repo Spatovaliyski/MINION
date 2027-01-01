@@ -1,5 +1,6 @@
 import { isWithLead, type ApprovalView, type HoldView, type QuestionView, type TaskView } from '@orc/contracts';
 import type { OverviewData } from './liveViews';
+import { isLeftBehind } from './machines';
 import { isOver, isYoursToClose, isYoursToRevise, isYoursToUnblock } from './taskStatus';
 
 /** Why a task can't go on without the owner. */
@@ -11,6 +12,8 @@ export type OwnerNeed =
   | { kind: 'blocked'; hold: HoldView }
   /** It can't start, because a task it waits for was cancelled. */
   | { kind: 'stuck' }
+  /** Its helper is gone and its work is not approved, so it may not run here by itself. */
+  | { kind: 'left' }
   /** A report, or a result without a change, that the owner reviews. */
   | { kind: 'close' }
   /** Its merge was declined, and the Manager isn't asked about it. */
@@ -31,6 +34,7 @@ export const ownerNeed = (task: Pick<TaskView, 'id' | 'kind' | 'state' | 'headSh
   const approval = approvals.find(row => row.taskId === task.id && !isWithLead(row));
   if (approval) return { kind: approval.detail.kind === 'merge' ? 'merge' : 'approval', approval };
   if (isYoursToUnblock(task)) return { kind: 'stuck' };
+  if (isLeftBehind(task)) return { kind: 'left' };
   if (isYoursToClose(task)) return { kind: 'close' };
   if (isYoursToRevise(task)) return { kind: 'declined' };
   // With an end, the app tries again by itself and the owner has nothing to do.

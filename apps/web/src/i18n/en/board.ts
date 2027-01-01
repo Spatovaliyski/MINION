@@ -3,6 +3,7 @@ export default {
   title: 'Board',
   subtitle: '{{merged}} of {{total}} tasks done',
   subtitle_workers: '{{merged}} of {{total}} tasks done. {{used}} of {{slots}} workers run.',
+  subtitle_helpers: 'Linked computers: {{used}} of {{slots}} slots in use.',
   loading: 'Loading the board',
   not_found: 'This project is not in the app any more. Choose another one under Projects.',
   failed: "The board couldn't be loaded. Check that the PC is on, then reload the page.",
@@ -40,6 +41,7 @@ export default {
   for: 'For',
   line: {
     merge: 'Look at the changes and approve the merge',
+    left: 'Its computer is gone, and nobody has approved the work from there. Decide whether it goes on here',
     close: 'Finished without changing a file. Read the result, then close it',
     accept: 'The report is ready. Read it, then accept it',
     blocked: 'Your own unsaved changes are in the way of the merge',

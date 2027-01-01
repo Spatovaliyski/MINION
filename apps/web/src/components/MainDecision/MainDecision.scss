@@ -1,0 +1,84 @@
+@use 'styles/variables' as *;
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: 0;
+  line-height: $line-md;
+}
+
+.docked {
+  padding: $space-md $card-pad;
+
+  @include touch {
+    padding-top: $space-2xs;
+  }
+
+  // All but the line at the top and the answers scrolls.
+  .content {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+}
+
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-xs;
+  color: $color-warn-ink;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.kind {
+  flex: none;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+}
+
+.project {
+  min-width: 0;
+  overflow: hidden;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-2xs;
+  margin-left: auto;
+  color: $color-ink-muted;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  color: $color-ink;
+  font-weight: $weight-semibold;
+}
+
+.note {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: $space-sm;
+}

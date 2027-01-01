@@ -8,10 +8,12 @@ import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 import { ProjectPage } from 'routes/Team/components/ProjectPage';
 import type { ProjectData } from 'utils/liveViews';
+import { decidesHere } from 'utils/machines';
 import { Access } from './components/Access';
 import { Checks } from './components/Checks';
 import { General } from './components/General';
 import { Helpers } from './components/Helpers';
+import { MainComputer } from './components/MainComputer';
 import { Merging } from './components/Merging';
 import { Pushing } from './components/Pushing';
 import { Remove } from './components/Remove';
@@ -23,7 +25,7 @@ import { useProjectDraft, type ProjectField } from './hooks/useProjectDraft';
 import cssClasses from './ProjectSettings.scss';
 
 /** The groups of the page, in their order. Each is also an address within it. */
-const SECTIONS = ['general', 'manual', 'merging', 'pushing', 'checks', 'helpers', 'access', 'tokens', 'remove'] as const;
+const SECTIONS = ['general', 'manual', 'merging', 'pushing', 'checks', 'main', 'helpers', 'access', 'tokens', 'remove'] as const;
 
 /** How the save bar names what changed. */
 const FIELDS: Record<ProjectField, string> = {
@@ -42,10 +44,16 @@ function ProjectSettings({ data }: { data: ProjectData }) {
   const draft = useProjectDraft(project);
   const config = useProjectConfig(project.id);
   const formId = React.useId();
-  const current = hash.slice(1) || SECTIONS[0];
   // Once there is one, it is beside the project's rules only.
   const hasNoManual = data.brain.manual === 'missing';
-  const isShown = (id: (typeof SECTIONS)[number]) => (id === 'manual' ? hasNoManual : id === 'helpers' ? LINK_ENABLED : true);
+  // Another computer decides about it, so nothing else can be changed or is known here.
+  const canDecide = decidesHere(project);
+  const isShown = (id: (typeof SECTIONS)[number]) => {
+    if (!canDecide) return id === 'main' || id === 'tokens';
+    return id === 'manual' ? hasNoManual : id === 'helpers' || id === 'main' ? LINK_ENABLED : true;
+  };
+  const sections = SECTIONS.filter(isShown);
+  const current = hash.slice(1) || sections[0];
 
   return (
     <>
@@ -62,40 +70,45 @@ function ProjectSettings({ data }: { data: ProjectData }) {
       <SectionLayout
         isJump
         label={t('projectSettings.sections')}
-        items={SECTIONS.filter(isShown).map(id => ({ to: { hash: `#${id}` }, label: t(`projectSettings.nav.${id}`), isCurrent: id === current }))}
+        items={sections.map(id => ({ to: { hash: `#${id}` }, label: t(`projectSettings.nav.${id}`), isCurrent: id === current }))}
       >
-        <General
-          titleId="general"
-          formId={formId}
-          name={draft.name}
-          turns={draft.turns}
-          isNameValid={draft.isNameValid}
-          isCountValid={draft.isCountValid}
-          onName={draft.setName}
-          onTurns={draft.setTurns}
-        />
-        {hasNoManual && (
-          <Group titleId="manual" title={t('manual.title')}>
-            <ManualRow data={data} />
-          </Group>
+        {canDecide && (
+          <>
+            <General
+              titleId="general"
+              formId={formId}
+              name={draft.name}
+              turns={draft.turns}
+              isNameValid={draft.isNameValid}
+              isCountValid={draft.isCountValid}
+              onName={draft.setName}
+              onTurns={draft.setTurns}
+            />
+            {hasNoManual && (
+              <Group titleId="manual" title={t('manual.title')}>
+                <ManualRow data={data} />
+              </Group>
+            )}
+            <Merging
+              titleId="merging"
+              project={project}
+              policy={draft.policy}
+              isLocal={isLocal}
+              busy={busy}
+              onPolicy={draft.setPolicy}
+              onReview={leadReviews => update({ leadReviews })}
+            />
+            <Pushing titleId="pushing" project={project} policy={draft.pushPolicy} isLocal={isLocal} onPolicy={draft.setPushPolicy} />
+            <Checks titleId="checks" project={project} config={config} />
+          </>
         )}
-        <Merging
-          titleId="merging"
-          project={project}
-          policy={draft.policy}
-          isLocal={isLocal}
-          busy={busy}
-          onPolicy={draft.setPolicy}
-          onReview={leadReviews => update({ leadReviews })}
-        />
-        <Pushing titleId="pushing" project={project} policy={draft.pushPolicy} isLocal={isLocal} onPolicy={draft.setPushPolicy} />
-        <Checks titleId="checks" project={project} config={config} />
-        {LINK_ENABLED && <Helpers titleId="helpers" project={project} config={config} isLocal={isLocal} busy={busy} onSave={setHelpers} />}
-        <Access titleId="access" project={project} isLocal={isLocal} busy={busy} onCopyFiles={setCopyFiles} />
+        {LINK_ENABLED && <MainComputer titleId="main" project={project} isLocal={isLocal} />}
+        {LINK_ENABLED && canDecide && <Helpers titleId="helpers" project={project} config={config} isLocal={isLocal} busy={busy} onSave={setHelpers} />}
+        {canDecide && <Access titleId="access" project={project} isLocal={isLocal} busy={busy} onCopyFiles={setCopyFiles} />}
         <Tokens titleId="tokens" data={data} />
-        <Remove titleId="remove" project={project} />
+        {canDecide && <Remove titleId="remove" project={project} />}
       </SectionLayout>
-      <SaveBar fields={draft.changed.map(field => t(FIELDS[field]))} formId={formId} isValid={draft.isValid} busy={busy} onDiscard={draft.discard} />
+      {canDecide && <SaveBar fields={draft.changed.map(field => t(FIELDS[field]))} formId={formId} isValid={draft.isValid} busy={busy} onDiscard={draft.discard} />}
     </>
   );
 }

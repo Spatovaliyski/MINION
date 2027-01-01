@@ -1,12 +1,14 @@
 import type { Id } from '@orc/contracts';
 import { ConnectionNotice } from 'components/ConnectionNotice';
 import { DemoMark } from 'components/DemoMark';
+import { MainStrip } from 'components/MainStrip';
 import { NeedsYou } from 'components/NeedsYou';
 import { OpenMenu } from 'components/OpenMenu';
 import { TaskPanel } from 'components/TaskPanel';
 import { TaskProgress } from 'components/TaskProgress';
 import { WorkstationRail } from 'components/WorkstationRail';
 import { useNotes, useOverview } from 'hooks/useLive';
+import { useMachines } from 'hooks/useMachines';
 import { useSystem } from 'hooks/useSystem';
 import { Workspace } from 'layouts/Workspace';
 import { BrainCircuit, MessagesSquare, Network, NotebookText, SlidersHorizontal, SquareKanban, Users } from 'lucide-react';
@@ -25,6 +27,7 @@ export function AppFrame({ projectId, subtitle, tools, ...page }: AppFrame.Props
   const overview = useOverview();
   const system = useSystem();
   const { notes } = useNotes(null);
+  const { handovers } = useMachines();
   const project = overview?.projects.find(row => row.id === projectId);
   const statuses = overview && project ? progressStatuses(overview.tasks.filter(task => task.projectId === project.id), overview, project.progress.merged) : [];
   const open = statuses.filter(status => status !== 'done').length;
@@ -70,7 +73,8 @@ export function AppFrame({ projectId, subtitle, tools, ...page }: AppFrame.Props
         banner={
           <>
             <ConnectionNotice />
-            {overview && <NeedsYou items={attentionList(overview, system?.resourceBlock ?? null, notes ?? [])} overview={overview} />}
+            <MainStrip project={project} />
+            {overview && <NeedsYou items={attentionList(overview, system?.resourceBlock ?? null, notes ?? [], handovers)} overview={overview} />}
           </>
         }
       />

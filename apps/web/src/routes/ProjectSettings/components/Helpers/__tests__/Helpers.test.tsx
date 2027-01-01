@@ -105,7 +105,8 @@ describe('Helpers', () => {
 
   it('should leave it to the computer that decides about the project', async () => {
     await open(two, { main: { state: 'elsewhere', machineId: 'm1', epoch: 2 } });
-    expect(region().getByText('linked.project.not_main')).toBeTruthy();
-    expect(region().queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'linked.project.title' })).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByText(/^mainComputer\.elsewhere\.hint/)).toBeTruthy();
   });
 });

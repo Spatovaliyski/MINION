@@ -7,11 +7,14 @@ import {
   type EventMap,
   type EventType,
   type GroupUsage,
+  type HandoverView,
   type HoldView,
+  type LinkState,
   type MachineView,
   type MessageView,
   type ModelInfo,
   type Note,
+  type Offer,
   type Overview,
   type ProjectSnapshot,
   type ProjectView,
@@ -73,6 +76,33 @@ export const machine = (o: Partial<MachineView> = {}): MachineView => ({
   roles: [],
   running: { there: 0, here: 0 },
   ...o,
+});
+
+/** Of a helper with two slots, one of them taken. */
+export const offer = (o: Partial<Offer> = {}): Offer => ({ mode: 'checks', reports: false, roles: [], slots: 2, full: false, foreign: false, free: 1, lendsToOthers: false, ...o });
+
+/** This computer has asked another one to take the project. */
+export const handover = (o: Partial<HandoverView> = {}): HandoverView => ({
+  id: 'h1',
+  projectId: 'p1',
+  projectName: 'demo',
+  direction: 'out',
+  machineId: 'm1',
+  state: 'proposed',
+  problem: null,
+  progress: null,
+  waitsFor: [],
+  needsConfirmation: false,
+  expiresAt: T0 + 600_000,
+  createdAt: T0,
+  updatedAt: T0,
+  ...o,
+});
+
+/** What the daemon answers about linked computers. */
+export const linked = (machines: MachineView[], handovers: HandoverView[] = []) => ({
+  'GET /api/link': { link: { state: 'on', note: null }, machines, local: null } satisfies LinkState,
+  'GET /api/handovers': { handovers },
 });
 
 export const account = (o: Partial<AccountView> = {}): AccountView => ({

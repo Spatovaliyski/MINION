@@ -6,11 +6,13 @@ import { Badge } from 'components/ui/Badge';
 import { Button } from 'components/ui/Button';
 import { Dialog } from 'components/ui/Dialog';
 import { useAction } from 'hooks/useAction';
+import { useMachines } from 'hooks/useMachines';
 import { useSystem } from 'hooks/useSystem';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkService } from 'services/Link';
 import { formatDateTime } from 'utils/dateFormat';
+import { isGivenUp } from 'utils/mainNeed';
 import { linkedMachines, offeredBy, partsOf } from 'utils/machines';
 import shared from '../../../shared.scss';
 import { Lending } from '../Lending';
@@ -22,6 +24,14 @@ function Unlink({ machine, onClose }: { machine: MachineView | null; onClose: ()
   const { busy, run } = useAction();
   const [service] = React.useState(() => new LinkService());
   const name = machine?.name ?? '';
+  const { machines, handovers, reload } = useMachines();
+  // Projects that one of the two has given up and the other one has not taken yet.
+  const released = handovers.filter(({ machineId, state }) => machineId === machine?.id && state === 'released');
+  const state = machines.find(({ id }) => id === machine?.id)?.state ?? machine?.state;
+  const mustWait = released.length > 0 && state === 'connected';
+  const given = released.filter(isGivenUp);
+  const coming = released.filter(handover => !isGivenUp(handover));
+  const namesOf = (list: typeof released) => list.map(({ projectName }) => projectName).join(', ');
   const { there, here } = machine?.running ?? { there: 0, here: 0 };
 
   return (
@@ -35,8 +45,13 @@ function Unlink({ machine, onClose }: { machine: MachineView | null; onClose: ()
           <Button
             kind="danger"
             loading={busy}
+            disabled={mustWait}
             onClick={async () => {
-              if (machine && (await run(() => service.unlink(machine.id), { conflict: 'linked.unlink.moving' }))) onClose();
+              if (!machine) return;
+              const isDone = await run(() => service.unlink(machine.id), { conflict: 'linked.unlink.moving' });
+              // Also after a refusal: it can have come back just before.
+              void reload();
+              if (isDone) onClose();
             }}
           >
             {t('linked.unlink.action')}
@@ -45,6 +60,18 @@ function Unlink({ machine, onClose }: { machine: MachineView | null; onClose: ()
       }
     >
       <div className={cssClasses.ends}>
+        {/* Always there, so that a screen reader notices when it comes back. */}
+        <div role="status">{mustWait && <p>{t('linked.unlink.wait', { projects: namesOf(released), name })}</p>}</div>
+        {!mustWait && coming.length > 0 && <p>{t('linked.unlink.coming', { projects: namesOf(coming), name })}</p>}
+        {!mustWait && given.length > 0 && (
+          <>
+            <p>
+              {t('mainComputer.given.not_there', { projects: namesOf(given), name })} {t(`mainComputer.given.${state === 'version_mismatch' ? 'update' : 'turn_on'}`, { name })}
+            </p>
+            <p className={cssClasses.warning}>{t('mainComputer.recover.only', { name })}</p>
+            <p>{t('mainComputer.given.back')}</p>
+          </>
+        )}
         <p>{t('linked.unlink.ends')}</p>
         <ul>
           {there > 0 && <li>{t('linked.unlink.there', { count: there, name })}</li>}

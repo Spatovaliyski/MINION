@@ -1,5 +1,6 @@
 import { LEAD_ROLE, type HoldView, type Id, type Note, type TaskView } from '@orc/contracts';
 import { ApprovalCard } from 'components/ApprovalCard';
+import { MainDecision } from 'components/MainDecision';
 import { QuestionCard } from 'components/QuestionCard';
 import { Button } from 'components/ui/Button';
 import { Card } from 'components/ui/Card';
@@ -142,6 +143,7 @@ const taskIdOf = (item: Attention): Id | null => {
   switch (item.kind) {
     case 'task':
     case 'stuck':
+    case 'left':
     case 'close':
     case 'declined':
       return item.task.id;
@@ -167,6 +169,7 @@ const createdAt = (item: Attention): number | null => {
       return item.approval.createdAt;
     case 'task':
     case 'stuck':
+    case 'left':
     case 'close':
     case 'declined':
       return item.task.updatedAt;
@@ -198,6 +201,10 @@ function Body({ item, overview }: { item: Attention; overview: OverviewData }) {
       return <FailedTask task={item.task} />;
     case 'close':
       return <OpenTask task={item.task} text={t(closeLine(item.task))} />;
+    case 'left':
+      return <OpenTask task={item.task} text={t('board.line.left')} />;
+    case 'main':
+      return <MainDecision need={item.need} />;
     case 'declined':
       return <OpenTask task={item.task} text={t('board.wait.declined')} />;
     case 'stuck':

@@ -1,0 +1,23 @@
+@use 'styles/variables' as *;
+
+.left {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  padding: $space-md;
+  border: $border-width solid $color-warn-bar;
+  border-radius: $radius-lg;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  color: $color-warn-ink;
+  font-weight: $weight-semibold;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-sm;
+}

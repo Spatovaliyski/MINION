@@ -165,15 +165,17 @@
   flex: 1 1 0;
 }
 
-// The field's own box goes away, so that the hint about the model can take the whole width.
+// The field's own box goes away, so that the hint about the model can take the whole width. Its parts
+// are told apart by their place after the label, not by their element: a select and a menu put their
+// control in different ones.
 .model.model {
   display: contents;
 
-  > span {
+  > label + * {
     grid-area: model;
   }
 
-  > div {
+  > label + * + * {
     grid-area: note;
     order: 3;
     flex-basis: 100%;
@@ -182,7 +184,7 @@
 }
 
 // The second line: as wide as each other.
-.model > span,
+.model > label + *,
 .effort {
   order: 2;
   flex: 1 1 40%;
@@ -200,7 +202,7 @@
   justify-content: flex-end;
 }
 
-.model > span,
+.model > label + *,
 .effort {
   margin-top: $space-sm;
 }
@@ -218,7 +220,7 @@
     content: none;
   }
 
-  .model > span,
+  .model > label + *,
   .effort {
     margin-top: 0;
   }

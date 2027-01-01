@@ -28,14 +28,14 @@ export interface LiveData {
   signIns: Readonly<Record<Id, SignInNews>>;
   /** By project id: the last event after which something else may wait to be pushed. */
   pushNews: Readonly<Record<Id, number>>;
-  /** The last event about linked computers or pairing with one. What they say now is read from the daemon. */
+  /** The last event about linked computers, pairing with one or moving a project to one. What they say now is read from the daemon. */
   linkNews: number;
 }
 
 /** What a push takes along changes with these. The commits themselves are read from the daemon. */
 const changesPush = (event: StoredEvent): boolean => event.type === 'push.changed' || event.type === 'merge.finished' || (event.type === 'task.state' && event.payload.task.state === 'merged');
 
-const changesLink = (event: StoredEvent): boolean => event.type.startsWith('link.') || event.type.startsWith('machine.');
+const changesLink = (event: StoredEvent): boolean => event.type.startsWith('link.') || event.type.startsWith('machine.') || event.type === 'handover.updated';
 
 export const NO_DATA: LiveData = { overview: null, projects: {}, timelines: {}, notes: {}, signIns: {}, pushNews: {}, linkNews: 0 };
 

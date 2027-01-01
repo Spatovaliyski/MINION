@@ -1,5 +1,6 @@
 import type { ApprovalDetail, ApprovalStatus, ApprovalView, PushView } from '@orc/contracts';
 import classnames from 'classnames';
+import { MachineMark } from 'components/MachineMark';
 import { PushCommits } from 'components/PushCommits';
 import { PushDialog } from 'components/PushDialog';
 import { Badge } from 'components/ui/Badge';
@@ -8,6 +9,7 @@ import { Card } from 'components/ui/Card';
 import { useDecisions } from 'hooks/useDecisions';
 import { useEnvironment } from 'hooks/useEnvironment';
 import { useProject } from 'hooks/useLive';
+import { useMachineName } from 'hooks/useMachines';
 import { usePush } from 'hooks/usePush';
 import { useSessionControls } from 'hooks/useSessionControls';
 import { useTaskAddress } from 'hooks/useTaskAddress';
@@ -18,6 +20,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { checksOf, openLines } from 'utils/checkResults';
+import { reviewLine } from 'utils/machines';
 import { formatTime } from 'utils/dateFormat';
 import { SHOW_CHANGES } from 'utils/paths';
 import { choiceOf } from 'utils/push';
@@ -161,6 +164,7 @@ function Dangerous({ approval, detail, danger, place }: { approval: ApprovalView
       place={{ ...place, asker: undefined }}
     >
       <div className={cssClasses.body}>
+        {approval.machineId !== undefined && <MachineMark machineId={approval.machineId} />}
         {role !== null && <p>{task ? t('needs.asked_by', { role, task: task.title }) : t('needs.asked_by_role', { role })}</p>}
         <Detail detail={detail} isWhole />
         <Target danger={danger} />
@@ -234,6 +238,7 @@ function Action({ approval, detail, place }: { approval: ApprovalView; detail: A
       place={place}
     >
       <div className={cssClasses.body}>
+        {approval.machineId !== undefined && <MachineMark machineId={approval.machineId} />}
         {approval.lead && <LeadLine lead={approval.lead} />}
         <Until at={approval.ownerUntil} />
         <Detail detail={detail} isWhole={canRemember || danger !== undefined} />
@@ -270,6 +275,8 @@ function Merge({ approval, detail, place }: { approval: ApprovalView; detail: Me
   // The agent may have handed in more since: then these are not the files of this commit.
   const files = diff?.headSha === detail.headSha ? diff.files : null;
   const task = project?.tasks.find(row => row.id === taskId);
+  const nameOf = useMachineName();
+  const makers = task?.makers ?? [];
   // One that is asked for in the middle of a merge has been checked as the result of that merge.
   const shas = task?.state === 'merging' ? [detail.headSha, task.mergeSha, task.stackSha] : [detail.headSha];
   const checks = checksOf(project?.project.config.gates ?? [], project?.gateRuns.filter(run => run.taskId === taskId) ?? [], shas);
@@ -340,9 +347,10 @@ function Merge({ approval, detail, place }: { approval: ApprovalView; detail: Me
           ))}
         </div>
       )}
-      {detail.recommendation !== null && (
+      {(makers.length > 0 || detail.recommendation !== null) && (
         <div className={cssClasses.body}>
-          <p className={cssClasses.text}>{detail.recommendation || t('needs.recommended')}</p>
+          {makers.length > 0 && <p>{t(...reviewLine(makers, project?.gateRuns ?? [], detail.headSha, (project?.project.config.gates.length ?? 0) > 0, nameOf))}</p>}
+          {detail.recommendation !== null && <p className={cssClasses.text}>{detail.recommendation || t('needs.recommended')}</p>}
         </div>
       )}
       <PushDialog push={shown} isApproval busy={busy} onConfirm={view => void approveAndPush(view)} onClose={() => setShown(null)} />

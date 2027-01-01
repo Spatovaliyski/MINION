@@ -7,6 +7,7 @@ import { Badge } from 'components/ui/Badge';
 import { Button } from 'components/ui/Button';
 import { Skeleton } from 'components/ui/Skeleton';
 import { useConnection, useOverview } from 'hooks/useLive';
+import { useMachines } from 'hooks/useMachines';
 import { useNow } from 'hooks/useNow';
 import { useRefreshAccounts } from 'hooks/useRefreshAccounts';
 import { useLiveSystem } from 'hooks/useSystem';
@@ -17,6 +18,7 @@ import { accountStatus } from 'utils/accounts';
 import { paths } from 'utils/paths';
 import { formatGigabytes } from 'utils/quantity';
 import { formatReset } from 'utils/resetTime';
+import { Helpers } from './components/Helpers';
 import cssClasses from './WorkstationRail.scss';
 
 const AGE_TICK_MS = 30_000;
@@ -38,6 +40,8 @@ function Meter({ label, pct }: { label: string; pct: number }) {
 function Machine({ system }: { system: SystemView | null }) {
   const { t } = useTranslation();
   const { connection } = useConnection();
+  const { machines } = useMachines();
+  const forOthers = machines.reduce((sum, { running }) => sum + running.here, 0);
   if (!system) return <Skeleton shape="block" />;
 
   const { computerName, cpuPct, ramTotal, ramFree, diskFree, slots, resourceBlock } = system;
@@ -68,6 +72,7 @@ function Machine({ system }: { system: SystemView | null }) {
         <Activity size={14} strokeWidth={1.75} aria-hidden />
         {t('rail.slots', { inUse: slots.worker.inUse, total: slots.worker.total })}
       </div>
+      {forOthers > 0 && <div className={cssClasses.note}>{t('linked.rail.for_others', { count: forOthers })}</div>}
     </div>
   );
 }
@@ -114,6 +119,7 @@ export function WorkstationRail() {
   return (
     <div className={cssClasses.rail}>
       <Machine system={system} />
+      <Helpers />
       <div className={cssClasses.line}>
         <h2 className={cssClasses.heading}>{t('rail.accounts')}</h2>
         {accounts.length > 0 && (

@@ -3,6 +3,7 @@ import { AccountLine } from 'components/AccountLine';
 import { ApprovalCard } from 'components/ApprovalCard';
 import { Elapsed } from 'components/Elapsed';
 import { EmptyPlaceholder } from 'components/EmptyPlaceholder';
+import { MachineMark } from 'components/MachineMark';
 import { OpenMenu } from 'components/OpenMenu';
 import { QuestionCard } from 'components/QuestionCard';
 import { ReviewSwitch } from 'components/ReviewSwitch';
@@ -15,6 +16,7 @@ import { Skeleton } from 'components/ui/Skeleton';
 import { useDecisions } from 'hooks/useDecisions';
 import { useLineComments } from 'hooks/useLineComments';
 import { useConnection, useOverview, useProject } from 'hooks/useLive';
+import { useMachineName, useMachines } from 'hooks/useMachines';
 import { useNow } from 'hooks/useNow';
 import { usePush } from 'hooks/usePush';
 import { useReviewChoice } from 'hooks/useReviewChoice';
@@ -28,6 +30,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { checkLines, checksOf } from 'utils/checkResults';
 import type { ProjectData } from 'utils/liveViews';
 import { effortName } from 'utils/effort';
+import { decidesHere, isLeftBehind, placeOfTask, reviewLine, silenceOf } from 'utils/machines';
 import { modelName } from 'utils/models';
 import { ownerNeed } from 'utils/ownerNeed';
 import { paths, wantsChanges } from 'utils/paths';
@@ -40,6 +43,7 @@ import { actionsFor } from './components/ActionBar/actions';
 import { Changes } from './components/Changes';
 import { Checks } from './components/Checks';
 import { History } from './components/History';
+import { LeftBehind } from './components/LeftBehind';
 import { Overview } from './components/Overview';
 import { PushSwitch } from './components/PushSwitch';
 import { decidedBy, merge, taskHistory } from './history';
@@ -154,6 +158,10 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
   const accounts = useOverview()?.accounts ?? [];
   const system = useLiveSystem();
   const now = useNow(TICK_MS);
+  const { machines } = useMachines();
+  const nameOf = useMachineName();
+  // Otherwise this is a copy to read, and the daemon refuses every change.
+  const canDecide = decidesHere(data.project);
   // A link from an approval card asks for the changes right away.
   const { state } = useLocation();
   const [chosenView, setView] = React.useState<View>(wantsChanges(state) ? 'changes' : 'task');
@@ -209,12 +217,19 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
   const over = isOver(task);
   // A question is on its card below, so the line would only repeat it.
   const place = placeLine(task, current);
-  const lines = need?.kind === 'question' || need?.kind === 'approval' || need?.kind === 'merge' ? [] : task.state === 'review' ? waitOf(task, data, system, now) : taskLine(task, need, data, system, now);
-  const actions = actionsFor(task, need, data.holds.some(hold => hold.kind === 'base_blocked' && hold.taskId === task.id));
+  const machineId = placeOfTask(task, gateRuns);
+  // Without helpers everything runs here, and nobody has to be told.
+  const isNamedHere = machineId === undefined && (data.project.helpers?.length ?? 0) > 0 && (task.state === 'running' || task.state === 'verifying' || task.state === 'merging');
+  const silence = need ? null : silenceOf(task, machines, now);
+  const isLeft = isLeftBehind(task);
+  const makers = over ? [] : (task.makers ?? []);
+  // The card or the box says it already.
+  const lines = need?.kind === 'question' || need?.kind === 'approval' || need?.kind === 'merge' || isLeft ? [] : silence ? [silence] : task.state === 'review' ? waitOf(task, data, system, now) : taskLine(task, need, data, system, now);
+  const actions = canDecide ? actionsFor(task, need, data.holds.some(hold => hold.kind === 'base_blocked' && hold.taskId === task.id)) : [];
   // Where work goes online by itself, there is nothing to allow or to add to a merge.
   const asksToPush = !isReport && push !== null && push.remote !== null && data.project.pushPolicy === 'ask';
   // A permission that is there can always be taken back.
-  const canAllowPush = task.mayPush || (asksToPush && (!over || (task.state === 'merged' && push.taskIds.includes(task.id))));
+  const canAllowPush = canDecide && (task.mayPush || (asksToPush && (!over || (task.state === 'merged' && push.taskIds.includes(task.id)))));
   const dependents = data.tasks.filter(row => row.dependsOn.includes(task.id) && !isOver(row)).map(row => row.title);
 
   return (
@@ -251,6 +266,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
           <TaskState status={status} />
           {isReport && <Badge>{t('task.report')}</Badge>}
           <span>{role?.title ?? task.role}</span>
+          {(machineId !== undefined || isNamedHere) && <MachineMark machineId={machineId ?? null} />}
           {account && <AccountLine account={account} />}
           {/* About its next turn, so nothing is claimed about a finished task. Its conversation says what the last one ran with. */}
           {!over && <Model task={task} role={role} accounts={accounts} />}
@@ -274,6 +290,23 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
             </p>
           );
         })}
+        {isLeft && canDecide && (
+          <LeftBehind
+            task={task}
+            shownSha={shownSha}
+            isOutdated={isOutdated}
+            onLook={() => setView('changes')}
+            onStale={() => {
+              setView('changes');
+              void showNewest();
+            }}
+          />
+        )}
+        {makers.length > 0 && !isLeft && (
+          <p className={cssClasses.line}>
+            {task.state === 'review' ? t(...reviewLine(makers, gateRuns, task.headSha, hasGates, nameOf)) : t('linked.task.made', { names: makers.map(nameOf).join(', ') })}
+          </p>
+        )}
         {place && <p className={cssClasses.line}>{lineText(place, t)}</p>}
         {byManager > 0 && <p className={cssClasses.line}>{t('taskPanel.decided_by_manager', { count: byManager })}</p>}
         {unanswered > 0 && <p className={cssClasses.line}>{t('taskPanel.unanswered', { count: unanswered })}</p>}
@@ -293,13 +326,13 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
           <p className={cssClasses.note}>{t('taskPanel.sent_back', { reason: task.lastError })}</p>
         )}
         {task.state === 'needs_owner' && <p className={cssClasses.note}>{t('taskPanel.stopped_hint')}</p>}
-        {!over && holds.map(hold => <Hold key={hold.id} hold={hold} now={now} />)}
+        {!over && canDecide && holds.map(hold => <Hold key={hold.id} hold={hold} now={now} />)}
         {!over && task.flags.length > 0 && <Flags flags={task.flags} />}
-        {approvals.filter(({ detail }) => detail.kind !== 'merge').map(approval => <ApprovalCard key={approval.id} approval={approval} />)}
-        {openQuestions.map(question => (
+        {canDecide && approvals.filter(({ detail }) => detail.kind !== 'merge').map(approval => <ApprovalCard key={approval.id} approval={approval} />)}
+        {canDecide && openQuestions.map(question => (
           <QuestionCard key={question.id} question={question} roles={data.roles} />
         ))}
-        {!over && !task.reportsToOwner && (
+        {!over && canDecide && !task.reportsToOwner && (
           <ReviewSwitch
             project={data.project}
             task={task}

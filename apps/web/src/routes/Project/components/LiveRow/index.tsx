@@ -51,8 +51,16 @@ function Paused({ projectId, role, name, reason }: LiveRow.PausedChat) {
 }
 
 /** The line above the composer: the step a turn is at and for how long, or why nothing runs. */
-export function LiveRow({ turn, items, progressNote, wait, paused, workers = null }: LiveRow.Props) {
+export function LiveRow({ turn, items, progressNote, wait, paused, workers = null, silence = null }: LiveRow.Props) {
   const { t } = useTranslation();
+  // A clock that goes on would claim that the agent is heard.
+  if (silence !== null) {
+    return (
+      <div className={cssClasses.row}>
+        <TaskState status="waiting" label={silence} className={cssClasses.reason} />
+      </div>
+    );
+  }
   if (turn) return <Running turn={turn} items={items} progressNote={progressNote} />;
   if (paused) return <Paused {...paused} />;
   if (wait.length > 0) {
@@ -87,5 +95,7 @@ export namespace LiveRow {
     paused: PausedChat | null;
     /** Those the Manager waits for. Only in its chat. */
     workers?: Workers | null;
+    /** Said in place of everything else while the computer of the agent doesn't answer. */
+    silence?: string | null;
   }
 }

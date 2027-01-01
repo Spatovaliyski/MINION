@@ -1,0 +1,56 @@
+@use 'styles/variables' as *;
+
+.decision {
+  padding: $space-md $space-lg;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+}
+
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    margin-bottom: $space-sm;
+    padding: 0;
+  }
+
+  ul {
+    margin: 0;
+    padding-left: $space-xl;
+  }
+}
+
+.heading,
+h3.heading {
+  color: $color-ink;
+  font-size: $font-body;
+  font-weight: $weight-semibold;
+}
+
+.machines {
+  overflow: hidden;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-lg;
+
+  // The ring would be cut off at the rounded edge.
+  label:has(input:focus-visible) {
+    outline: $focus-width solid $color-accent;
+    outline-offset: -$focus-width;
+  }
+}
+
+.warning {
+  color: $color-warn-ink;
+}

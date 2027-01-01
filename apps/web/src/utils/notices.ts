@@ -1,4 +1,4 @@
-import { LEAD_ROLE, type AccountView, type DesktopNotice, type Id, type Note, type TaskView, type WaitCode, type WaitReason } from '@orc/contracts';
+import { LEAD_ROLE, type AccountView, type DesktopNotice, type HandoverView, type Id, type Note, type TaskView, type WaitCode, type WaitReason } from '@orc/contracts';
 import type { TFunction } from 'i18next';
 import { attentionList, type Attention } from './attention';
 import type { OverviewData } from './liveViews';
@@ -18,7 +18,7 @@ export interface Notice {
   recurs: boolean;
 }
 
-const RECURRING: ReadonlySet<NoticeKind> = new Set(['task', 'stuck', 'close', 'lead', 'role', 'account', 'blocked']);
+const RECURRING: ReadonlySet<NoticeKind> = new Set(['task', 'stuck', 'left', 'main', 'close', 'lead', 'role', 'account', 'blocked']);
 /** These are not in the "Needs you" panel. */
 const NOT_LISTED: ReadonlySet<NoticeKind> = new Set(['account', 'blocked', 'quota', 'resources', 'goal']);
 // Providers name the reset of a limit a few seconds earlier or later each time.
@@ -36,6 +36,7 @@ export const addressOf = (item: Exclude<Attention, { kind: 'machine' | 'declined
   switch (item.kind) {
     case 'task':
     case 'stuck':
+    case 'left':
     case 'close':
       return paths.task(item.task.projectId, item.task.id);
     case 'lead':
@@ -44,6 +45,9 @@ export const addressOf = (item: Exclude<Attention, { kind: 'machine' | 'declined
       return paths.role(item.project.id, item.role);
     case 'note':
       return paths.notes(item.note.projectId);
+    case 'main':
+      // One that is only offered has no page here yet.
+      return paths.needsYou(item.need.kind === 'proposal' ? paths.linkedSettings : paths.lead(item.need.projectId), pointed);
     default:
       return paths.needsYou(paths.lead(item.projectId!), pointed);
   }
@@ -76,9 +80,9 @@ const waitingFor = (tasks: readonly TaskView[], overview: OverviewData, now: num
 };
 
 /** Everything there is to tell of right now, in the order of the "Needs you" panel. `now` in epoch ms. */
-export const noticesOf = (overview: OverviewData, notes: readonly Note[], now: number): Notice[] => {
+export const noticesOf = (overview: OverviewData, notes: readonly Note[], now: number, handovers: readonly HandoverView[] = []): Notice[] => {
   const list: Notice[] = [
-    ...attentionList(overview, null, notes).flatMap(item => {
+    ...attentionList(overview, null, notes, handovers).flatMap(item => {
       // A declined merge and a pause the owner made are their own doing.
       if (item.kind === 'machine' || item.kind === 'declined' || (item.kind === 'hold' && item.hold.createdBy === 'owner')) return [];
       return [notice(item.key, item.kind, item.projectId, addressOf(item))];

@@ -14,8 +14,10 @@ import { useTranslation } from 'react-i18next';
 import { LinkService } from 'services/Link';
 import { linkedMachines, shownMachines } from 'utils/machines';
 import shared from '../shared.scss';
+import { Copies } from './components/Copies';
 import { Linking } from './components/Linking';
 import { Machines } from './components/Machines';
+import { Moves } from './components/Moves';
 
 const SLOTS = Array.from({ length: MAX_LENT_SLOTS }, (_, index) => ({ value: String(index + 1), label: String(index + 1) }));
 
@@ -105,8 +107,10 @@ export function LinkedComputers() {
         )}
         {!isLocal && <p className={shared.text}>{t('linked.only_pc', { app: APP_NAME })}</p>}
       </Group>
+      <Moves />
       <Machines machines={machines} isLocal={isLocal} linkSlots={linkSlots} />
       {isLocal && (state === 'on' || state === 'no_network') && <Linking machines={machines} />}
+      {isLocal && link?.local && <Copies copies={link.local.copies} machines={link.machines} onDeleted={() => void reload()} />}
       <Dialog
         open={isRenewing}
         title={t('linked.key.question')}

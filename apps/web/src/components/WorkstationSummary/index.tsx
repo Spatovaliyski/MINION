@@ -2,11 +2,13 @@ import { quotaLevel, type AccountView, type Ms, type QuotaLevel } from '@orc/con
 import classnames from 'classnames';
 import { StatusMark } from 'components/StatusMark';
 import { useConnection, useOverview } from 'hooks/useLive';
+import { useMachines } from 'hooks/useMachines';
 import { useNow } from 'hooks/useNow';
 import { useLiveSystem } from 'hooks/useSystem';
 import { Monitor } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { accountStatus } from 'utils/accounts';
+import { allSlots, helpersIn } from 'utils/machines';
 import { formatReset } from 'utils/resetTime';
 import cssClasses from './WorkstationSummary.scss';
 
@@ -62,6 +64,9 @@ export function WorkstationSummary({ isSmall = false, onOpen }: WorkstationSumma
   const system = useLiveSystem();
   const now = useNow(AGE_TICK_MS);
   const isAway = connection !== 'online';
+  // One line for any number of them. The column says which is which.
+  const lent = allSlots(helpersIn(useMachines().machines));
+  const helpers = isAway || lent === null ? null : t('linked.rail.summary_slots', lent);
   const computer = system?.computerName ?? t('sidebar.this_computer');
   // While the PC is away, its last numbers say nothing about who works.
   const state = isAway ? t(`connection.${connection}`) : system && t('rail.workers', { inUse: system.slots.worker.inUse, total: system.slots.worker.total });
@@ -73,7 +78,7 @@ export function WorkstationSummary({ isSmall = false, onOpen }: WorkstationSumma
       const left = pct === null ? t('usage.unknown') : t('rail.percent', { pct });
       return { account, pct, tone, status, word, line: `${account.alias}: ${status.tone === 'ok' ? left : `${left}, ${word}`}` };
     });
-    const label = [t('workspace.open_workstation'), state ? `${computer}: ${state}` : computer, ...rows.map(({ line }) => line)].join('\n');
+    const label = [t('workspace.open_workstation'), state ? `${computer}: ${state}` : computer, ...(helpers ? [`${t('linked.rail.summary')}: ${helpers}`] : []), ...rows.map(({ line }) => line)].join('\n');
     return (
       <button type="button" className={classnames(cssClasses.summary, cssClasses.small)} aria-label={label} title={label} onClick={onOpen}>
         <Monitor size={16} strokeWidth={1.75} className={classnames(isAway && cssClasses.away)} aria-hidden />
@@ -94,6 +99,12 @@ export function WorkstationSummary({ isSmall = false, onOpen }: WorkstationSumma
         <span className={cssClasses.computer}>{computer}</span>
         <span className={classnames(cssClasses.state, isAway && cssClasses.away)}>{state}</span>
       </span>
+      {helpers && (
+        <span className={cssClasses.head}>
+          <span className={cssClasses.computer}>{t('linked.rail.summary')}</span>
+          <span className={cssClasses.state}>{helpers}</span>
+        </span>
+      )}
       {accounts.map(account => (
         <AccountLine key={account.id} account={account} now={now} />
       ))}

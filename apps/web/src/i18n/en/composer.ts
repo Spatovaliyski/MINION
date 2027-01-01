@@ -79,6 +79,7 @@ export default {
     skills: 'Skills used: {{names}}',
     branch: 'Branch: {{name}}',
     folder: 'Folder: {{path}}',
+    machine: 'Runs on: {{name}}',
     more: '+{{count}}',
   },
   policy: {
