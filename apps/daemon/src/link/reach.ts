@@ -21,6 +21,8 @@ export interface Reach {
   own(): string[];
   /** Whether both ends of a connection are in the home network or in the owner's Tailscale network. */
   allows(local: string | undefined, remote: string | undefined): boolean;
+  /** Whether a connection to this number can be one that is allowed, before there is any. */
+  leadsTo(remote: string): boolean;
 }
 
 const hasRange = (): boolean =>
@@ -31,6 +33,9 @@ const hasRange = (): boolean =>
 /** Where other computers can be. Anywhere else isn't even talked to, in either direction. */
 export const createReach = ({ log, addresses: home = homeAddresses, tailnet, hasTailnetRange = hasRange }: ReachParts): Reach => {
   let fromTailscale: string[] = [];
+  const own = (): string[] => [...new Set([...home().map(({ address }) => address), ...fromTailscale])];
+  const allows: Reach['allows'] = (local, remote) =>
+    isNeighbour(local, remote, home()) || (local !== undefined && remote !== undefined && fromTailscale.includes(local) && isTailnetRange(remote));
   return {
     refresh: async () => {
       try {
@@ -41,8 +46,8 @@ export const createReach = ({ log, addresses: home = homeAddresses, tailnet, has
       }
     },
     home,
-    own: () => [...new Set([...home().map(({ address }) => address), ...fromTailscale])],
-    allows: (local, remote) =>
-      isNeighbour(local, remote, home()) || (local !== undefined && remote !== undefined && fromTailscale.includes(local) && isTailnetRange(remote)),
+    own,
+    allows,
+    leadsTo: remote => own().some(local => allows(local, remote)),
   };
 };

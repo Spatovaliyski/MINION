@@ -985,6 +985,11 @@ ALTER TABLE approvals ADD COLUMN unanswered INTEGER NOT NULL DEFAULT 0 CHECK (un
 CREATE INDEX ix_approvals_full ON approvals(task_id) WHERE lead IS NOT NULL OR owner_until IS NOT NULL;
 `;
 
+/** How often a check or a merge had to begin again, as JSON (`Setbacks`). Kept over a restart, or a lasting fault would never end. */
+const SETBACKS = `
+ALTER TABLE tasks ADD COLUMN setbacks TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(setbacks));
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -1009,6 +1014,7 @@ export const migrations: readonly Migration[] = [
   { version: 21, name: 'turn setup', sql: TURN_SETUP },
   { version: 22, name: 'linked machines', sql: LINKED_MACHINES },
   { version: 23, name: 'requests to the Manager', sql: LEAD_REQUESTS },
+  { version: 24, name: 'setbacks', sql: SETBACKS },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { turnApprovalDetailSchema } from './approval.ts';
 import { authKindSchema, contextUseSchema, errorKindSchema, gateStatusSchema, idSchema, msSchema, providerIdSchema, roleNameSchema, sandboxStateSchema, shaSchema, tokenUseSchema } from './common.ts';
 import { gateDefSchema } from './gates.ts';
-import { accountKeySchema, handoverProblemSchema, linkAddressSchema, machineNameSchema, machineSystemSchema, offerSchema, pairingProblemSchema } from './link.ts';
+import { accountKeySchema, handoverProblemSchema, linkAddressSchema, linkVersionSchema, machineNameSchema, machineSystemSchema, offerSchema, pairingProblemSchema, plainNameSchema } from './link.ts';
 import { LINK_MAX_ASK_BYTES, LINK_MAX_BINARY_BYTES, LINK_MAX_FRAME_BYTES, LINK_MAX_RETURNED_COMMITS, MAX_PICTURE_BYTES, MAX_TURN_PICTURES } from './limits.ts';
 import { mayCall, toolNames, type ToolName } from './mcp.ts';
 import { effortSchema, modelInfoSchema, turnSetupSchema } from './models.ts';
@@ -22,6 +22,9 @@ export const LINK_PROTOCOL = 1;
 export const LINK_FRAME = { json: 1, binary: 2 } as const;
 /** Before somebody is known to run the same version, which includes strangers who pair. */
 export const LINK_MAX_GREETING_BYTES = 16 * 1024;
+/** Of a project and of a role, as others get them. `plainNameOf` makes an own one fit. */
+export const MAX_SHARED_NAME = 200;
+export const MAX_SHARED_TITLE = 40;
 /** Of one helper for one main. */
 export const LINK_MAX_OPEN_JOBS = 16;
 
@@ -176,14 +179,15 @@ export const linkMessages = {
     from: LINKED,
     early: 'always',
     body: z.object({
-      version: z.string().min(1).max(50),
+      version: linkVersionSchema,
       name: machineNameSchema,
       system: machineSystemSchema,
       /** Where it can be reached now. */
       addresses: z.array(linkAddressSchema).max(20),
       /**
-       * Made anew at each start, and told only to linked computers. Two connections with one key are the same computer on two
-       * ways when this is equal. When it isn't and both are alive, somebody has copied the key.
+       * Made anew at each start, and another one for each linked computer. Two connections with one key are the same computer on two
+       * ways when this is equal. When it isn't and both are alive, somebody has copied the key. If all heard the same one, each of
+       * them could use a copied key at the others without being noticed.
        */
       instance: z.string().regex(/^[0-9a-f]{32}$/),
     }),
@@ -203,12 +207,12 @@ export const linkMessages = {
   'pair.commit': message({
     from: ['pair_types'],
     early: 'pairing',
-    body: z.strictObject({ commitment: hex32, codeProof: hex32, name: machineNameSchema, version: z.string().min(1).max(50), system: machineSystemSchema }),
+    body: z.strictObject({ commitment: hex32, codeProof: hex32, name: machineNameSchema, version: linkVersionSchema, system: machineSystemSchema }),
   }),
   'pair.nonce': message({
     from: ['pair_shows'],
     early: 'pairing',
-    body: z.strictObject({ nonce: hex32, name: machineNameSchema, version: z.string().min(1).max(50), system: machineSystemSchema }),
+    body: z.strictObject({ nonce: hex32, name: machineNameSchema, version: linkVersionSchema, system: machineSystemSchema }),
   }),
   'pair.reveal': message({ from: ['pair_types'], early: 'pairing', body: z.strictObject({ nonce: hex32 }) }),
   /** From the one that shows the code first. Only then is the number shown anywhere. */
@@ -228,7 +232,7 @@ export const linkMessages = {
     from: ['main'],
     body: z.strictObject({
       projects: z
-        .array(z.strictObject({ projectId: idSchema, name: z.string().max(200), mainEpoch: epoch, roles: z.array(z.strictObject({ name: roleNameSchema, title: z.string().max(40) })).max(100) }))
+        .array(z.strictObject({ projectId: idSchema, name: plainNameSchema(MAX_SHARED_NAME), mainEpoch: epoch, roles: z.array(z.strictObject({ name: roleNameSchema, title: plainNameSchema(MAX_SHARED_TITLE) })).max(100) }))
         .max(200),
     }),
   }),
@@ -363,7 +367,7 @@ export const linkMessages = {
   'check.stop': message({ from: ['main'], body: z.strictObject({ ...job }) }),
 
   // Handover ------------------------------------------------------------------------
-  'handover.propose': message({ from: ['old_main'], body: z.strictObject({ ...handover, projectId: idSchema, name: z.string().min(1).max(200), mainEpoch: epoch }) }),
+  'handover.propose': message({ from: ['old_main'], body: z.strictObject({ ...handover, projectId: idSchema, name: plainNameSchema(MAX_SHARED_NAME), mainEpoch: epoch }) }),
   /** `have`: commits that its folder has already. */
   'handover.accept': message({ from: ['new_main'], body: z.strictObject({ ...handover, have: haves }) }),
   /** From either side, until `handover.release`. After that it does nothing. */

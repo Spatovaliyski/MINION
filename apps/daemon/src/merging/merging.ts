@@ -1,31 +1,37 @@
-import { OrcError, type HoldKind, type Id, type MachineLimits, type Ms, type TaskRecord, type Writer } from '@orc/contracts';
+import { OrcError, type Id, type MachineLimits, type Ms, type TaskRecord, type WaitReason, type Writer } from '@orc/contracts';
+import { clockTime } from '@orc/core';
 import type { Gates } from '@orc/gates';
 import type { CommittedFiles, Git } from '@orc/git';
 import type { Core } from '../core.ts';
-import { needMainProject, startsHere } from '../emit.ts';
+import { isDecidedHere, needMainProject, startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import type { ConfigReader } from '../projects/projectConfig.ts';
-import { openHold, releaseHold } from '../tasks/holds.ts';
-import { needTask } from '../tasks/steps.ts';
+import { holdsOn, openHold, releaseHold } from '../tasks/holds.ts';
+import { needTask, setWait } from '../tasks/steps.ts';
+import { cut } from '../tasks/text.ts';
 import { createBaseReader } from './baseConfig.ts';
 import { createCheckoutWatch } from './checkoutWatch.ts';
 import { closeRun, createCheckRun } from './checkRun.ts';
 import { createChecks } from './checks.ts';
 import { createFlagReader } from './flags.ts';
 import { createFolders } from './folders.ts';
+import { createJobs, TIMING, type Ended, type Job, type Timing } from './jobs.ts';
 import { cleanLogs, createLogHandler } from './logs.ts';
 import { createMerge } from './merge.ts';
 import { createOutcomes } from './outcomes.ts';
 import { createReview, type Review } from './review.ts';
+import { createSetbacks } from './setbacks.ts';
 import { createSlots } from './slots.ts';
 import { createStacks } from './stacks.ts';
-import { createVerify } from './verify.ts';
+import { named } from './texts.ts';
+import { createVerify, reasonOf } from './verify.ts';
 
-const TICK_MS: Ms = 5_000;
 const CLEAN_LOGS_MS: Ms = 6 * 3_600_000;
-/** After a job that ended without getting its task anywhere, so that a lasting fault can't become a tight loop. */
+/** Until a check asks again whether the computer that may run it is there. */
 const REST_MS: Ms = 60_000;
+/** Of a title in the reason of another task. */
+const MAX_TITLE = 80;
 
 /** Everything between "a worker has submitted" and "the base branch has moved". */
 export interface Merging {
@@ -57,93 +63,97 @@ export interface MergingParts {
   readConfig: ConfigReader;
   /** What the machine allows, before anything is set aside for checks. */
   limits: () => MachineLimits;
+  /** For tests. */
+  timing?: Partial<Timing>;
 }
 
-interface Job {
-  projectId: Id;
-  /** One for a check, several for a merge. */
-  taskIds: ReadonlySet<Id>;
-  /** The merge can't go on without any of them. Until then, it leaves out by itself what can't merge. */
-  isFixed: boolean;
-  isMerge: boolean;
-  stop: AbortController;
-}
+/** How far its merge is: recorded, made on its own branch, or only on top of others. Landing another one first would make that worthless. */
+const progressOf = ({ mergeRecorded, mergeSha, stackSha }: TaskRecord): number => (mergeRecorded ? 3 : mergeSha !== null ? 2 : stackSha !== null ? 1 : 0);
 
-/** Only these stop a check. A question about the task can wait for the merge, a check changes nothing. */
-const STOPS_CHECKS: ReadonlySet<HoldKind> = new Set<HoldKind>(['owner_paused', 'owner_testing']);
-
-export const createMerging = ({ core, git, committed, gates, readConfig, limits }: MergingParts): Merging => {
+export const createMerging = ({ core, git, committed, gates, readConfig, limits, timing: given }: MergingParts): Merging => {
   const { store, clock, newId, log } = core;
   const { read } = store;
+  const timing: Timing = { ...TIMING, ...given };
   const closing = new AbortController();
   const review = createReview(core);
   const slots = createSlots(core, limits);
   const folders = createFolders(core, git);
   const watch = createCheckoutWatch(core, git);
+  const outcomes = createOutcomes(newId);
+  const setbacks = createSetbacks(newId, outcomes, timing.retryMs);
+  /** What the tasks of these jobs have to be told, unless they say by themselves why they wait. Kept until that is stored. */
+  const ended = new Set<Ended>();
+  const jobs = createJobs(core, timing, {
+    onEnd: end => {
+      if (end) ended.add(end);
+      kick();
+    },
+    reasonOf: (error, taskIds) => reasonOf(core, error, taskIds.join(', ')),
+  });
+  const { report } = jobs;
   const parts = {
     core,
     git,
     readBase: createBaseReader(core, readConfig),
     readFlags: createFlagReader({ git, committed, gates }),
-    check: createChecks(core, createCheckRun({ core, git, gates, folders, slots })),
-    outcomes: createOutcomes(newId),
+    check: createChecks(core, createCheckRun({ core, git, gates, folders, slots, report })),
+    outcomes,
     review,
+    setbacks,
+    report,
   };
   const verify = createVerify(parts);
   const mergeParts = { ...parts, folders, watch, closing: closing.signal };
   const mergeSome = createStacks(mergeParts, createMerge(mergeParts));
 
-  const jobs = new Map<Id, Job>();
-  const running = new Set<Promise<void>>();
-  const restUntil = new Map<Id, Ms>();
-  /** Blocked before this start. What was in the way isn't known any more, so trying again has to show it. */
-  let blockedBefore: Id[] = [];
   /** When each merge was approved, for the order. After a restart, the database gives nearly the same. */
   const approvedAt = new Map<Id, Ms>();
-  let queued = false;
+  /** Checks that wait for another computer, which their task says. */
+  const restUntil = new Map<Id, Ms>();
+  let isQueued = false;
   let on = false;
   let timer: NodeJS.Timeout | undefined;
+  let tidying: { since: Ms } | null = null;
+  /** What kept their merge is gone. After a start nobody knows, so trying again has to show it. */
+  const cleared = new Set<Id>();
   let logsCleanedAt = -Infinity;
   let unsubscribe = () => {};
 
+  const isSame = (a: readonly WaitReason[], b: readonly WaitReason[]): boolean => JSON.stringify(a) === JSON.stringify(b);
+  /** Stored only when it differs, because every change leads to another look. */
+  const explain = (waits: ReadonlyMap<TaskRecord, WaitReason[]>): void => {
+    const changed = [...waits].filter(([{ wait }, reasons]) => !isSame(wait, reasons));
+    if (changed.length === 0) return;
+    store.tx(w => {
+      for (const [{ id, state }, reasons] of changed) if (w.task(id)?.state === state) setWait(w, id, reasons, reasons[0]?.until ?? null, clock());
+    });
+  };
+
   /** `tasks`: one to check, or all of a project that may merge now, in their order. */
-  const begin = (projectId: Id, state: 'verifying' | 'merging', tasks: readonly TaskRecord[]): void => {
-    const isMerge = state === 'merging';
-    const stop = new AbortController();
-    const job: Job = { projectId, taskIds: new Set(tasks.map(({ id }) => id)), isFixed: false, isMerge, stop };
-    for (const id of job.taskIds) jobs.set(id, job);
-    /** The others are free from then on. They can be held, cancelled or checked, and the job goes on. */
-    const keep = (ids: readonly Id[]): void => {
-      for (const id of job.taskIds) if (!ids.includes(id)) jobs.delete(id);
-      job.taskIds = new Set(ids);
-      job.isFixed = true;
-    };
-    const work = async (): Promise<boolean> => {
-      if (isMerge) return mergeSome(projectId, tasks, keep, stop.signal);
-      for (const { id } of tasks) await verify(id, stop.signal);
-      return false;
-    };
-    const done = work()
-      .catch((error: unknown) => {
-        log('error', isMerge ? 'A merge stopped' : 'A check stopped', { taskIds: [...job.taskIds], ...describeError(error) });
-        return false;
-      })
-      .then(hasMoved => {
-        for (const id of job.taskIds) {
-          jobs.delete(id);
-          if (!hasMoved && !stop.signal.aborted && read.task(id)?.state === state) restUntil.set(id, clock() + REST_MS);
-        }
-      })
-      .finally(() => {
-        running.delete(done);
-        kick();
-      });
-    running.add(done);
+  const begin = (projectId: Id, state: Job['state'], tasks: readonly TaskRecord[]): void => {
+    // One that waits for another computer may well go on waiting. It is cleared when its check begins.
+    explain(new Map(tasks.filter(({ id }) => !restUntil.has(id)).map(task => [task, []])));
+    jobs.begin({ projectId, state }, tasks.map(({ id }) => id), async ({ stop: { signal } }, keep) => {
+      if (state === 'merging') {
+        const free = (ids: readonly Id[]): void => {
+          keep(ids);
+          kick();
+        };
+        return mergeSome(projectId, tasks, free, signal);
+      }
+      let isWaiting = false;
+      for (const { id } of tasks) {
+        if (!(await verify(id, signal))) continue;
+        restUntil.set(id, clock() + REST_MS);
+        isWaiting = true;
+      }
+      return isWaiting;
+    });
   };
 
   /** A task that is held or gone in the middle of a merge with others would keep all of them. Without it, they begin again. */
   const dropHeld = (now: Ms): void => {
-    for (const { isFixed, taskIds, stop } of new Set(jobs.values())) {
+    for (const { isFixed, taskIds, stop } of jobs.all()) {
       if (!isFixed || taskIds.size < 2) continue;
       const free = [...taskIds].filter(id => {
         const task = read.task(id);
@@ -155,63 +165,130 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits 
 
   /** Of a project that moves to another computer or has moved. Its tasks stay where they are, and a recorded merge is brought to its end. */
   const dropMoved = (): void => {
-    for (const { projectId, stop } of new Set(jobs.values())) {
+    for (const { projectId, stop } of jobs.all()) {
       if (!startsHere(read, projectId)) stop.abort(new OrcError('expired', 'The project moves to another computer'));
     }
   };
 
-  const mayMerge = (task: TaskRecord, now: Ms): boolean =>
-    read.activeHolds({ taskId: task.id }, now).length === 0 &&
-    // It waits for the owner. Permission requests of a turn can't be open here, because none runs.
-    read.pendingApprovals({ taskId: task.id }).length === 0;
-  const mayCheck = (task: TaskRecord, now: Ms): boolean => !read.activeHolds({ taskId: task.id }, now).some(({ kind }) => STOPS_CHECKS.has(kind));
-  const isResting = ({ id }: TaskRecord, now: Ms): boolean => {
-    const left = (restUntil.get(id) ?? 0) - now;
-    // More than it was given means that the clock has been set back.
-    return left > 0 && left <= REST_MS;
+  /** What keeps it is stored with the task and shown: a hold, or an open request. No turn runs, so that is the owner's approval of the merge. Any other would keep it as well, as in the last look before a merge. */
+  const isKept = (task: TaskRecord, now: Ms): boolean => holdsOn(read, task, now).length > 0 || (task.state === 'merging' && read.pendingApprovals({ taskId: task.id }).length > 0);
+  const mayMerge = (task: TaskRecord, now: Ms): boolean => !isKept(task, now);
+  /** It is tried again in a moment. Until then nobody passes it, or what it has done so far would be for nothing. */
+  const keepsPlace = (task: TaskRecord, now: Ms): boolean => {
+    if (progressOf(task) === 0 || read.pendingApprovals({ taskId: task.id }).length > 0) return false;
+    const holds = holdsOn(read, task, now);
+    return holds.length > 0 && holds.every(setbacks.isRetry);
   };
 
   const approvalTime = ({ id, headSha, updatedAt }: TaskRecord): Ms =>
     approvedAt.get(id) ?? (headSha === null ? null : read.mergeApproval(id, headSha)?.decidedAt) ?? updatedAt;
   /** One whose merge has begun goes on, whatever has been approved since. */
   const inOrder = (a: TaskRecord, b: TaskRecord): number =>
-    Number(b.mergeRecorded) - Number(a.mergeRecorded) || b.priority - a.priority || approvalTime(a) - approvalTime(b) || a.createdAt - b.createdAt;
+    progressOf(b) - progressOf(a) || b.priority - a.priority || approvalTime(a) - approvalTime(b) || a.createdAt - b.createdAt;
 
   /**
    * Runs that nobody works on: the app was ended, or their end could not be stored. They would keep their slot for good,
    * so this goes for every project, whichever computer decides about it.
    */
   const endLostRuns = (): void => {
-    const lost = read.runningGateRuns().filter(({ taskId }) => !jobs.has(taskId));
+    const lost = read.runningGateRuns().filter(({ taskId }) => !jobs.of(taskId));
     if (lost.length > 0) store.tx(w => lost.forEach(({ id }) => closeRun(w, id, { status: 'aborted', exitCode: null }, clock())));
   };
 
-  const look = (): void => {
-    queued = false;
-    if (!on) return;
-    try {
-      endLostRuns();
-      const now = clock();
-      dropMoved();
-      dropHeld(now);
-      for (const { id: projectId } of read.projects()) {
-        if (!startsHere(read, projectId)) continue;
-        const free = read.tasks({ projectId, states: ['verifying', 'merging'] }).filter(task => !jobs.has(task.id) && !isResting(task, now));
-        free.filter(task => task.state === 'verifying' && mayCheck(task, now)).forEach(task => begin(projectId, 'verifying', [task]));
-        if ([...jobs.values()].some(job => job.isMerge && job.projectId === projectId)) continue;
-        const ready = free.filter(task => task.state === 'merging' && mayMerge(task, now)).sort(inOrder);
-        if (ready.length > 0) begin(projectId, 'merging', ready);
-      }
-      slots.serve();
-    } catch (error) {
-      log('error', 'Planning the next checks and merges failed', describeError(error));
+  /**
+   * The one place that sees to it that a task in a check or merge has a job or a reason. A job can end in many ways, and
+   * each should have said why. What none of them has said is stored here, and the task is tried again or goes to the owner.
+   */
+  const settleEnded = (now: Ms): void => {
+    for (const end of ended) {
+      store.tx(w => {
+        const silent = end.taskIds.flatMap(id => {
+          const task = w.task(id);
+          // Another computer decides about it by now, so nothing is written. When it is back, it simply begins again.
+          return task?.state === end.state && isDecidedHere(w, task.projectId) && !jobs.of(id) && !isKept(task, now) ? [task] : [];
+        });
+        if (silent.length > 0) setbacks.add(w, silent, end.kind, end.reason, now);
+      });
+      ended.delete(end);
     }
+  };
+
+  const queued = (text: string, tasks: readonly TaskRecord[], until: Ms | null = null): WaitReason => ({ code: 'queue', text, until, taskIds: tasks.map(({ id }) => id) });
+  const titles = (tasks: readonly TaskRecord[]): string => named(tasks.map(({ title }) => `"${cut(title, MAX_TITLE)}"`));
+
+  const planMerges = (projectId: Id, merging: readonly TaskRecord[], now: Ms): void => {
+    const waits = new Map<TaskRecord, WaitReason[]>();
+    const ready: TaskRecord[] = [];
+    for (const task of merging.filter(({ id }) => !jobs.of(id))) {
+      const isLandedWith = (other: TaskRecord): boolean => task.mergeRecorded && task.stackTopSha !== null && other.mergeRecorded && other.stackTopSha === task.stackTopSha;
+      const kept = merging.filter(other => isLandedWith(other) && !mayMerge(other, now));
+      if (!mayMerge(task, now)) waits.set(task, []);
+      else if (kept.length > 0) waits.set(task, [queued(`Lands together with ${titles(kept)}, which can't go on now`, kept)]);
+      else ready.push(task);
+    }
+    const inRound = merging.filter(({ id }) => jobs.of(id));
+    // Also while the last step of a round has no tasks any more.
+    const isBusy = jobs.all().some(job => job.state === 'merging' && job.projectId === projectId);
+    const first = merging.filter(task => keepsPlace(task, now));
+    let reason: WaitReason | null = null;
+    if (isBusy) reason = queued(`Merges in the next round${inRound.length > 0 ? `, after ${titles(inRound)}` : ''}`, inRound);
+    else if (first.length > 0) {
+      const until = Math.max(...first.flatMap(task => holdsOn(read, task, now).map(({ expiresAt }) => expiresAt as Ms)));
+      reason = queued(`Merges after ${titles(first)}, where something went wrong and the next try is at ${clockTime(until, now)}`, first, until);
+    }
+    if (reason) for (const task of ready) waits.set(task, [reason]);
+    explain(waits);
+    if (!reason && ready.length > 0) begin(projectId, 'merging', ready.sort(inOrder));
+  };
+
+  const isResting = ({ id }: TaskRecord, now: Ms): boolean => {
+    const left = (restUntil.get(id) ?? 0) - now;
+    // More than it was given means that the clock has been set back.
+    return left > 0 && left <= REST_MS;
+  };
+
+  const plan = (projectId: Id, now: Ms): void => {
+    if (!isDecidedHere(read, projectId)) return;
+    const untold = new Set([...ended].flatMap(({ taskIds }) => taskIds));
+    const tasks = read.tasks({ projectId, states: ['verifying', 'merging'] }).filter(({ id }) => !untold.has(id));
+    if (!startsHere(read, projectId)) {
+      const why = read.schedulerInput(now, limits()).projects.get(projectId)?.block;
+      return explain(new Map(tasks.filter(task => !jobs.of(task.id)).map(task => [task, why && !isKept(task, now) ? [why] : []])));
+    }
+    for (const task of tasks) if (task.state === 'verifying' && !isResting(task, now) && !jobs.of(task.id) && !isKept(task, now) && setbacks.retryAt(task, now) === null) begin(projectId, 'verifying', [task]);
+    planMerges(projectId, tasks.filter(({ state }) => state === 'merging'), now);
+  };
+
+  const look = (): void => {
+    isQueued = false;
+    if (!on) return;
+    const now = clock();
+    // One that fails, for example with a full disk, must not keep the others. All of it is done again with the next look.
+    const attempt = (job: () => void): void => {
+      try {
+        job();
+      } catch (error) {
+        log('error', 'Planning the next checks and merges failed', describeError(error));
+      }
+    };
+    attempt(endLostRuns);
+    attempt(() => settleEnded(now));
+    attempt(() => releaseCleared(now));
+    attempt(dropMoved);
+    attempt(() => dropHeld(now));
+    attempt(() => read.projects().forEach(({ id }) => attempt(() => plan(id, now))));
+    attempt(slots.serve);
   };
   /** Not at once: the caller may be inside a transaction, and several changes then cost one look. */
   const kick = (): void => {
-    if (queued || !on) return;
-    queued = true;
+    if (isQueued || !on) return;
+    isQueued = true;
     setImmediate(look);
+  };
+
+  const goesOnHere = (taskId: Id): boolean => {
+    const task = read.task(taskId);
+    return task !== null && startsHere(read, task.projectId);
   };
 
   const releaseBlocks = (taskIds: readonly Id[], now: Ms): void => {
@@ -223,38 +300,47 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits 
     });
   };
 
-  const goesOnHere = (taskId: Id): boolean => {
-    const task = read.task(taskId);
-    return task !== null && startsHere(read, task.projectId);
-  };
-  const releaseEarlier = (now: Ms): void => {
-    const free = blockedBefore.filter(goesOnHere);
+  /** Those of a project that another computer decides about wait until it is back. */
+  const releaseCleared = (now: Ms): void => {
+    const free = [...cleared].filter(goesOnHere);
     releaseBlocks(free, now);
-    blockedBefore = blockedBefore.filter(id => !free.includes(id));
+    free.forEach(id => cleared.delete(id));
   };
 
-  const tick = async (): Promise<void> => {
-    try {
-      const cleared = await watch.cleared(goesOnHere);
-      // Closed in the meantime, and the database with it.
-      if (!on) return;
-      const now = clock();
-      releaseBlocks(cleared, now);
-      releaseEarlier(now);
-      if (now - logsCleanedAt > CLEAN_LOGS_MS) {
-        logsCleanedAt = now;
-        cleanLogs(core);
-      }
-    } catch (error) {
-      log('error', 'Looking after merges and logs failed', describeError(error));
-    }
-    if (!on) return;
-    kick();
-    timer = setTimeout(tick, TICK_MS);
+  /** What the owner has cleared up. Without waiting for it in `tick`: one that never answers must not keep everything else. */
+  const tidy = (now: Ms): void => {
+    if (tidying && Math.abs(now - tidying.since) < timing.stopMs) return;
+    const mine = (tidying = { since: now });
+    void watch
+      .cleared(goesOnHere)
+      .then(ids => {
+        ids.forEach(id => cleared.add(id));
+        kick();
+      })
+      .catch((error: unknown) => log('error', 'Looking after merges failed', describeError(error)))
+      .finally(() => {
+        if (tidying === mine) tidying = null;
+      });
+  };
+
+  const tick = (): void => {
+    timer = setTimeout(tick, timing.tickMs);
     timer.unref();
+    const now = clock();
+    jobs.watch();
+    tidy(now);
+    if (now - logsCleanedAt > CLEAN_LOGS_MS) {
+      logsCleanedAt = now;
+      try {
+        cleanLogs(core);
+      } catch (error) {
+        log('error', 'Looking after logs failed', describeError(error));
+      }
+    }
+    kick();
   };
 
-  const halt = (taskId: Id): void => jobs.get(taskId)?.stop.abort(new OrcError('expired', 'This was stopped'));
+  const halt = (taskId: Id): void => jobs.of(taskId)?.stop.abort(new OrcError('expired', 'This was stopped'));
 
   return {
     review,
@@ -283,7 +369,8 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits 
       const same = stackTopSha === null ? [] : w.tasks({ projectId, states: ['merging'] }).filter(task => task.stackTopSha === stackTopSha);
       for (const id of new Set([taskId, ...same.map(task => task.id)])) {
         for (const hold of w.activeHolds({ taskId: id }, at)) if (hold.kind === 'base_blocked' && hold.taskId === id) releaseHold(w, hold.id, 'owner', at);
-        restUntil.delete(id);
+        // Somebody has looked at it, so it gets all its tries again.
+        w.updateTask(id, { setbacks: {} }, at);
       }
       kick();
     },
@@ -294,9 +381,10 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits 
       endLostRuns();
       folders.start();
       const now = clock();
-      const merging = read.tasks({ states: ['merging'] });
-      blockedBefore = merging.filter(({ id }) => read.activeHolds({ taskId: id }, now).some(hold => hold.kind === 'base_blocked' && hold.expiresAt === null)).map(({ id }) => id);
-      releaseEarlier(now);
+      for (const { id } of read.tasks({ states: ['merging'] })) {
+        if (read.activeHolds({ taskId: id }, now).some(hold => hold.kind === 'base_blocked' && hold.expiresAt === null)) cleared.add(id);
+      }
+      releaseCleared(now);
       on = true;
       unsubscribe = store.subscribe(events => {
         for (const event of events) {
@@ -307,16 +395,18 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits 
             if (event.payload.to === 'cancelled') watch.forget(event.payload.taskId);
             if (event.payload.to === 'closed') folders.removeFinished(event.payload.taskId);
           }
+          if (event.type === 'task.updated') jobs.heard(event.payload.task.id);
+          if (event.type === 'gate.started' || event.type === 'gate.finished') jobs.heard(event.payload.run.taskId);
           // The owner may have let it go on here, so its checks need no other computer any more.
           if (event.type === 'task.updated' && event.payload.task.makers !== undefined) restUntil.delete(event.payload.task.id);
           if (event.type === 'hold.released' || event.type === 'approval.resolved') restUntil.clear();
           if (event.type === 'project.removed') {
-            for (const job of jobs.values()) if (job.projectId === event.payload.projectId) job.stop.abort(new OrcError('expired', 'The project was removed'));
+            for (const job of jobs.all()) if (job.projectId === event.payload.projectId) job.stop.abort(new OrcError('expired', 'The project was removed'));
           }
         }
         if (events.some(({ type }) => type !== 'turn.text' && type !== 'turn.tool')) kick();
       });
-      void tick();
+      tick();
     },
     stop: async () => {
       on = false;
@@ -324,9 +414,9 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits 
       clearTimeout(timer);
       const reason = new OrcError('expired', 'The app was closed');
       closing.abort(reason);
-      for (const { stop } of jobs.values()) stop.abort(reason);
+      for (const { stop } of jobs.all()) stop.abort(reason);
       const deleted = folders.stop();
-      await Promise.all(running);
+      await jobs.over();
       await deleted;
     },
   };

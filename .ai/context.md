@@ -41,6 +41,8 @@ What it does for its owner, and why: `docs/PLAN.md`. The packages and who change
 5. `apps/daemon/src/merging/flags.ts` marks what needs the owner. The Manager or the owner reviews exactly that commit.
 6. `apps/daemon/src/merging/merge.ts` merges it with the latest base branch, and runs all gates on the result, unless every one of them has already passed on that very commit on this computer (`gateEvidence` in `packages/core/src/merge.ts`). When several tasks of a project are ready, `apps/daemon/src/merging/stacks.ts` merges them on top of each other, checks the last merge once and lands all of them. Which part of a stack comes next is decided in `packages/core/src/stack.ts`.
 
+`apps/daemon/src/merging/merging.ts` looks at all tasks in `verifying` and `merging` every 5 seconds and after each change. Each one gets a job (`jobs.ts`, which also watches for hanging ones), or has a stored reason why it waits: a hold, an open approval, or `task.wait`. A job needn't say why it ended: `settleEnded` finds tasks that nobody explained, and `setbacks.ts` decides when they are tried again and when the owner is asked.
+
 What each state leads to: "States of a task" in `docs/PLAN.md`, decided in `packages/core/src/transition.ts`.
 
 ## How a change reaches the page
@@ -51,7 +53,7 @@ What each state leads to: "States of a task" in `docs/PLAN.md`, decided in `pack
 
 `packages/git/src/transfer.ts` packs the commits that the other side lacks (`packCommits`) and takes a pack in (`receiveCommits`), without a remote. A pack first lies in a folder outside the repository, where no other command sees its objects. Git and `packages/git/src/trees.ts` check it there: sizes, names, that nothing is missing and nothing extra came. Then Git locks the ref, the pack moves in, and the ref moves, all or nothing. Commits arrive only under `refs/heads/minion/` or `refs/minion/received/`, never on a branch that is checked out. The caller reads from `transferProblem` what went wrong.
 
-The daemon does this in `apps/daemon/src/link`, only for a job that both computers have a record of. `jobs.ts` runs one exchange about a job and ends it with the connection, the job or its task. `packs.ts` sends and takes packs in pieces, each confirmed. `sharing.ts` is the main: it tells helpers what is shared, sends a task (`prepare`) and brings its work to the branch of that task alone (`collect`). `helping.ts` is the helper, and `copies.ts` keeps and deletes what it has of each main's projects, in `link/<computer>/` of the data folder. All of it is off while `LINK_ENABLED` is false, and nothing gives a helper a job yet.
+The daemon does this in `apps/daemon/src/link`, only for a job that both computers have a record of. `jobs.ts` runs one exchange about a job and ends it with the connection, the job or its task. `packs.ts` sends and takes packs in pieces, each confirmed. `sharing.ts` is the main: it tells helpers what is shared, sends a task (`prepare`) and brings its work to the branch of that task alone (`collect`). `helping.ts` is the helper, and `copies.ts` keeps and deletes what it has of each main's projects, in `link/<computer>/` of the data folder. `space.ts` gives each main at most half of the disk space there is for them. All of it is off while `LINK_ENABLED` is false, and nothing gives a helper a job yet.
 
 ## Not part of this repository
 

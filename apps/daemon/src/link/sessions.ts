@@ -1,4 +1,5 @@
 import {
+  LINK_MAX_BINARY_BYTES,
   linkMessage,
   OrcError,
   SOCKET_PING_MS,
@@ -27,6 +28,8 @@ export interface LinkTiming {
   maxRetryMs: Ms;
   /** For a connection to show that it is still alive, when a second one has come up. */
   proofOfLifeMs: Ms;
+  /** From one computer in a minute, see `isPiece`. */
+  maxMessages: number;
 }
 export const LINK_TIMING: LinkTiming = {
   pingMs: SOCKET_PING_MS,
@@ -36,7 +39,14 @@ export const LINK_TIMING: LinkTiming = {
   retryMs: 1000,
   maxRetryMs: 30_000,
   proofOfLifeMs: 5000,
+  /**
+   * Counted for the busiest minute there can be: LINK_MAX_OPEN_JOBS jobs that all begin and end in it, with about 15 messages each for
+   * commits, folder and work, and 21 for its checks, are about 600. What both say of themselves, pings and a few dozen copies to forget stay
+   * below 150. This leaves more than half as much again. At the most, each one costs a write to the disk, and 20 in a second leave time for everybody else.
+   */
+  maxMessages: 1200,
 };
+const BUDGET_WINDOW_MS = 60_000;
 /** What another computer says of itself ends up in the database and in events, so it can't say it all the time. */
 const MAX_NEWS = 30;
 const NEWS_WINDOW_MS = 60_000;
@@ -53,6 +63,8 @@ interface Session {
   heardAt: number;
   pings: number;
   pongs: number;
+  /** The last number that it confirmed, for each job. */
+  confirmed: Map<Id, number>;
   news: number[];
   timers: NodeJS.Timeout[];
 }
@@ -66,7 +78,8 @@ export interface SessionParts {
   /** Null while there is no key, and then nothing is linked either. */
   ownId(): Id | null;
   version: string;
-  hello(): Hello;
+  /** For the computer with this key. */
+  hello(pin: string): Hello;
   timing: LinkTiming;
   /** Of the events: it came, went, or said something new about itself. */
   onChange(machineId: Id): void;
@@ -109,6 +122,8 @@ export const createSessions = (parts: SessionParts): Sessions => {
   const receivers = new Map<LinkMessageName, Receiver>();
   /** The number of the last piece of a job. Only in memory, because a pack has thousands of them and each write waits for the disk. */
   const pieces = new Map<string, number>();
+  /** Of a computer and not of its connection, or it could connect again and go on. */
+  const budgets = new Map<Id, { since: number; count: number }>();
   let isRunning = false;
 
   const linked = (id: Id): MachineRecord | null => {
@@ -206,6 +221,26 @@ export const createSessions = (parts: SessionParts): Sessions => {
     if (!session.isSameVersion) log('warn', mismatchText(name, theirs, version));
   };
 
+  const budgetOf = (id: Id): { since: number; count: number } => {
+    const now = performance.now();
+    const known = budgets.get(id);
+    if (known && now - known.since < BUDGET_WINDOW_MS) return known;
+    const fresh = { since: now, count: 0 };
+    budgets.set(id, fresh);
+    return fresh;
+  };
+  const hasUsedUp = (id: Id): boolean => budgetOf(id).count > timing.maxMessages;
+  /** Counts one message. False when it was one too many, and then the connection is over. */
+  const spend = (session: Session): boolean => {
+    const { machineId, channel } = session;
+    budgetOf(machineId).count++;
+    if (!hasUsedUp(machineId)) return true;
+    log('warn', `Ended the connection to ${channel.peer.ip}: it sent more than ${timing.maxMessages} messages in a minute`);
+    void drop(session, linkMessage('error', { code: 'busy' }));
+    gone(session);
+    return false;
+  };
+
   const activate = (session: Session, hello: Hello): void => {
     const { machineId, channel } = session;
     const before = active.get(machineId);
@@ -225,7 +260,7 @@ export const createSessions = (parts: SessionParts): Sessions => {
       if (session.isSameVersion) {
         session.pings++;
         channel.send(linkMessage('ping', {}));
-      } else channel.send(parts.hello());
+      } else channel.send(parts.hello(channel.peer.pin));
     }, timing.pingMs);
     session.timers.push(beat);
     if (!session.isSameVersion) channel.send(linkMessage('error', { code: 'version' }));
@@ -271,9 +306,12 @@ export const createSessions = (parts: SessionParts): Sessions => {
 
   const take: Sessions['take'] = (machineId, channel, greeting) => {
     if (!isRunning) return void channel.close();
-    const session: Session = { machineId, channel, hello: null, isSameVersion: false, heardAt: performance.now(), pings: 0, pongs: 0, news: [], timers: [] };
+    if (greeting) budgets.delete(machineId);
+    // Without a line in the log: it can come back as often as it likes.
+    else if (hasUsedUp(machineId)) return void channel.close(linkMessage('error', { code: 'busy' }));
+    const session: Session = { machineId, channel, hello: null, isSameVersion: false, heardAt: performance.now(), pings: 0, pongs: 0, confirmed: new Map(), news: [], timers: [] };
     arriving.add(session);
-    if (!greeting?.hasGreeted) channel.send(parts.hello());
+    if (!greeting?.hasGreeted) channel.send(parts.hello(channel.peer.pin));
     if (greeting) return greet(session, greeting.hello);
     session.timers.push(
       setTimeout(() => {
@@ -292,10 +330,18 @@ export const createSessions = (parts: SessionParts): Sessions => {
     return session.news.length > MAX_NEWS;
   };
 
+  /** Whole pieces of packs and files, and what confirms some. There are thousands of them, and each has its own window in `jobs.ts` and `helping.ts`. */
+  const isPiece = (message: LinkMessage): boolean =>
+    message.t === 'ack' ||
+    // Small ones would be a way to send any number of them. A file ends with one, and there can't be many files.
+    (message.t === 'pack.chunk' && message.bytes === LINK_MAX_BINARY_BYTES) ||
+    (message.t === 'prepare.file' && (message.isLast || message.bytes === LINK_MAX_BINARY_BYTES));
+
   const hear = (session: Session, message: LinkMessage, bytes: Buffer | null): void => {
     const { machineId, channel } = session;
     // Read again for each message: unlinking counts at once, wherever it happened.
     if (!linked(machineId)) return void drop(session);
+    if (!isPiece(message) && !spend(session)) return;
     session.heardAt = performance.now();
     switch (message.t) {
       case 'unlink':
@@ -328,6 +374,12 @@ export const createSessions = (parts: SessionParts): Sessions => {
 
     const piecesOf = 'jobId' in message ? `${machineId}/${message.jobId}` : '';
     const verdict = judge(store.read, machineId, message, pieces.get(piecesOf));
+    if (isPiece(message)) {
+      // Only what is new in a job that goes on. The rest does nothing here, so there is no reason to send much of it.
+      const isNew = verdict.is === 'ok' && (message.t !== 'ack' || message.seq > (session.confirmed.get(message.jobId) ?? 0));
+      if (!isNew && !spend(session)) return;
+      if (isNew && message.t === 'ack') session.confirmed.set(message.jobId, message.seq);
+    }
     if (verdict.is === 'forbidden') return channel.refuse('forbidden');
     if (verdict.is === 'ignored') return;
     if (verdict.is === 'gone') {

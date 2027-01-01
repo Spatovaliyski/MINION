@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LENDING, LINK_FRAME, linkMessage, type Lending, type LinkMessage } from '@orc/contracts';
 import { makeCertificate } from '../home/certificate.ts';
 import { openChannel, type Channel } from './channel.ts';
+import { createDoor } from './door.ts';
 import { createFrameReader, frameOf } from './frames.ts';
 import { pinOf } from './identity.ts';
 import { bindingOf, codeProofOf, commitmentOf, newLinkCode, numberOf, transcriptOf } from './proofs.ts';
@@ -187,6 +188,33 @@ describe('where computers may be', () => {
     expect(reach.allows('100.64.0.9', '100.99.0.2')).toBe(false);
     expect(reach.allows('100.64.0.1', '192.168.1.3')).toBe(false);
     expect(reach.own()).toEqual(['192.168.1.2', '100.64.0.1']);
+  });
+
+  it('opens no connection to any other, and only to the very number that it looked at', async () => {
+    const made = makeCertificate(['x'], Date.now(), { isForLink: true });
+    let calls = 0;
+    const server = tls.createServer({ key: made.key, cert: made.cert, requestCert: true, rejectUnauthorized: false }, socket => void socket.on('error', () => {}));
+    server.on('connection', () => calls++);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    undo.push(() => void server.close());
+    const { port } = server.address() as net.AddressInfo;
+    const doorIn = (address: string, lookup?: (host: string) => Promise<string[]>) => {
+      const reach = createReach({ log: () => {}, addresses: () => [{ address, netmask: '255.255.255.0' }], tailnet: async () => [], hasTailnetRange: () => false });
+      const own = makeCertificate(['y'], Date.now(), { isForLink: true });
+      return createDoor({ log: () => {}, port: 0, bind: '127.0.0.1', defaultPort: port, reach, identity: () => ({ ...own, pin: '', id: '' }), linked: () => [], onConnection: () => {}, ...(lookup && { lookup }) });
+    };
+    const connect = vi.spyOn(net, 'connect');
+    for (const address of [`127.0.0.1:${port}`, `localhost:${port}`, '8.8.8.8', '0.0.0.0']) await expect(doorIn('192.168.1.2').dial(address, 2000), address).rejects.toThrow('neither in the home network');
+    await expect(doorIn('127.0.0.1', async () => []).dial('mac.local', 2000)).rejects.toThrow('neither in the home network');
+    await expect(doorIn('127.0.0.1', () => new Promise(() => {})).dial('mac.local', 100)).rejects.toThrow('No answer in time');
+    expect(connect).not.toHaveBeenCalled();
+    expect(calls).toBe(0);
+
+    const { socket, peer } = await doorIn('127.0.0.1', async () => ['8.8.8.8', '127.0.0.1']).dial('mac.local', 5000);
+    expect(connect.mock.calls.map(([options]) => (options as unknown as net.TcpNetConnectOpts).host)).toEqual(['127.0.0.1']);
+    expect(peer).toMatchObject({ ip: '127.0.0.1', dialled: 'mac.local' });
+    socket.destroy();
+    connect.mockRestore();
   });
 
   it('does not start Tailscale when nothing points to it', async () => {

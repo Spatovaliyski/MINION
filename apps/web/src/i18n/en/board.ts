@@ -68,6 +68,7 @@ export default {
     manager_paused: 'Waits for the Manager, who is paused: {{reason}}',
     turn: 'Merges in the next round, after "{{title}}"',
     turn_many: 'Merges in the next round, after {{count}} tasks that merge together now',
+    approval: 'Waits for your approval of the merge',
     slot: 'All {{total}} worker slots are in use',
     owner_testing: "Waits because you're testing",
     owner_testing_until: "Waits because you're testing, until {{time}}",

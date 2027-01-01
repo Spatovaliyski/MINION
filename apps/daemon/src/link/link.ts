@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { TLSSocket } from 'node:tls';
@@ -35,6 +35,7 @@ import { createPairing } from './pairing.ts';
 import { createReach, type ReachParts } from './reach.ts';
 import { createSessions, LINK_TIMING, type LinkTiming, type Receiver } from './sessions.ts';
 import { createSharing, type Sharing } from './sharing.ts';
+import { createSpace } from './space.ts';
 
 /** How often this computer looks whether its own addresses have changed. */
 const LOOK_EVERY_MS = 60_000;
@@ -61,7 +62,7 @@ export interface LinkOptions {
   networkName?: string | null;
   version?: string;
   timing?: Partial<LinkTiming>;
-  transfer?: { timing?: Partial<TransferTiming>; keepFree?: number; graceMs?: number };
+  transfer?: { timing?: Partial<TransferTiming>; keepFree?: number; freeDisk?(): number; graceMs?: number };
   find?: Pick<FinderParts, 'port' | 'bind' | 'newSocket'>;
   /** Gives a test what no route reaches. */
   onCreated?(link: Link): void;
@@ -111,8 +112,8 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
   const { store, clock, log, dataDir, platform } = core;
   const { port = usualPort, bind = '0.0.0.0', version = realVersion } = options;
   const name = machineNameOf(options.name ?? platform.computerName());
-  /** Of this run of the program, see `hello`. */
-  const instance = randomBytes(16).toString('hex');
+  /** Of this run of the program. Never sent: each linked computer hears only what was made from it for that one. */
+  const secret = randomBytes(32);
   const folder = path.join(dataDir, 'link');
 
   const identities = createIdentities(core);
@@ -136,7 +137,8 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
     const own = reach.own();
     return [...(networkName === null || own.length === 0 ? [] : [networkName]), ...own].map(address => `${address}:${door.port()}`);
   };
-  const hello = () => linkMessage('hello', { version, name, system: platform.system, addresses: addresses().slice(0, 20), instance });
+  const hello = (pin: string) =>
+    linkMessage('hello', { version, name, system: platform.system, addresses: addresses().slice(0, 20), instance: createHmac('sha256', secret).update(pin).digest('hex').slice(0, 32) });
 
   // What the page sees -----------------------------------------------------
 
@@ -260,22 +262,29 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
   });
 
   const jobs = createJobs(core, sessions);
-  const { keepFree, graceMs } = options.transfer ?? {};
+  const { keepFree, freeDisk, graceMs } = options.transfer ?? {};
   const limits = { timing: { ...TRANSFER_TIMING, ...options.transfer?.timing }, receiving: createTurns(MAX_RECEIVING), ...(keepFree !== undefined && { keepFree }) };
   // One for each computer, but no limit in all: one that never confirms anything would keep the others waiting.
   const sending = createTurns(Infinity);
-  const copies = createCopies({ core, git, jobs, folder, isConnected: id => sessions.state(id) === 'connected' });
-  const helping = createHelping({ core, git, gates, sessions, jobs, copies, folder, limits, sending });
+  const space = createSpace({ core, folder, ...(keepFree !== undefined && { keepFree }), ...(freeDisk && { freeDisk }) });
+  const copies = createCopies({ core, git, jobs, space, folder, isConnected: id => sessions.state(id) === 'connected' });
+  const helping = createHelping({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending });
   const sharing = createSharing({ core, git, gates, sessions, jobs, folder, limits, sending, ...(graceMs !== undefined && { graceMs }) });
   let sweeper: NodeJS.Timeout | null = null;
   let unsubscribe = (): void => {};
   /** What a crash has left, before anybody is connected. */
   const tidy = async (): Promise<void> => {
-    await sweep();
-    for (const { id } of store.read.machines()) await git.clearTransfers(path.join(folder, id, QUARANTINE));
-    await helping.start();
-    await sharing.start();
-    await copies.sweep();
+    const steps = [
+      sweep,
+      async () => {
+        for (const { id } of store.read.machines()) await git.clearTransfers(path.join(folder, id, QUARANTINE));
+      },
+      helping.start,
+      sharing.start,
+      copies.sweep,
+    ];
+    // Each of them, also when one before could not finish: some delete files with secrets.
+    for (const step of steps) await step().catch(error => log('warn', 'Not everything of other computers could be cleaned up', describeError(error)));
   };
 
   const pairing = createPairing({
@@ -285,6 +294,10 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
     dial: (...target) => door.dial(...target),
     addresses,
     hello,
+    isCopied: pin => {
+      const machine = store.read.machine(machineIdOf(pin));
+      return machine?.pin === pin && machine.revokedWhy === 'key_copied';
+    },
     onChange: () => {
       if (!pairing.isWaiting()) finder.hide();
       // Nothing in it: events are stored, and go to every device.
@@ -303,6 +316,7 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
       offers.delete(id);
       void sessions.cut(id, linkMessage('error', { code: 'busy' }));
       log('info', 'Linked with another computer', { machineId: id });
+      door.welcome(channel.socket, pin);
       sessions.take(id, channel, { hello: greeting, hasGreeted });
     },
   });
@@ -335,7 +349,7 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
     defaultPort,
     reach,
     identity: identities.own,
-    isLinked: pin => store.read.machineByPin(pin) !== null,
+    linked: () => store.read.machines().filter(({ revokedAt }) => revokedAt === null),
     onConnection,
   });
 
@@ -502,7 +516,7 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
     start: () =>
       inTurn(async () => {
         networkName = options.networkName === undefined ? homeName(await platform.localName()) : options.networkName;
-        await tidy().catch(error => log('warn', 'Not everything of other computers could be cleaned up', describeError(error)));
+        await tidy();
         sweeper = setInterval(() => void copies.sweep().catch(error => log('warn', 'Old copies of projects could not be deleted', describeError(error))), SWEEP_EVERY_MS);
         sweeper.unref();
         unsubscribe = store.subscribe(events => {
@@ -519,6 +533,7 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
         if (sweeper) clearInterval(sweeper);
         jobs.stop();
         copies.stop();
+        space.stop();
         await close();
         await helping.settled();
       }),

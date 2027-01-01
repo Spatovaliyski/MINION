@@ -24,8 +24,10 @@ import {
   machineNameOf,
   machineNameSchema,
   machineViewSchema,
+  MAX_SHARED_NAME,
   maySend,
   mayCall,
+  plainNameOf,
   readLinkMessage,
   routes,
   toolNames,
@@ -122,6 +124,17 @@ describe('reading a message', () => {
     const ask = linkMessage('turn.tool', { ...job, turnId: 't', requestId: '1', name: 'save_note', args: { text: 'x'.repeat(LINK_MAX_ASK_BYTES) } });
     expect(codeOf(ask, 'helper')).toBe('too_large');
     expect(codeOf({ ...hello, more: 'x'.repeat(LINK_MAX_GREETING_BYTES) }, 'helper', false)).toBe('too_large');
+  });
+
+  it('takes only plain text for a version, a project and a role, and the sender can make each name fit', () => {
+    const projects = (name: string, title = 'Developer') => codeOf(linkMessage('projects', { projects: [{ projectId: 'p', name, mainEpoch: 1, roles: [{ name: 'developer', title }] }] }), 'main');
+    expect(projects('Мой проект \u{1f600}')).toBe('ok');
+    for (const name of ['a\nb', 'a\rb', 'a\u2028b', 'a\u202eb', 'a\u2066b', 'a\u0000b', 'a\u001b[31mb', ' ', 'x'.repeat(MAX_SHARED_NAME + 1)]) {
+      expect([projects(name), projects('ok', name)], JSON.stringify(name)).toEqual(['invalid', 'invalid']);
+      expect(projects(plainNameOf(name, MAX_SHARED_NAME, 'Project')), JSON.stringify(name)).toBe('ok');
+    }
+    for (const version of ['1.0.0\nwarn Forged', '1 0', '1\u202e0', '', '1'.repeat(51)]) expect(codeOf({ ...hello, version }, 'helper', false), version).toBe('invalid');
+    expect(codeOf({ ...hello, version: '1.0.0-beta.1+build' }, 'helper', false)).toBe('ok');
   });
 
   it('lets somebody who is not linked only pair', () => {

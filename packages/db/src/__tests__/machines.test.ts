@@ -98,9 +98,16 @@ describe('linked computers', () => {
       () => store.tx(w => w.setProjectHelpers('p1', [{ machineId: 'm1', sendIgnoredFiles: false }], NOW)),
     ]) expect(codeOf(late)).toBe('rule_broken');
 
-    store.tx(w => w.pairMachine(newMachine('m1', { name: 'Again', pairedAt: NOW + 5 })));
-    expect(read.machine('m1')).toMatchObject({ name: 'Again', lending: DEFAULT_LENDING, offer: null, revokedAt: null, revokedWhy: null });
-    expect(read.sharedProjects('m1')).toEqual([]);
+    // A key that somebody may have copied never counts again. That of a computer that was only unlinked does.
+    expect(codeOf(() => store.tx(w => w.pairMachine(newMachine('m1', { name: 'Again' }))))).toBe('rule_broken');
+    expect(read.machine('m1')).toMatchObject({ name: 'm1', revokedAt: NOW + 1, revokedWhy: 'key_copied' });
+    store.tx(w => {
+      w.updateMachine('m2', { lending: { ...DEFAULT_LENDING, mode: 'checks' }, offer: offer() });
+      w.revokeMachine('m2', 'unlinked', NOW + 3);
+      w.pairMachine(newMachine('m2', { name: 'Again', pairedAt: NOW + 5 }));
+    });
+    expect(read.machine('m2')).toMatchObject({ name: 'Again', lending: DEFAULT_LENDING, offer: null, revokedAt: null, revokedWhy: null });
+    expect(read.sharedProjects('m2')).toEqual([]);
   });
 
   it('replaces the accounts of one helper as a whole', () => {

@@ -3,7 +3,10 @@ import type { MachineLock } from './lock.ts';
 import { createOutput } from './output.ts';
 
 export type GateResult = Awaited<ReturnType<GatesPort['run']>>;
-export type GateOptions = Parameters<GatesPort['run']>[1];
+export type GateOptions = Parameters<GatesPort['run']>[1] & {
+  /** True when another exclusive gate has to finish first, false when it has. The time limit of the gate starts after that. */
+  onQueue?: (isWaiting: boolean) => void;
+};
 export type CommandOptions = Omit<GateOptions, 'gateRunId'>;
 
 /** A line from the project's configuration: one of the gates, or the setup of a new worktree. */
@@ -26,7 +29,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 export const createRunner =
   ({ platform, maxLogBytes }: { platform: Platform; maxLogBytes: number }) =>
-  async ({ name, run, timeoutSec, lock, owner }: ProjectCommand, { cwd, env, logPath, signal }: CommandOptions): Promise<GateResult> => {
+  async ({ name, run, timeoutSec, lock, owner }: ProjectCommand, { cwd, env, logPath, signal, onQueue }: CommandOptions): Promise<GateResult> => {
     const output = createOutput(logPath, maxLogBytes);
     let release: (() => void) | null = null;
     let finished = false;
@@ -38,7 +41,13 @@ export const createRunner =
 
     try {
       if (lock) {
-        release = await lock.acquire(signal, () => output.note('Waiting for another exclusive gate to finish'));
+        let waits = false;
+        release = await lock.acquire(signal, () => {
+          waits = true;
+          output.note('Waiting for another exclusive gate to finish');
+          onQueue?.(true);
+        });
+        if (waits) onQueue?.(false);
         if (!release) return aborted();
       }
       if (signal.aborted) return aborted();

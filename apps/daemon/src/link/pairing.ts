@@ -54,7 +54,10 @@ export interface PairingParts {
   addresses(): string[];
   /** Something has changed. */
   onChange(): void;
-  hello(): LinkMessage<'hello'>;
+  /** For the computer with this key. */
+  hello(pin: string): LinkMessage<'hello'>;
+  /** Whether two computers have used this key at once. Then it never counts again. */
+  isCopied(pin: string): boolean;
   /** Both owners said yes and the other one has greeted. Stores the link and takes the connection over. */
   complete(channel: Channel, hello: LinkMessage<'hello'>, hasGreeted: boolean): void;
 }
@@ -82,7 +85,7 @@ const newAnswer = (): Answer => {
 const newNonce = (): string => randomBytes(32).toString('hex');
 
 /** Introduces two computers to each other. One pairing at a time, and nothing is stored before the owner has said yes on both. */
-export const createPairing = ({ core: { clock, log }, identity, about, dial, addresses, onChange, hello, complete }: PairingParts): Pairing => {
+export const createPairing = ({ core: { clock, log }, identity, about, dial, addresses, onChange, hello, isCopied, complete }: PairingParts): Pairing => {
   let now: Going | null = null;
   let failures: { address: string; at: Ms }[] = [];
 
@@ -146,6 +149,8 @@ export const createPairing = ({ core: { clock, log }, identity, about, dial, add
   };
   const done = (going: Going, channel: Channel, greeting: LinkMessage<'hello'>): void => {
     if (isOver(going)) return;
+    // Noticed while the owners were reading numbers.
+    ensure(!isCopied(channel.peer.pin), 'key_copied');
     complete(channel, greeting, going.side === 'types');
     finish(going, { state: 'paired', machineId: channel.peer.pin.slice(0, 32) });
   };
@@ -192,9 +197,10 @@ export const createPairing = ({ core: { clock, log }, identity, about, dial, add
       }
       const { socket, peer } = dialled;
       const own = identity();
-      if (isOver(going) || peer.pin === own.pin) socket.destroy();
+      if (isOver(going) || peer.pin === own.pin || isCopied(peer.pin)) socket.destroy();
       if (isOver(going)) return;
       ensure(peer.pin !== own.pin, 'same_machine');
+      ensure(!isCopied(peer.pin), 'key_copied');
       const channel = openChannel(socket, peer, log);
       going.channel = channel;
       // 'main': what the other one is once both have said yes, when it greets.
@@ -220,7 +226,7 @@ export const createPairing = ({ core: { clock, log }, identity, about, dial, add
       move<'types'>(going, { state: 'number', ...shown });
       await waitForOwner(going, talk);
       await talk.next('pair.confirm', TYPED_CODE_TTL_MS);
-      talk.say(hello());
+      talk.say(hello(peer.pin));
       const greeting = await talk.next('hello', ANSWER_MS);
       done(going, channel, greeting);
     });
@@ -293,6 +299,8 @@ export const createPairing = ({ core: { clock, log }, identity, about, dial, add
       // Used up, whatever follows. Otherwise somebody could hang up and try until the numbers are equal by chance.
       going.code = null;
       going.channel = channel;
+      // Not before the code was right: nobody else learns what is known of a key.
+      if (isCopied(pin)) return fail(going, 'key_copied');
       onChange();
       void show(going, channel, commit, exchange, code);
     },

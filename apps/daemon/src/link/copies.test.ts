@@ -1,7 +1,10 @@
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KEEP_PROJECT_COPY_MS } from '@orc/contracts';
+import { shortName } from './copies.ts';
+import { PIECES_ON_THE_WAY } from './jobs.ts';
 import { connected, eventually, stopComputers } from './testing/link-bench.ts';
 import { acceptJob, copyOf, endJob, gitIn, giveTask, newJob, newProject, placeIn, quarantined, share, textIn, write, startTwo } from './testing/share-bench.ts';
 
@@ -33,6 +36,94 @@ describe('ignored files', () => {
     endJob(mac, nextThere);
     await eventually('the file to be gone', async () => !existsSync(env));
     expect(existsSync(path.join(place.folder(taskId), 'made.txt'))).toBe(true);
+  });
+
+  it('do not stay after a crash, wherever they were on their way', async () => {
+    const { pc, mac, project, place, macId, pcId } = await startTwo();
+    const { taskId, ref } = await giveTask(pc, mac, project.id);
+    await pc.link().sharing.prepare(ref);
+    // On the helper: as they arrived, in the top folder of the copy, and in the folder of the task.
+    write(place.root, { 'incoming/a/.env': 'SECRET' });
+    write(place.repo, { '.gitignore': '*\n', '.env': 'SECRET', 'apps/web/.env.local': 'SECRET' });
+    write(place.folder(taskId), { '.env': 'SECRET' });
+    write(path.join(place.root, 'notes'), { [`${path.basename(place.folder(taskId))}.files.json`]: '[".env"]' });
+    await mac.restart();
+    expect(readdirSync(place.repo)).toEqual(['.git']);
+    expect([path.join(place.root, 'incoming'), path.join(place.folder(taskId), '.env')].filter(existsSync)).toEqual([]);
+    expect(gitIn(place.folder(taskId), ['rev-parse', 'HEAD'])).toBe(project.base);
+    expect(mac.app.store.read.projectCopies(pcId)).toHaveLength(1);
+
+    // On the main: for a helper of this project, and for one that no longer is, also of a project that is gone.
+    const of = (id: string) => path.join(pc.dataDir, 'link', macId, `files-${shortName(id)}`);
+    for (const helpers of [[{ id: macId }], []]) {
+      await share(pc, helpers, project.id);
+      mkdirSync(path.join(pc.dataDir, 'link', macId), { recursive: true });
+      gitIn(project.root, ['worktree', 'add', '-q', '--detach', '--lock', '--reason', 'minion: check', of(project.id)]);
+      for (const id of [project.id, 'gone']) write(of(id), { '.env': 'SECRET' });
+      await pc.restart();
+      expect([project.id, 'gone'].map(of).filter(existsSync)).toEqual([]);
+      expect(gitIn(project.root, ['worktree', 'list']).split('\n')).toHaveLength(1);
+    }
+  });
+
+  it('all arrive when several tasks of one project are prepared at once', async () => {
+    const { pc, mac, project, place } = await startTwo(undefined, true);
+    const names = ['.env', ...Array.from({ length: 40 }, (_, i) => `secrets/${i}/.env`)];
+    write(project.root, Object.fromEntries(names.map(name => [name, `of ${name}`])));
+    await pc.browser.call('setCopyFiles', { params: { id: project.id }, body: { files: names } });
+    const tasks = [];
+    for (let i = 0; i < 3; i++) tasks.push(await giveTask(pc, mac, project.id));
+    // Each waits before its last files until all have come that far, so that the folders are made at the same moment.
+    const { jobs } = pc.link();
+    const during = jobs.during.bind(jobs);
+    let arrived = 0;
+    let open = (): void => {};
+    const all = new Promise<void>(resolve => (open = resolve));
+    jobs.during = (job, hears, signal, work) =>
+      during(job, hears, signal, talk => {
+        let waits = 0;
+        const acked: typeof talk.acked = async (seq, timeoutMs) => {
+          await talk.acked(seq, timeoutMs);
+          if (!hears.includes('prepare.done') || ++waits !== names.length - PIECES_ON_THE_WAY) return;
+          if (++arrived === tasks.length) open();
+          await all;
+        };
+        return work({ ...talk, acked });
+      });
+    await Promise.all(tasks.map(({ ref }) => pc.link().sharing.prepare(ref)));
+    for (const { taskId } of tasks) for (const name of names) expect(textIn(place.folder(taskId), name)).toBe(`of ${name}`);
+    expect(arrived).toBe(3);
+    expect(readdirSync(place.repo)).toEqual(['.git']);
+    expect(mac.log.join('\n')).not.toContain('ignored files');
+  });
+
+  it('and commits are refused, in words, once a main has used up its share of the disk', async () => {
+    const { pc, mac, project, place } = await startTwo(undefined, true);
+    let free = 1_000_000;
+    mac.options.transfer!.freeDisk = () => free;
+    await mac.restart();
+    await connected(pc, mac);
+    const big = await newProject(pc, { 'big.bin': randomBytes(3_000_000) }, 'big');
+    await share(pc, [{ id: await mac.id() }], big.id);
+    const pcId = await pc.id();
+    await eventually('the helper to know', async () => copyOf(mac, pcId, big.id));
+    const fails = (work: Promise<unknown>) => work.then(() => 'nothing', (error: Error) => error.message);
+    const REFUSED = /^The other computer says: Your projects may take up at most half of the disk space/;
+    const commits = await giveTask(pc, mac, big.id);
+    expect(await fails(pc.link().sharing.prepare(commits.ref))).toMatch(REFUSED);
+    expect(quarantined(mac)).toEqual([]);
+
+    write(project.root, { '.env': randomBytes(3_000_000) });
+    await pc.browser.call('setCopyFiles', { params: { id: project.id }, body: { files: ['.env'] } });
+    const { taskId, ref } = await giveTask(pc, mac, project.id);
+    expect(await fails(pc.link().sharing.prepare(ref))).toMatch(REFUSED);
+    expect(existsSync(path.join(place.folder(taskId), '.env'))).toBe(false);
+    free = 0;
+    expect(await fails(pc.link().sharing.prepare(ref))).toMatch(/^The other computer says: There is too little free space on the disk/);
+    // With room again the same job goes through.
+    free = 100_000_000;
+    await pc.link().sharing.prepare(ref);
+    expect(existsSync(path.join(place.folder(taskId), '.env'))).toBe(true);
   });
 });
 

@@ -9,6 +9,7 @@ import { need } from '../emit.ts';
 import { describeError } from '../log.ts';
 import { measureTree, namesIn } from '../machine/diskTree.ts';
 import type { Jobs } from './jobs.ts';
+import type { Space } from './space.ts';
 
 /** In the folder of a computer, beside what it has here of its projects. */
 export const QUARANTINE = 'quarantine';
@@ -54,16 +55,19 @@ export interface CopiesParts {
   core: Core;
   git: Pick<Git, 'makeCopy'>;
   jobs: Pick<Jobs, 'look'>;
+  space: Pick<Space, 'forget'>;
   /** The folder for everything of other computers. */
   folder: string;
   isConnected(machineId: Id): boolean;
 }
 
 /** What this computer keeps of the projects of others, as a helper. Each main has a folder of its own, also for the same project. */
-export const createCopies = ({ core, git, jobs, folder, isConnected }: CopiesParts): Copies => {
+export const createCopies = ({ core, git, jobs, space, folder, isConnected }: CopiesParts): Copies => {
   const { store, clock, log, platform } = core;
   const users = new Map<string, Set<Promise<unknown>>>();
   const leaving = new Map<string, Promise<void>>();
+  /** Repositories that are being made, by their folder. */
+  const making = new Map<string, Promise<void>>();
   const sizes = new Map<string, Promise<number>>();
   /** How often each was shared, to see that one came back while it was being deleted. */
   const shares = new Map<string, number>();
@@ -89,6 +93,7 @@ export const createCopies = ({ core, git, jobs, folder, isConnected }: CopiesPar
       await settled(key);
       await platform.removeDir(placeOf(machineId, projectId).root, folder);
       sizes.delete(key);
+      space.forget(machineId);
       finish();
     })();
     leaving.set(key, done);
@@ -149,11 +154,18 @@ export const createCopies = ({ core, git, jobs, folder, isConnected }: CopiesPar
       // Before anything is on the disk, or a crash would leave a folder that nobody lists.
       store.tx(w => w.saveProjectCopy({ ...need(copyOf(machineId, projectId), 'project'), lastUsedAt: clock() }));
       if (existsSync(repo)) return repo;
-      await mkdir(root, { recursive: true });
-      const unfinished = `${repo}.new`;
-      await platform.removeDir(unfinished, root);
-      await git.makeCopy(unfinished, sample);
-      await rename(unfinished, repo);
+      // Two tasks of a project that is new here can begin at once.
+      const made =
+        making.get(repo) ??
+        (async () => {
+          await mkdir(root, { recursive: true });
+          const unfinished = `${repo}.new`;
+          await platform.removeDir(unfinished, root);
+          await git.makeCopy(unfinished, sample);
+          await rename(unfinished, repo);
+        })().finally(() => making.delete(repo));
+      making.set(repo, made);
+      await made;
       return repo;
     },
     share: (machineId, projects) => {

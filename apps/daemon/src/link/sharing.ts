@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -7,7 +6,10 @@ import {
   LEAD_ROLE,
   LINK_MAX_PACK_BYTES,
   linkMessage,
+  MAX_SHARED_NAME,
+  MAX_SHARED_TITLE,
   OrcError,
+  plainNameOf,
   type GatesPort,
   type Id,
   type LinkBody,
@@ -21,6 +23,7 @@ import type { Core } from '../core.ts';
 import { emitProject, need, needMainProject, startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
+import { namesIn } from '../machine/diskTree.ts';
 import { emitTask } from '../tasks/steps.ts';
 import { COLLECTED, QUARANTINE, shortName } from './copies.ts';
 import type { JobRef, Jobs, Talk } from './jobs.ts';
@@ -33,8 +36,7 @@ const SETUP_EXTRA_MS = 10 * 60_000;
 /** As many as a message holds. */
 const MAX_PROJECTS = 200;
 const MAX_ROLES = 100;
-const MAX_TITLE = 40;
-const MAX_NAME = 200;
+
 
 export interface Commits {
   base: Sha;
@@ -78,7 +80,7 @@ export interface SharingParts {
 }
 
 export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits, sending, graceMs = HELPER_GRACE_MS }: SharingParts): Sharing => {
-  const { store, clock, log } = core;
+  const { store, clock, log, platform } = core;
   const { timing, keepFree } = limits;
   const disk = keepFree === undefined ? {} : { keepFree };
   /** What each one heard on this connection. */
@@ -103,8 +105,9 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
     const projects = read.sharedProjects(machineId).flatMap(id => {
       const project = read.project(id);
       if (!project || project.archivedAt !== null || !['here', 'moving'].includes(project.mainState)) return [];
-      const roles = read.roles(id).filter(({ name }) => name !== LEAD_ROLE).slice(0, MAX_ROLES).map(({ name, title }) => ({ name, title: title.slice(0, MAX_TITLE) }));
-      return [{ projectId: id, name: project.name.slice(0, MAX_NAME), mainEpoch: project.mainEpoch, roles }];
+      const roles = read.roles(id).filter(({ name }) => name !== LEAD_ROLE).slice(0, MAX_ROLES).map(({ name, title }) => ({ name, title: plainNameOf(title, MAX_SHARED_TITLE, name) }));
+      // Whatever the owner called it: the other side takes only plain names, and would refuse the whole list for one that isn't.
+      return [{ projectId: id, name: plainNameOf(project.name, MAX_SHARED_NAME, 'Project'), mainEpoch: project.mainEpoch, roles }];
     });
     return { projects: projects.slice(0, MAX_PROJECTS) };
   };
@@ -341,12 +344,21 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
       for (const { id, revokedAt } of store.read.machines()) if (revokedAt === null) tellOne(id);
     },
     start: async () => {
-      // A crash can have left ignored files that were on their way.
-      for (const { id, rootPath } of store.read.projects()) {
-        if (!startsHere(store.read, id)) continue;
-        for (const { machineId } of store.read.projectHelpers(id)) {
-          const dir = path.join(folder, machineId, `${COLLECTED}${shortName(id)}`);
-          if (existsSync(dir)) await git.removeCheckWorktree(rootPath, dir).catch(error => log('warn', 'Files for a helper could not be deleted yet', describeError(error)));
+      // A crash can have left ignored files that were on their way, also for a computer that no longer helps.
+      const projects = new Map(store.read.projects().map(project => [`${COLLECTED}${shortName(project.id)}`, project]));
+      for (const { id: machineId } of store.read.machines()) {
+        const from = path.join(folder, machineId);
+        for (const name of await namesIn(from)) {
+          if (!name.startsWith(COLLECTED)) continue;
+          const dir = path.join(from, name);
+          const project = projects.get(name);
+          try {
+            if (project && startsHere(store.read, project.id)) await git.removeCheckWorktree(project.rootPath, dir).catch(() => false);
+            // The files have to go, whatever Git says and whether or not the project is still there.
+            await platform.removeDir(dir, folder);
+          } catch (error) {
+            log('warn', 'Files for a helper could not be deleted yet', describeError(error));
+          }
         }
       }
     },

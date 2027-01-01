@@ -1,4 +1,4 @@
-import { OrcError, type Id, type Ms, type NewHold, type Writer } from '@orc/contracts';
+import { OrcError, type HoldRecord, type Id, type Ms, type NewHold, type Reader, type TaskRecord, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
 import { need, needMainProject, startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
@@ -20,6 +20,10 @@ export const releaseHold = (w: Writer, id: Id, by: 'owner' | 'system' | 'expiry'
   w.emit({ type: 'hold.released', payload: { holdId: id, by }, projectId, at });
   return true;
 };
+
+/** What keeps the check or merge of this task. A question about it waits for the merge: a check changes nothing. */
+export const holdsOn = (read: Reader, { id, state }: Pick<TaskRecord, 'id' | 'state'>, now: Ms): HoldRecord[] =>
+  read.activeHolds({ taskId: id }, now).filter(({ kind }) => state === 'merging' || kind === 'owner_paused' || kind === 'owner_testing');
 
 export interface Holds {
   handlers: Handlers;
