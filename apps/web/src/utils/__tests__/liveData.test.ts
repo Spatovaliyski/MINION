@@ -12,6 +12,7 @@ const data = (o: { overview?: Parameters<typeof overview>[0]; project?: Partial<
     notes: {},
     signIns: {},
     pushNews: {},
+    linkNews: 0,
   };
 };
 const run = (events: StoredEvent[], from = data()) => events.reduce(applyEvent, from);
@@ -30,6 +31,10 @@ describe('follows', () => {
 });
 
 describe('applyEvent', () => {
+  it('should notice news about linked computers, and no others', () => {
+    expect(run([event(11, 'machine.unlinked', { machineId: 'm1' }), event(12, 'rules.updated', { projectId: 'p1', rules: '' })]).linkNews).toBe(11);
+  });
+
   it('should keep the rules and the index state of a project current', () => {
     const status = { state: 'ready' as const, sha: 'a'.repeat(40), indexedAt: T0, error: null, problems: [] };
 

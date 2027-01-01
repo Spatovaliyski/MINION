@@ -1,3 +1,4 @@
+import { LINK_ENABLED } from '@orc/contracts';
 import { Group } from 'components/Group';
 import { ManualRow } from 'components/ManualRow';
 import { SectionLayout } from 'components/SectionLayout';
@@ -10,17 +11,19 @@ import type { ProjectData } from 'utils/liveViews';
 import { Access } from './components/Access';
 import { Checks } from './components/Checks';
 import { General } from './components/General';
+import { Helpers } from './components/Helpers';
 import { Merging } from './components/Merging';
 import { Pushing } from './components/Pushing';
 import { Remove } from './components/Remove';
 import { SaveBar } from './components/SaveBar';
 import { Tokens } from './components/Tokens';
 import { useProjectActions } from './hooks/useProjectActions';
+import { useProjectConfig } from './hooks/useProjectFiles';
 import { useProjectDraft, type ProjectField } from './hooks/useProjectDraft';
 import cssClasses from './ProjectSettings.scss';
 
 /** The groups of the page, in their order. Each is also an address within it. */
-const SECTIONS = ['general', 'manual', 'merging', 'pushing', 'checks', 'access', 'tokens', 'remove'] as const;
+const SECTIONS = ['general', 'manual', 'merging', 'pushing', 'checks', 'helpers', 'access', 'tokens', 'remove'] as const;
 
 /** How the save bar names what changed. */
 const FIELDS: Record<ProjectField, string> = {
@@ -35,12 +38,14 @@ function ProjectSettings({ data }: { data: ProjectData }) {
   const { hash } = useLocation();
   const { isLocal } = useEnvironment();
   const { project } = data;
-  const { busy, update, setCopyFiles } = useProjectActions(project.id);
+  const { busy, update, setCopyFiles, setHelpers } = useProjectActions(project.id);
   const draft = useProjectDraft(project);
+  const config = useProjectConfig(project.id);
   const formId = React.useId();
   const current = hash.slice(1) || SECTIONS[0];
   // Once there is one, it is beside the project's rules only.
   const hasNoManual = data.brain.manual === 'missing';
+  const isShown = (id: (typeof SECTIONS)[number]) => (id === 'manual' ? hasNoManual : id === 'helpers' ? LINK_ENABLED : true);
 
   return (
     <>
@@ -57,7 +62,7 @@ function ProjectSettings({ data }: { data: ProjectData }) {
       <SectionLayout
         isJump
         label={t('projectSettings.sections')}
-        items={SECTIONS.filter(id => id !== 'manual' || hasNoManual).map(id => ({ to: { hash: `#${id}` }, label: t(`projectSettings.nav.${id}`), isCurrent: id === current }))}
+        items={SECTIONS.filter(isShown).map(id => ({ to: { hash: `#${id}` }, label: t(`projectSettings.nav.${id}`), isCurrent: id === current }))}
       >
         <General
           titleId="general"
@@ -84,7 +89,8 @@ function ProjectSettings({ data }: { data: ProjectData }) {
           onReview={leadReviews => update({ leadReviews })}
         />
         <Pushing titleId="pushing" project={project} policy={draft.pushPolicy} isLocal={isLocal} onPolicy={draft.setPushPolicy} />
-        <Checks titleId="checks" project={project} />
+        <Checks titleId="checks" project={project} config={config} />
+        {LINK_ENABLED && <Helpers titleId="helpers" project={project} config={config} isLocal={isLocal} busy={busy} onSave={setHelpers} />}
         <Access titleId="access" project={project} isLocal={isLocal} busy={busy} onCopyFiles={setCopyFiles} />
         <Tokens titleId="tokens" data={data} />
         <Remove titleId="remove" project={project} />

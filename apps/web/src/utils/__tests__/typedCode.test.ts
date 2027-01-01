@@ -1,4 +1,4 @@
-import { isHomeAddress, typedCode } from '../typedCode';
+import { isHomeAddress, typedCode, typedLinkCode, typedNumber } from '../typedCode';
 
 describe('typedCode', () => {
   it.each([
@@ -11,6 +11,29 @@ describe('typedCode', () => {
     ['', null],
   ])('should read %s as %s', (text, expected) => {
     expect(typedCode(text)).toBe(expected);
+  });
+});
+
+describe('typedLinkCode', () => {
+  it.each([
+    ['ABCD-2345-EFGH-6789', 'ABCD-2345-EFGH-6789'],
+    [' abcd 2345efgh 6789', 'ABCD-2345-EFGH-6789'],
+    ['ABCD-2345', null],
+    ['ABCD-2345-EFGH-67899', null],
+    ['', null],
+  ])('should read %s as %s', (text, expected) => {
+    expect(typedLinkCode(text)).toBe(expected);
+  });
+});
+
+describe('typedNumber', () => {
+  it.each([
+    ['123456', '123456'],
+    [' 012 345 ', '012345'],
+    ['12345', null],
+    ['12345a', null],
+  ])('should read %s as %s', (text, expected) => {
+    expect(typedNumber(text)).toBe(expected);
   });
 });
 

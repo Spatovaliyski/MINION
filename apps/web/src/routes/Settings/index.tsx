@@ -1,4 +1,4 @@
-import { APP_NAME } from '@orc/contracts';
+import { APP_NAME, LINK_ENABLED } from '@orc/contracts';
 import { Page } from 'components/Page';
 import { SectionLayout } from 'components/SectionLayout';
 import { useMediaQuery } from 'hooks/useMediaQuery';
@@ -21,6 +21,7 @@ const SECTIONS = [
   { to: paths.notes(null), name: 'memory.shared.title', title: 'memory.shared.title', description: 'memory.shared.description' },
   { to: paths.phoneSettings, name: 'settings.phone', title: 'phone.title', description: 'phone.intro' },
   { to: paths.homeNetworkSettings, name: 'settings.home_network', title: 'homeNetwork.title', description: 'homeNetwork.intro' },
+  ...(LINK_ENABLED ? [{ to: paths.linkedSettings, name: 'linked.title', title: 'linked.title', description: 'linked.intro' }] : []),
   { to: paths.computerSettings, name: 'settings.computer_title', title: 'settings.computer_title', description: 'settings.computer_description' },
 ];
 

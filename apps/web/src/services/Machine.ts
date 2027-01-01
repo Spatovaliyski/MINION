@@ -44,4 +44,9 @@ export class MachineService extends HttpClient {
   updateSettings(change: NonNullable<SettingsPatch['general']>): Promise<Settings> {
     return this.call('updateSettings', { body: change });
   }
+
+  /** The PC only. */
+  updateMachineSettings(change: NonNullable<SettingsPatch['machine']>): Promise<Settings> {
+    return this.call('updateMachineSettings', { body: change });
+  }
 }

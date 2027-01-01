@@ -1,4 +1,4 @@
-import type { CommandRule, Id, MergePolicy, ProjectConfig, PushPolicy } from '@orc/contracts';
+import type { CommandRule, Id, MergePolicy, ProjectConfig, ProjectHelper, PushPolicy } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
 export class ProjectSettingsService extends HttpClient {
@@ -9,6 +9,11 @@ export class ProjectSettingsService extends HttpClient {
   /** The PC only. Replaces the list. */
   async setCopyFiles(id: Id, files: string[]): Promise<void> {
     await this.call('setCopyFiles', { params: { id }, body: { files } });
+  }
+
+  /** The PC only. Replaces both lists. A computer that is left out deletes its copy. `gates` null: the usual ones. */
+  async setHelpers(id: Id, helpers: ProjectHelper[], gates: string[] | null): Promise<void> {
+    await this.call('setProjectMachines', { params: { id }, body: { helpers, helperGates: gates } });
   }
 
   /** The PC only. Ignored files a new worktree might need. */
