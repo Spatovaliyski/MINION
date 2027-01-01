@@ -154,6 +154,14 @@ describe('the helpers of a project', () => {
     expect(store.read.project('p1')).not.toHaveProperty('helpers');
   });
 
+  it('has every helper delete a project that another computer decides about now', () => {
+    const store = linked('m1', 'm2');
+    store.tx(w => w.setProjectHelpers('p1', ['m1', 'm2'].map(machineId => ({ machineId, sendIgnoredFiles: true })), NOW));
+    store.tx(w => w.releaseHelpers('p1', 1, NOW));
+    expect(store.read.projectHelpers('p1')).toEqual([]);
+    for (const machineId of ['m1', 'm2']) expect(store.read.forgets(machineId)).toEqual([{ machineId, projectId: 'p1', taskId: null, epoch: 1, why: 'moved', createdAt: NOW }]);
+  });
+
   it('has a helper delete what it no longer needs, until it says so', () => {
     const store = linked('m1', 'm2');
     const share = (...ids: string[]) => store.tx(w => w.setProjectHelpers('p1', ids.map(machineId => ({ machineId, sendIgnoredFiles: false })), NOW));

@@ -1,4 +1,4 @@
-import { handoverRowSchema, LEAD_ROLE, MAX_NOTES, OrcError, roleOf, taskIdOf, type HandoverRow, type Id, type Sender, type Sha } from '@orc/contracts';
+import { handoverRowSchema, isTaskOver, LEAD_ROLE, MAX_NOTES, OrcError, roleOf, taskIdOf, type HandoverRow, type Id, type Sender, type Sha } from '@orc/contracts';
 
 /**
  * Whether the rows of a project belong together. They come from a computer that may be in the wrong hands, and some of them later become
@@ -27,6 +27,7 @@ export interface CheckedTask {
   branch: string | null;
   baseSha: Sha | null;
   headSha: Sha | null;
+  isOpen: boolean;
 }
 
 export interface CheckedRows {
@@ -113,7 +114,7 @@ export const createRowCheck = ({ projectId, baseBranch, isBranchOf, isTaken }: R
         if (headSha !== null && baseSha === null) fail('it has commits that build on nothing');
         if (dependsOn.includes(id)) fail('it waits for itself');
         later.push(...dependsOn.map(other => ({ kind: 'task' as const, id: other })), ...(submission ? [{ kind: 'turn' as const, id: submission.turnId }] : []));
-        tasks.push({ id, title, branch, baseSha, headSha });
+        tasks.push({ id, title, branch, baseSha, headSha, isOpen: !isTaskOver(row.state) });
         return;
       }
       case 'session':

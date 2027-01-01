@@ -57,7 +57,8 @@ const problemOf = (error: unknown): HandoverProblem => {
   if (problem !== undefined) return problem;
   if (reason === 'disk') return 'disk';
   if (reason === 'moved' || reason === 'checked_out' || reason === 'ref' || reason === 'shallow') return 'folder';
-  return reason === undefined ? 'failed' : 'data';
+  // Refused by the check of the rows, whose reason is in the log.
+  return reason === undefined && !(error instanceof OrcError && error.code === 'invalid') ? 'failed' : 'data';
 };
 
 /** Thrown to take back what was only tried. */
@@ -342,6 +343,13 @@ export const createArriving = ({ core, git, readConfig, sessions, steps, folder,
     const tips = [begun.base, ...begun.heads.map(({ sha }) => sha)];
     const named = rows.tasks.flatMap(({ baseSha, headSha }) => [baseSha, headSha].filter(sha => sha !== null));
     if ((await git.notIn(given, tips, named)).size > 0) throw wrong('A task names commits that did not come');
+    // The owner is asked about `headSha`, so no work may go on with other commits than that.
+    const heads = new Map(begun.heads.map(({ taskId, sha }) => [taskId, sha]));
+    const ahead = await git.notIn(given, [begun.base], [...heads.values()]);
+    for (const { id, headSha, isOpen } of rows.tasks) {
+      const tip = heads.get(id);
+      if (isOpen && tip !== undefined && headSha !== tip && (headSha !== null || ahead.has(tip))) throw wrong('A branch has commits that its task does not name');
+    }
     signal.throwIfAborted();
     const before = await refAt(taskRef(begun.baseBranch));
     if (before !== null && !(await git.isAncestor(given, before, begun.base))) throw wrongFolder('The branch of the project has other commits in this folder');
@@ -437,14 +445,19 @@ export const createArriving = ({ core, git, readConfig, sessions, steps, folder,
     }
   };
 
+  /** Once nothing else works with its folder. The app waits for it before it ends. */
+  const after = (id: Id, tidy: () => Promise<void>): void => {
+    const done = (working.get(id)?.done ?? Promise.resolve()).then(() => quietly(tidy())).finally(() => void (working.get(id)?.done === done && working.delete(id)));
+    working.set(id, { stop: new AbortController(), done });
+  };
+
   const take: Arriving['take'] = (id, release) => {
     const handover = need(read.handover(id), 'handover');
     const { projectId, machineId, rootPath, epoch } = handover;
     const staging = stagingFor(handover);
     const manifest = staging.read();
     const config = manifest?.config ?? null;
-    if (handover.state !== 'prepared' || rootPath === null || config === null) console.error('DBG', handover.state, rootPath, JSON.stringify(manifest), staging.root, existsSync(staging.root)&&readdirSync(staging.root));
- if (handover.state !== 'prepared' || rootPath === null || config === null) throw new OrcError('conflict', 'This project has not arrived here');
+    if (handover.state !== 'prepared' || rootPath === null || config === null) throw new OrcError('conflict', 'This project has not arrived here');
     const pictures = newIds(staging, 'pictures');
     const runs = newIds(staging, 'logs');
     const brought: string[] = [];
@@ -477,17 +490,15 @@ export const createArriving = ({ core, git, readConfig, sessions, steps, folder,
       throw error;
     }
     log('info', 'This computer is the main one of another project now', { projectId, machineId, epoch });
-    void quietly(platform.removeDir(staging.root, folder));
+    after(id, () => platform.removeDir(staging.root, folder));
   };
 
   const drop: Arriving['drop'] = id => {
     const handover = need(read.handover(id), 'handover');
     coming.get(id)?.current?.file.close();
     coming.delete(id);
-    const work = working.get(id);
-    work?.stop.abort();
-    const done = (work?.done ?? Promise.resolve()).then(() => quietly(clean(handover))).finally(() => void (working.get(id)?.done === done && working.delete(id)));
-    working.set(id, { stop: new AbortController(), done });
+    working.get(id)?.stop.abort();
+    after(id, () => clean(handover));
   };
 
   return {

@@ -242,11 +242,12 @@ export const storeArrived = (sql: Sql, rows: Iterable<HandoverRow>, arrival: Arr
   };
 
   const addTask = ({ row: _, dependsOn, goalId, ...task }: Row<'task'>): void => {
-    const isOpen = !OVER.has(task.state);
-    tasksTable.insert(sql, { ...task, projectId, fromHelper: isOpen, runEpoch: (epochs.get(task.id) ?? 0) + 1 });
+    // Without commits there is nothing that the owner could look at, and nothing to wait for.
+    const isForeign = !OVER.has(task.state) && task.headSha !== null;
+    tasksTable.insert(sql, { ...task, projectId, fromHelper: isForeign, runEpoch: (epochs.get(task.id) ?? 0) + 1 });
     if (goalId !== null) sql.run('UPDATE tasks SET goal_id = @goalId WHERE id = @id', { id: task.id, goalId });
     // Nobody has approved this work here, whoever made it there.
-    if (isOpen) sql.run('INSERT INTO task_makers (task_id, machine_id) VALUES (@id, @machineId)', { id: task.id, machineId });
+    if (isForeign) sql.run('INSERT INTO task_makers (task_id, machine_id) VALUES (@id, @machineId)', { id: task.id, machineId });
     if (dependsOn.length > 0) waiting.push({ id: task.id, dependsOn });
   };
   const addDependencies = (): void => {

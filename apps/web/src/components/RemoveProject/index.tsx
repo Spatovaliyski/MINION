@@ -29,7 +29,7 @@ export function RemoveProject({ project, open, onClose }: RemoveProject.Props) {
         </>
       }
     >
-      <p>{t('projectSettings.remove.stays')}</p>
+      <p>{t(project.main?.state === 'elsewhere' ? 'projectSettings.remove.stays_copy' : 'projectSettings.remove.stays')}</p>
     </Dialog>
   );
 }

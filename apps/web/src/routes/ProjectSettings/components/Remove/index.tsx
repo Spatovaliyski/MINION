@@ -13,7 +13,7 @@ export function Remove({ titleId, project }: Remove.Props) {
   return (
     <Group titleId={titleId} title={t('projectSettings.remove.title')}>
       <div>
-        <Row label={t('projectSettings.remove.row', { name: project.name })} hint={t('projectSettings.remove.hint', { folder: project.rootPath })}>
+        <Row label={t('projectSettings.remove.row', { name: project.name })} hint={t(project.main?.state === 'elsewhere' ? 'projectSettings.remove.hint_copy' : 'projectSettings.remove.hint', { folder: project.rootPath })}>
           <Button kind="danger" onClick={() => setConfirming(true)}>
             {t('projectSettings.remove.action')}
           </Button>

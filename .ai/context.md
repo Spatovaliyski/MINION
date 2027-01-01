@@ -71,6 +71,14 @@ Each turn there is one job with its own `runEpoch`, made in the transaction that
 
 What a helper hears or an agent there reads never names another computer, and never has notes for all projects.
 
+## How a project moves to another main
+
+`link/handover.ts` stores each step on both sides. `link/departing.ts` is the old main: it waits for work to end, then sends the commits, the rows (`packages/db/src/moving.ts`), pictures and logs. `link/arriving.ts` is the new main: all of it waits in `link/<computer>/handover-*`, outside the database, until every row, file and commit was checked and an import was tried. Rows come from a computer that may be in the wrong hands, so the importer sets itself whatever could be believed or run.
+
+One step counts: `released`. The old main stores it in one transaction with a signed release (`link/releases.ts`) and with giving the project up (`link/stepDown.ts`). The new main imports only with that release, which names the sum of all that came. Everything before can be cancelled, and the project stays where it was. After it there can be a moment without a main, and never one with two that hear of each other.
+
+`projects.main_state` says who decides, and `needMainProject` in `emit.ts` guards every change. `link/mains.ts` shows the signed steps at every connection, before anything else: whoever was away or comes from a backup steps down. When the owner took a project back (`recoverMain`) and the other computer had taken it after all, both rest in `conflict` until the owner chooses.
+
 ## Not part of this repository
 
 The agents themselves and what they cost, see `.ai/external.md`. MINION has no server of its own: everything runs on the owner's computer.

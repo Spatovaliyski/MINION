@@ -99,7 +99,8 @@ describe('a project that another computer decides about', () => {
       setMain(state);
       const before = store.read.latestSeq();
       const answers = await Promise.all(
-        Object.entries(inputs).flatMap(([name, list]) => list.map(async input => [name, (await browser.ask(name as RouteName, input as never)).json.error?.code])),
+        // What is only a copy to read can be taken out of the app.
+        Object.entries(inputs).filter(([name]) => name !== 'removeProject' || state !== 'elsewhere').flatMap(([name, list]) => list.map(async input => [name, (await browser.ask(name as RouteName, input as never)).json.error?.code])),
       );
       expect(answers).toEqual(answers.map(([name]) => [name, 'rule_broken']));
       expect(store.read.latestSeq()).toBe(before);

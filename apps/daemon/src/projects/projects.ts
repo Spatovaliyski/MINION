@@ -187,7 +187,8 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
         // A copy to read can go too. That changes nothing on the computer that decides about it.
         if (needProject(store.read, id).mainState !== 'elsewhere') needMainProject(store.read, id);
         else if (store.read.handovers({ projectId: id, open: true }).length > 0) {
-          throw new OrcError('conflict', 'The other computer has not taken this project yet. Until then this may be the only copy');
+          const isGiven = store.read.handovers({ projectId: id, open: true }).some(({ direction }) => direction === 'out');
+          throw new OrcError('conflict', isGiven ? 'The other computer has not taken this project yet. Until then this may be the only copy' : 'This project is on its way back to this computer. Stop that first');
         }
         const at = clock();
         store.tx(w => {

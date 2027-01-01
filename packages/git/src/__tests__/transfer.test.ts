@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { transferProblem } from '../index.ts';
@@ -161,4 +161,32 @@ it('makes an empty copy without hooks of the owner, and only in an empty folder'
   expect(existsSync(path.join(folder, '.git/hooks'))).toBe(false);
   expect(readFileSync(path.join(folder, '.git/config'), 'utf8')).toMatch(/objectformat = sha256/i);
   await expect(git.makeCopy(folder, f.base)).rejects.toMatchObject({ code: 'conflict' });
+});
+
+describe('a project that stays', () => {
+  it('gets its base branch in an empty copy, with its files, and is moved only forward after that', async () => {
+    const newer = f.commit(f.repo, { 'newer.txt': 'x' });
+    const { data } = await send(f.repo, [newer]);
+    await receive(copy, { pack: one(data), refs: [{ ref: BASE_REF, head: newer, expected: null }], base: null });
+    expect(await git.settleBase(copy, 'main', f.base)).toEqual({ ok: true });
+    expect(f.raw(copy, 'symbolic-ref', 'HEAD')).toBe('refs/heads/main');
+    expect(f.raw(copy, 'status', '--porcelain')).toBe('');
+    expect(existsSync(path.join(copy, 'newer.txt'))).toBe(false);
+
+    f.put(copy, { 'newer.txt': 'of the owner' });
+    expect(await git.settleBase(copy, 'main', newer)).toMatchObject({ ok: false, why: 'dirty_checkout' });
+    expect(f.read(copy, 'newer.txt')).toBe('of the owner');
+    rmSync(path.join(copy, 'newer.txt'));
+    expect(await git.settleBase(copy, 'main', newer)).toEqual({ ok: true });
+    expect(f.read(copy, 'newer.txt')).toBe('x');
+    await expect(git.settleBase(copy, '-x', newer)).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it('says which commits some heads do not bring', async () => {
+    const side = f.commit(f.repo, { 'side.txt': 'x' });
+    const unknown = 'c'.repeat(40);
+    expect(await git.notIn(f.repo, [f.base], [f.base, side, unknown])).toEqual(new Set([side, unknown]));
+    expect(await git.notIn(f.repo, [side], [f.base, side])).toEqual(new Set());
+    await expect(git.notIn(f.repo, ['--all'], [side])).rejects.toMatchObject({ code: 'invalid' });
+  });
 });

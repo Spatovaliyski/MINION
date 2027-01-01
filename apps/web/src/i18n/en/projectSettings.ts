@@ -88,8 +88,10 @@ export default {
     title: 'Remove project',
     row: 'Take {{name}} out of MINION',
     hint: 'The folder {{folder}} and its Git repository stay.',
+    hint_copy: 'Only the copy on this computer goes. The folder {{folder}} and its Git repository stay, and so does the project on its main computer.',
     action: 'Remove project',
     question: 'Remove {{name}}?',
     stays: 'The folder and the Git repository stay as they are. The tasks and chats come back if you add the same folder again.',
+    stays_copy: 'Only the copy on this computer goes. On its main computer the project goes on as it is. The folder and the Git repository here stay too.',
   },
 };

@@ -3,11 +3,13 @@ import { Group } from 'components/Group';
 import { ManualRow } from 'components/ManualRow';
 import { SectionLayout } from 'components/SectionLayout';
 import { useEnvironment } from 'hooks/useEnvironment';
+import { useMachines } from 'hooks/useMachines';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 import { ProjectPage } from 'routes/Team/components/ProjectPage';
 import type { ProjectData } from 'utils/liveViews';
+import { isGivenUp } from 'utils/mainNeed';
 import { decidesHere } from 'utils/machines';
 import { Access } from './components/Access';
 import { Checks } from './components/Checks';
@@ -48,7 +50,11 @@ function ProjectSettings({ data }: { data: ProjectData }) {
   const hasNoManual = data.brain.manual === 'missing';
   // Another computer decides about it, so nothing else can be changed or is known here.
   const canDecide = decidesHere(project);
+  const { handovers } = useMachines();
+  // A copy can go without a word to its main. One that was not taken yet may be all there is of the project.
+  const canRemove = canDecide || (project.main?.state === 'elsewhere' && !handovers.some(handover => handover.projectId === project.id && isGivenUp(handover)));
   const isShown = (id: (typeof SECTIONS)[number]) => {
+    if (id === 'remove') return canRemove;
     if (!canDecide) return id === 'main' || id === 'tokens';
     return id === 'manual' ? hasNoManual : id === 'helpers' || id === 'main' ? LINK_ENABLED : true;
   };
@@ -106,7 +112,7 @@ function ProjectSettings({ data }: { data: ProjectData }) {
         {LINK_ENABLED && canDecide && <Helpers titleId="helpers" project={project} config={config} isLocal={isLocal} busy={busy} onSave={setHelpers} />}
         {canDecide && <Access titleId="access" project={project} isLocal={isLocal} busy={busy} onCopyFiles={setCopyFiles} />}
         <Tokens titleId="tokens" data={data} />
-        {canDecide && <Remove titleId="remove" project={project} />}
+        {canRemove && <Remove titleId="remove" project={project} />}
       </SectionLayout>
       {canDecide && <SaveBar fields={draft.changed.map(field => t(FIELDS[field]))} formId={formId} isValid={draft.isValid} busy={busy} onDiscard={draft.discard} />}
     </>

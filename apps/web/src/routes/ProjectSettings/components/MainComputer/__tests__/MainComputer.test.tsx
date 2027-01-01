@@ -96,6 +96,31 @@ describe('choosing the main computer', () => {
   });
 });
 
+describe('removing a project that another computer decides about', () => {
+  const removal = () => screen.queryByRole('region', { name: 'projectSettings.remove.title' });
+
+  it('should take away the copy here, and say that only this goes', async () => {
+    const daemon = await open({ o: elsewhere, moves: [handover({ state: 'done' })], answers: { 'DELETE /api/projects/p1': { ok: true } } });
+    expect(screen.getByRole('link', { name: 'projectSettings.nav.remove' })).toBeTruthy();
+    expect(within(removal()!).getByText('projectSettings.remove.hint_copy')).toBeTruthy();
+
+    await press('projectSettings.remove.action', within(removal()!));
+    expect(dialog().getByText('projectSettings.remove.stays_copy')).toBeTruthy();
+    await press('projectSettings.remove.action', dialog());
+    expect(daemon.changes().map(({ call }) => call)).toEqual(['DELETE /api/projects/p1']);
+  });
+
+  it.each<[string, Parameters<typeof open>[0]]>([
+    ['the other computer has not taken yet', { o: elsewhere, moves: [handover({ state: 'released' })] }],
+    ['arrived and was not confirmed', { o: { main: { state: 'arrived', machineId: 'm1', epoch: 2 } } }],
+    ['two computers claim', { o: { main: { state: 'conflict', machineId: 'm1', epoch: 2 } } }],
+  ])('should not be offered for one that %s', async (_, o) => {
+    await open(o);
+    expect(removal()).toBeNull();
+    expect(screen.queryByRole('link', { name: 'projectSettings.nav.remove' })).toBeNull();
+  });
+});
+
 describe('a move that goes on', () => {
   const moving = { main: { state: 'moving', machineId: 'm1', epoch: 1 } } as const;
 
@@ -146,7 +171,7 @@ describe('a project whose main computer is another one', () => {
     expect(region().getByText('MacBook')).toBeTruthy();
     expect(screen.getByText('mainComputer.strip.elsewhere')).toBeTruthy();
     expect(region().queryByRole('button', { name: 'mainComputer.elsewhere.recover' })).toBeNull();
-    for (const name of ['projectSettings.remove.title', 'linked.project.title', 'projectSettings.merge.title']) expect(screen.queryByRole('region', { name })).toBeNull();
+    for (const name of ['linked.project.title', 'projectSettings.merge.title']) expect(screen.queryByRole('region', { name })).toBeNull();
   });
 
   it('should lead to unlinking first while the other one is only away', async () => {
