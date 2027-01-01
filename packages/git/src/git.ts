@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { lstat, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { APP_NAME, APP_SLUG, OrcError, type GitPort, type Platform, type PushChoice, type Sha } from '@orc/contracts';
 import { clone, type CloneOptions, type CloneResult } from './clone.ts';
@@ -8,6 +8,7 @@ import { firstCommit, isUnborn, looseFiles, type FirstCommit, type LooseFiles } 
 import { copyIgnored, listCopyCandidates } from './ignored.ts';
 import { createSerializer } from './lock.ts';
 import type { WorktreeEntry } from './parse.ts';
+import { pagePlace, type PagePlace } from './page.ts';
 import { push, pushPlace, type PushOptions, type PushPlace, type PushResult } from './push.ts';
 import { folderKey } from './paths.ts';
 import { createRunner, failure, WRITE_TIMEOUT_MS, type SafeSession, type Session, SHA } from './runner.ts';
@@ -43,10 +44,19 @@ export interface Git extends GitPort {
    * Never once a worker has begun to resolve conflicts, because it drops what the worker did.
    */
   undoMerge(cwd: string, base: Sha): Promise<void>;
+  /**
+   * Merges the commit `onto` into the commit `sha`, as `mergeBaseInto` does, but touches no branch and no
+   * folder. `sha` itself when it has all of `onto` already.
+   */
+  mergeCommits(repo: string, sha: Sha, onto: Sha, message: string): Promise<{ ok: true; sha: Sha } | { ok: false }>;
   /** Into an empty folder, from an address that `cloneAddressProblem` allows. Never asks for anything. */
   clone(address: string, folder: string, options: CloneOptions): Promise<CloneResult>;
   /** Where this branch would be pushed to. Asks no remote, so it says what this computer knows. */
   pushPlace(repo: string, branch: string): Promise<PushPlace>;
+  /** Where a browser shows this repository, by the remote that `branch` follows, or else the first one. Asks no remote. */
+  pagePlace(repo: string, branch: string): Promise<PagePlace>;
+  /** Whether `dir` is a worktree of `repo` still. Without `dir`: whether `repo` is the top folder of a repository still. */
+  isFolderOf(repo: string, dir?: string): Promise<boolean>;
   /** The newest `limit` commits that `to` has and `from` lacks, newest first, and how many there are. All of `to` when `from` is null. */
   unpushed(repo: string, from: Sha | null, to: Sha, limit: number): Promise<{ commits: { sha: Sha; parents: Sha[]; subject: string }[]; count: number }>;
   /** The only thing here that sends anything away. Exactly what the owner was shown, never with force. Never asks for anything. */
@@ -185,6 +195,18 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
     pushPlace: (repo, branch) => {
       requireBranch(branch);
       return pushPlace(runner, repo, branch);
+    },
+    pagePlace: (repo, branch) => {
+      requireBranch(branch);
+      return pagePlace(runner, repo, branch);
+    },
+    isFolderOf: async (repo, dir) => {
+      const project = await runner.open(repo).catch(ifNotFound);
+      if (project === null || dir === undefined) return project !== null;
+      // A link in its place could lead anywhere, and an agent can make one.
+      if ((await lstat(dir).catch(() => null))?.isDirectory() !== true) return false;
+      const worktree = await runner.open(dir).catch(ifNotFound);
+      return worktree !== null && worktree.linked && worktree.repoKey === project.repoKey;
     },
     push: (repo, branch, choice, options) => {
       requireBranch(branch);
@@ -427,6 +449,16 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
         if (conflicts.length > 0) return { ok: false, conflicts };
         const failed = failure('merge the base branch', merge);
         throw isHeldOpen(merge.stderr) ? new OrcError('busy', `Another program holds files open in ${session.root}. ${failed.message}`) : failed;
+      }),
+
+    mergeCommits: (repo, sha, onto, message) =>
+      write(repo, async session => {
+        requireSha(sha, onto);
+        if (await isAncestor(session, onto, sha)) return { ok: true, sha };
+        const merge = await session.run(['merge-tree', '--write-tree', '--no-messages', '--name-only', sha, onto], { ...WRITE, allow: [1] });
+        if (merge.code !== 0) return { ok: false };
+        const commit = await session.run(['commit-tree', merge.stdout.trim(), '-p', sha, '-p', onto], { input: message });
+        return { ok: true, sha: commit.stdout.trim() };
       }),
 
     undoMerge: (cwd, base) =>

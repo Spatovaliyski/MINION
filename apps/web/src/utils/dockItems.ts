@@ -1,4 +1,5 @@
 import type { AgentAddress, ApprovalView, Id, Ms, QuestionView, TaskView } from '@orc/contracts';
+import { isDangerous } from './attention';
 import type { OverviewData } from './liveViews';
 import { ownerNeed, type OwnerNeed } from './ownerNeed';
 
@@ -26,10 +27,10 @@ export const questionKey = ({ id }: Pick<QuestionView, 'id'>): string => `questi
 
 const isOfAgent = ({ detail }: ApprovalView): boolean => detail.kind !== 'merge' && detail.kind !== 'push';
 
-/** What stops a running agent comes first, then what keeps work from going on, then what already stands still. Lower is earlier. */
+/** A dangerous command comes before all else. What stops a running agent is next, then what keeps work from going on, then what already stands still. Lower is earlier. */
 export const urgencyOf = (item: DockItem): number => {
-  if (item.kind === 'approval') return isOfAgent(item.approval) ? 0 : 2;
-  return item.kind === 'question' ? 1 : 3;
+  if (item.kind === 'approval') return isDangerous(item.approval) ? 0 : isOfAgent(item.approval) ? 1 : 3;
+  return item.kind === 'question' ? 2 : 4;
 };
 
 /** `chat`: null for the Manager's, where the owner looks for all of the project. */

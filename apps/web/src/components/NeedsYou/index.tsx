@@ -145,6 +145,7 @@ const taskIdOf = (item: Attention): Id | null => {
     case 'close':
     case 'declined':
       return item.task.id;
+    case 'danger':
     case 'approval':
       return item.approval.taskId;
     case 'hold':
@@ -161,6 +162,7 @@ const createdAt = (item: Attention): number | null => {
   switch (item.kind) {
     case 'question':
       return item.question.createdAt;
+    case 'danger':
     case 'approval':
       return item.approval.createdAt;
     case 'task':
@@ -189,6 +191,7 @@ function Body({ item, overview }: { item: Attention; overview: OverviewData }) {
       );
     case 'question':
       return <QuestionCard question={item.question} />;
+    case 'danger':
     case 'approval':
       return <ApprovalCard approval={item.approval} />;
     case 'task':

@@ -614,7 +614,7 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
           gateRuns: many(
             gateRunsTable.decode,
             `${GATE_RUNS} JOIN tasks t ON t.id = g.task_id
-             WHERE t.project_id = @projectId AND g.commit_sha IN (t.head_sha, t.merge_sha) ORDER BY g.started_at, g.rowid`,
+             WHERE t.project_id = @projectId AND g.commit_sha IN (t.head_sha, t.merge_sha, t.stack_sha) ORDER BY g.started_at, g.rowid`,
             { projectId },
           ).map(gateRunViewOf),
           queuedMessages: many(

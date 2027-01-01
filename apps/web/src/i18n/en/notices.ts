@@ -2,6 +2,7 @@ import type { NoticeKind } from 'utils/notices';
 
 export default {
   title: {
+    danger: 'A dangerous command was stopped',
     question: 'An agent has a question',
     approval: 'Waiting for your approval',
     task: 'A task stopped',
@@ -24,6 +25,8 @@ export default {
   goals_other: '{{count}} goals are done',
   also_goals_one: 'A goal is also done',
   also_goals_other: '{{count}} goals are also done',
+  also_needs_one: '1 more thing to look at',
+  also_needs_other: '{{count}} more things to look at',
   test_title: 'Notifications are on',
   test_body: 'You get one when something needs you or a goal is done.',
   setting: {

@@ -3,7 +3,16 @@ import { attentionList } from '../attention';
 
 const keys = (o: Parameters<typeof overview>[0], block: Parameters<typeof attentionList>[1] = null) => attentionList(overview(o), block).map(item => item.key);
 
+const dangerous = approval({ id: 'bad', detail: { kind: 'command', command: 'rm -rf /', cwd: null, danger: { isCertain: true, why: 'system', target: '/' } } });
+
 describe('attentionList', () => {
+  it('should put a dangerous command before all else, and one that nobody can judge with the approvals', () => {
+    const unclear = approval({ detail: { kind: 'command', command: 'rm -rf $X', cwd: null, danger: { isCertain: false, why: 'unknown_target', target: '$X' } } });
+
+    expect(keys({ approvals: [unclear, dangerous], questions: [question()] }, { code: 'resources', text: 'Disk below 10 GB', until: null })).toEqual(['approval:bad', 'machine', 'question:q1', 'approval:ap1']);
+    expect(attentionList(overview({ approvals: [unclear, dangerous] }), null).map(({ kind }) => kind)).toEqual(['danger', 'approval']);
+  });
+
   it('should be empty when nothing waits for the owner', () => {
     expect(keys({ tasks: [task(), task({ id: 't2', state: 'running' })] })).toEqual([]);
   });

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AgentEvent, Approve, DoneEvent, ProviderAccount, TurnRequest } from '@orc/contracts';
+import type { AgentEvent, Approve, CheckCommand, DoneEvent, ProviderAccount, TurnRequest } from '@orc/contracts';
 import { createClaudeProvider, type ClaudeOptions } from '../provider.ts';
 import { createTestPlatform } from './platform.ts';
 
@@ -12,7 +12,7 @@ export const KEY = 'sk-ant-api03-abcdefgh1234';
 
 const PASS = ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP', 'HOME', 'USERPROFILE'];
 
-export const createBench = (options: Partial<ClaudeOptions> = {}) => {
+export const createBench = (options: Partial<ClaudeOptions> = {}, checkCommand: CheckCommand = () => null) => {
   // Real path, because Windows can give the temp folder in its short 8.3 form.
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'orc-claude-')));
   const folder = (name: string) => {
@@ -31,7 +31,7 @@ export const createBench = (options: Partial<ClaudeOptions> = {}) => {
     commandSandbox: false,
     ...options,
     timing: { stopMs: 200, settleMs: 1000, signInPollMs: 20, confirmMs: 20, contextMs: 200, ...options.timing },
-  })({ platform, program: async () => program, scratchDir, log: (level, message, data) => void logs.push(`${level} ${message} ${JSON.stringify(data)}`) });
+  })({ platform, program: async () => program, scratchDir, checkCommand, log: (level, message, data) => void logs.push(`${level} ${message} ${JSON.stringify(data)}`) });
 
   const account: ProviderAccount = { id: 'acc', provider: 'claude', auth: 'subscription', homeDir: home };
   const stop = new AbortController();

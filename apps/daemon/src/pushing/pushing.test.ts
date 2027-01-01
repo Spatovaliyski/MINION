@@ -53,6 +53,22 @@ const merge = async (file: string, push?: PushChoice): Promise<Id> => {
 const settled = () => bench.until('nothing left to push', () => bench.store.read.push(PROJECT).state !== 'wanted' && bench.store.read.push(PROJECT).due === null);
 const mergeSha = (id: Id) => bench.task(id).mergeSha!;
 
+it('pushes several tasks that merge together once, all of them as its own work', async () => {
+  await start();
+  auto();
+  const ids = [await bench.submit({ files: { '1.txt': 'x' } }), await bench.submit({ files: { '2.txt': 'x' } }), await bench.submit({ files: { '3.txt': 'x' } })];
+  for (const id of ids) await bench.inState(id, 'review');
+  // From another computer, so the merges are real ones.
+  await bench.commit({ 'theirs.txt': 'x' });
+  await bench.repoGit('push', '--quiet', 'origin', 'main');
+  ids.forEach(bench.approve);
+  for (const id of ids) await bench.inState(id, 'merged');
+  await settled();
+  expect(await there()).toBe(await bench.base());
+  expect(request()).toBeUndefined();
+  expect(bench.logged.filter(entry => (entry as unknown[])[1] === 'Pushed')).toHaveLength(1);
+});
+
 describe('with "I approve and push"', () => {
   it('pushes nothing by itself, and says what waits, the commits of the owner among it', async () => {
     await start({ policy: 'auto' });

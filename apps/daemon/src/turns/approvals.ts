@@ -1,4 +1,5 @@
 import {
+  MAX_DANGEROUS_PER_TURN,
   mayUse,
   OrcError,
   type ApprovalDetail,
@@ -28,6 +29,8 @@ export interface AskingTurn {
   cwd: string;
   /** Aborts when the turn is over or told to stop. */
   signal: AbortSignal;
+  /** Ends the turn, because its agent tried too many dangerous things. */
+  stop(reason: string): void;
 }
 
 interface Waiting {
@@ -36,6 +39,14 @@ interface Waiting {
   rule: RememberedCommand | null;
   answer(answer: Answer): void;
 }
+
+const MAX_SHOWN = 200;
+
+const tooDangerous = (command: string): string => {
+  // First without its secrets: a cut one would no longer be recognised.
+  const text = redact(command).replace(/\s+/g, ' ').trim();
+  return `It was stopped, because it tried ${MAX_DANGEROUS_PER_TURN} dangerous commands in one turn. None of them ran without your permission. The last one: ${text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN - 1)}…` : text}`;
+};
 
 const isSame = (a: RememberedCommand, b: RememberedCommand): boolean => a.shell === b.shell && a.folder === b.folder && a.command === b.command;
 
@@ -50,6 +61,8 @@ export interface Approvals {
 /** Carries permission requests from a running turn to the owner and the answer back. */
 export const createApprovals = ({ store, clock, newId, log }: Core): Approvals => {
   const waiting = new Map<Id, Waiting>();
+  /** Dangerous requests of a running turn that the owner hasn't allowed. */
+  const dangerous = new Map<Id, Set<Id>>();
 
   /** False when somebody decided earlier. The first decision stands. */
   const resolve = (w: Writer, id: Id, status: Exclude<ApprovalStatus, 'pending'>, at: Ms): boolean => {
@@ -79,6 +92,15 @@ export const createApprovals = ({ store, clock, newId, log }: Core): Approvals =
       const id = newId();
       const { projectId } = turn.session;
       const rule = ruleFor(turn, detail);
+      const isDangerous = detail.kind === 'command' && detail.danger?.isCertain === true;
+      if (isDangerous) {
+        const tried = dangerous.get(turn.turnId) ?? new Set();
+        dangerous.set(turn.turnId, tried.add(id));
+        if (tried.size >= MAX_DANGEROUS_PER_TURN) {
+          turn.stop(tooDangerous(detail.command));
+          return 'deny';
+        }
+      }
       try {
         // Read each time, so that a deleted rule no longer counts.
         if (rule && store.read.isCommandAllowed(projectId, rule)) return 'allow';
@@ -107,9 +129,11 @@ export const createApprovals = ({ store, clock, newId, log }: Core): Approvals =
       });
       waiting.delete(id);
       if (over.aborted) expire(id);
+      if (answer === 'allow') dangerous.get(turn.turnId)?.delete(id);
       return answer;
     },
     expireTurn: (w, turnId, at) => {
+      dangerous.delete(turnId);
       for (const { id } of w.pendingApprovals({ turnId })) resolve(w, id, 'expired', at);
     },
     handlers: {

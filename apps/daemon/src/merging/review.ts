@@ -101,7 +101,7 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
     if (discarding.has(taskId)) throw new OrcError('busy', 'The folder of this task is being given back. Try again in a moment');
     // Left by an earlier version, or an answer to an old question: what the owner writes otherwise takes the task out of review.
     if (hasUnread(w, needTask(w, taskId))) throw new OrcError('conflict', "The worker of this task hasn't read the owner's last message yet. Request changes, so that it does");
-    step(w, taskId, { t: 'merge_approved' }, at, { patch: { mergeSha: null, mergeBaseSha: null, lastError: null } });
+    step(w, taskId, { t: 'merge_approved' }, at, { patch: { mergeSha: null, mergeBaseSha: null, stackSha: null, stackBaseSha: null, stackTopSha: null, lastError: null } });
   };
 
   const allow = (w: Writer, task: TaskRecord, approval: ApprovalRecord, at: Ms, push?: PushChoice): void => {

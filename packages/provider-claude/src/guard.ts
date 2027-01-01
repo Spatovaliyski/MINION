@@ -1,11 +1,12 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
-import { MCP_SERVER_NAME, namesGitFolder, type TurnAccess } from '@orc/contracts';
+import { DANGER_REASONS, MCP_SERVER_NAME, namesGitFolder, type CheckCommand, type CommandShell, type Danger, type TurnAccess } from '@orc/contracts';
 
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
 const FILE_WRITERS = ['Edit', 'Write', 'NotebookEdit'];
 const SEARCHES = ['Glob', 'Grep'];
-const COMMANDS = ['Bash', 'PowerShell'];
+const SHELLS = new Map<string, CommandShell>([['Bash', 'bash'], ['PowerShell', 'powershell']]);
+const COMMANDS = [...SHELLS.keys()];
 /** For the agent the owner works with directly. A worker has no use for them, and its brief says what it needs. */
 const WEB_TOOLS = ['WebSearch', 'WebFetch'];
 /**
@@ -17,7 +18,7 @@ export const toolsFor = (access: TurnAccess, isDirect = false): string[] =>
 
 export const TEAM_TOOLS = `mcp__${MCP_SERVER_NAME}__`;
 
-export type Verdict = { decision: 'deny' | 'ask'; reason: string } | null;
+export type Verdict = { decision: 'deny' | 'ask'; reason: string; danger?: Danger } | null;
 
 export interface GuardedTurn {
   access: TurnAccess;
@@ -31,21 +32,35 @@ export interface GuardedTurn {
   dataDir: string;
   /** Inside the app's folder. Claude Code puts long output there and tells the agent to read it. */
   tempDir: string;
+  checkCommand: CheckCommand;
 }
 
 const deny = (reason: string): Verdict => ({ decision: 'deny', reason });
 
+/** What is wrong with a command, in any mode. Throws when it can't be checked, and then it must not run. */
+export const dangerOf = (turn: GuardedTurn, tool: string, input: unknown, cwd: string | null): Danger | null => {
+  const shell = SHELLS.get(tool);
+  if (!shell) return null;
+  const command = typeof input === 'object' && input !== null && 'command' in input ? input.command : undefined;
+  if (typeof command !== 'string') throw new Error('The command is not a text');
+  const { root, tempDir, accountDir, isDirect = false } = turn;
+  return turn.checkCommand({ shell, command, cwd, root, tempDir, accountDir, isDirect });
+};
+
 /**
  * Sees every tool call, also those the permission mode allows by itself. Null means no objection.
- * It limits the file tools exactly. What a shell command writes can't be known from its text, so
- * that is left to the approval prompts and, on macOS, to the sandbox.
+ * It limits the file tools exactly. Of a shell command it knows only the text. So what looks destructive
+ * waits for the owner, and what a program does stays for the approval prompts and, on macOS, for the sandbox.
  */
-export const checkToolCall = async (turn: GuardedTurn, tool: string, input: unknown, cwd: string): Promise<Verdict> => {
+export const checkToolCall = async (turn: GuardedTurn, tool: string, input: unknown, shellCwd: string | null): Promise<Verdict> => {
+  const cwd = shellCwd ?? turn.root;
   if (tool.startsWith(TEAM_TOOLS)) return null;
   if (!toolsFor(turn.access, turn.isDirect).includes(tool)) return deny(`${tool} is not available here.`);
   const args = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
 
   if (COMMANDS.includes(tool)) {
+    const danger = dangerOf(turn, tool, input, shellCwd);
+    if (danger) return { decision: 'ask', reason: `MINION stopped this command: ${DANGER_REASONS[danger.why]}.`, danger };
     const mentionsGitData = typeof args.command === 'string' && namesGitFolder(args.command);
     return turn.access === 'write' && mentionsGitData ? { decision: 'ask', reason: 'The command names the .git folder.' } : null;
   }

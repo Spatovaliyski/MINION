@@ -79,6 +79,8 @@ export function ApprovalMenu({ project, isFolding = false }: ApprovalMenu.Props)
         }
       >
         <p>{t('approvals.confirm.warning')}</p>
+        <p>{t('approvals.confirm.check')}</p>
+        <p>{t('approvals.confirm.limits')}</p>
       </Dialog>
     </>
   );

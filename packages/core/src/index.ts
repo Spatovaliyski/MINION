@@ -1,4 +1,5 @@
 // Pure: no I/O, no clock and no random numbers. Every time and every random value is passed in.
+export { createCommandCheck, type Surroundings } from './danger/index.ts';
 export { clockTime } from './format.ts';
 export { renderHandoff, systemHandoff } from './handoff.ts';
 export { buildInstructions, type Relations, type RepoRules } from './instructions.ts';
@@ -18,6 +19,7 @@ export { createRanges, tasksOfCommits, type CommitRange, type GraphCommit } from
 export { clip, oneLine, quote } from './quote.ts';
 export { rememberable } from './remember.ts';
 export { schedule } from './schedule.ts';
+export { stackOn, stackPart, wholeStack, type Stacked } from './stack.ts';
 export { startFailure } from './start-failure.ts';
 export {
   leadPauseReason,

@@ -12,7 +12,7 @@ What it does for its owner, and why: `docs/PLAN.md`. The packages and who change
 | `apps/daemon/src/access` | Paired devices, one-time codes, tokens |
 | `apps/daemon/src/phone`, `apps/daemon/src/home` | The doors for other devices: over Tailscale, and in the home network |
 | `apps/daemon/src/accounts` | Sign-in, limits and checks of Claude and Codex accounts |
-| `apps/daemon/src/turns` | The dispatcher starts what may run, the runner carries out one turn, approvals |
+| `apps/daemon/src/turns` | The dispatcher starts what may run, the runner carries out one turn, approvals. `danger.ts` gives the check of commands in `packages/core/src/danger` what it has to know of this computer |
 | `apps/daemon/src/lead` | Conversations without a task: the Manager's, those with other roles, the one agent without a team |
 | `apps/daemon/src/tasks` | Tasks, their workers, questions, reports, holds |
 | `apps/daemon/src/team` | The tools that agents call, behind `packages/mcp` |
@@ -38,7 +38,7 @@ What it does for its owner, and why: `docs/PLAN.md`. The packages and who change
 3. The worker runs in its own worktree, one turn after another, through a `ProviderAdapter` (`packages/contracts/src/provider.ts`).
 4. It submits. The daemon commits, not the agent, and runs the gates in a fresh worktree (`apps/daemon/src/merging/verify.ts`, with `packages/gates`).
 5. `apps/daemon/src/merging/flags.ts` marks what needs the owner. The Manager or the owner reviews exactly that commit.
-6. `apps/daemon/src/merging/merge.ts` merges it with the latest base branch, and runs the gates again only when that gave a new commit.
+6. `apps/daemon/src/merging/merge.ts` merges it with the latest base branch, and runs the gates again only when that gave a new commit. When several tasks of a project are ready, `apps/daemon/src/merging/stacks.ts` merges them on top of each other, checks the last merge once and lands all of them. Which part of a stack comes next is decided in `packages/core/src/stack.ts`.
 
 What each state leads to: "States of a task" in `docs/PLAN.md`, decided in `packages/core/src/transition.ts`.
 

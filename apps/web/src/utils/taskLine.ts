@@ -32,14 +32,38 @@ const isChecking = ({ id }: Pick<TaskView, 'id'>, gateRuns: readonly GateRunView
 const holdOf = ({ id, state }: TaskView, holds: readonly HoldView[]): HoldView | undefined =>
   holds.find(hold => (hold.taskId === id || hold.taskId === null) && (state === 'merging' || hold.kind === 'owner_paused' || hold.kind === 'owner_testing'));
 
-/** The one whose turn it is to merge, if that isn't this one: a project merges one task at a time. */
-const mergesFirst = (task: TaskView, { tasks, gateRuns, holds, approvals }: Views): TaskView | undefined => {
-  // One that waits for the owner lets the others pass.
-  const others = tasks.filter(
-    other => other.id !== task.id && other.state === 'merging' && !holdOf(other, holds) && !approvals.some(approval => approval.taskId === other.id),
+/** The tasks whose merge into the project is checked right now, with that check. One, or several on top of each other. */
+const mergingNow = ({ tasks, gateRuns }: Pick<Views, 'tasks' | 'gateRuns'>): { round: TaskView[]; run: GateRunView | undefined } => {
+  const merging = tasks.filter(({ state }) => state === 'merging');
+  const last = merging.find(task => isChecking(task, gateRuns));
+  if (!last) return { round: [], run: undefined };
+  const run = isChecking(last, gateRuns);
+  const round = [last];
+  // Downwards: what lies above it in the stack is not part of this check.
+  for (let at: TaskView | undefined = run?.sha === last.stackSha ? last : undefined; at && round.length <= merging.length; ) {
+    const base: string | null = at.stackBaseSha;
+    at = merging.find(task => task.stackSha === base);
+    if (at) round.push(at);
+  }
+  return { round, run };
+};
+
+/** The ones that merge before this one, which joins the next round. Empty when nothing is before it. */
+const mergesFirst = (task: TaskView, views: Views): TaskView[] => {
+  const { round } = mergingNow(views);
+  if (round.length > 0) return round.some(({ id }) => id === task.id) ? [] : round;
+  if (task.mergeSha !== null || task.stackSha !== null) return [];
+  // One that waits for the owner lets the others pass. A merge commit is made only when a task is in a round.
+  const first = views.tasks.find(
+    other =>
+      other.id !== task.id &&
+      other.state === 'merging' &&
+      (other.mergeSha !== null || other.stackSha !== null) &&
+      !holdOf(other, views.holds) &&
+      !views.approvals.some(approval => approval.taskId === other.id),
   );
-  // A merge commit is made only when it is a task's turn.
-  return others.find(other => isChecking(other, gateRuns)) ?? (task.mergeSha === null ? others.find(other => other.mergeSha !== null) : undefined);
+  if (!first) return [];
+  return first.stackTopSha === null ? [first] : views.tasks.filter(other => other.state === 'merging' && other.stackTopSha === first.stackTopSha);
 };
 
 /**
@@ -63,9 +87,16 @@ export const waitOf = (task: TaskView, views: Views, system: SystemView | null, 
     const reason = `board.wait.${hold.kind}`;
     return [hold.expiresAt === null ? { key: reason } : { key: `${reason}_until`, values: { time: formatUntil(hold.expiresAt, now) } }];
   }
-  const first = task.state === 'merging' ? mergesFirst(task, views) : undefined;
-  if (first) return [{ key: 'board.wait.turn', values: { title: first.title } }];
-  if (task.wait.length > 0) return waitLines(task.wait, now);
+  if (task.state === 'merging') {
+    if (mergingNow(views).round.some(({ id }) => id === task.id)) return [];
+    const first = mergesFirst(task, views);
+    if (first.length === 1) return [{ key: 'board.wait.turn', values: { title: first[0]!.title } }];
+    if (first.length > 1) return [{ key: 'board.wait.turn_many', values: { count: String(first.length) } }];
+  }
+  // A round has one check, and what that waits for is stored with one of its tasks.
+  const partner = task.stackTopSha === null ? undefined : views.tasks.find(other => other.state === 'merging' && other.stackTopSha === task.stackTopSha && other.wait.length > 0);
+  const { wait } = task.wait.length > 0 ? task : (partner ?? task);
+  if (wait.length > 0) return waitLines(wait, now);
   // The numbers of the computer come a little later or earlier than the task.
   if (system?.resourceBlock) return [{ text: system.resourceBlock.text }];
   const worker = system?.slots.worker;
@@ -103,11 +134,16 @@ export const taskLine = (task: TaskView, need: OwnerNeed | null, views: Views, s
       return [{ key: 'board.line.starting' }];
     case 'running':
       return [task.progressNote ? { text: task.progressNote } : { key: 'board.line.working' }];
-    case 'verifying':
-    case 'merging': {
+    case 'verifying': {
       const running = isChecking(task, views.gateRuns);
-      const line = task.state === 'merging' ? 'board.line.merging' : 'board.line.checking';
-      return [running ? { key: `${line}_now`, values: { name: running.gate } } : { key: line }];
+      return [running ? { key: 'board.line.checking_now', values: { name: running.gate } } : { key: 'board.line.checking' }];
+    }
+    case 'merging': {
+      const { round, run } = mergingNow(views);
+      if (!run || !round.some(({ id }) => id === task.id)) return [{ key: 'board.line.merging' }];
+      const others = round.length - 1;
+      if (others === 0) return [{ key: 'board.line.merging_now', values: { name: run.gate } }];
+      return [{ key: others === 1 ? 'board.line.merging_with_one' : 'board.line.merging_with', values: { name: run.gate, count: String(others) } }];
     }
     case 'review':
       return [{ key: 'board.line.review' }];

@@ -7,6 +7,7 @@ import { OrcError, type GateDef, type GatePhase, type GateRunRecord, type GateSt
 import type { Core } from '../core.ts';
 import { redact } from '../redact.ts';
 import { cutStart } from '../tasks/text.ts';
+import { createExclusive } from './exclusive.ts';
 import type { Folders } from './folders.ts';
 import { logFolder, logPathOf } from './logs.ts';
 import { findMissingProgram } from './programs.ts';
@@ -78,6 +79,7 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
   const { core, git, gates, folders, slots } = parts;
   const { store, platform, clock, newId, dataDir } = core;
   const setup = createSetup({ platform });
+  const exclusive = createExclusive();
 
   /** The runs of one check. One ends in the transaction in which the next begins, so its slot is never free in between. */
   const createRuns = ({ taskId, phase, config }: CheckInput) => {
@@ -160,6 +162,7 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
     let before = result;
     for (const [i, gate] of config.gates.entries()) {
       const run = runs.next(gate.name, sha, before);
+      if (gate.exclusive && input.phase === 'verify') await exclusive.turn(signal);
       const options = { gateRunId: run.id, cwd: dir, env: { ...worktreeEnv }, logPath: run.logPath, signal };
       before = await runGateChecked(gates, gate, options, snapshotOf(dir));
       if (before.status === 'aborted') return { kind: 'aborted' };
@@ -189,6 +192,7 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
     const first = await slots.take({ taskId, projectId: project.id, phase, priority }, () => runs.next(PREPARATION, sha, null), signal);
     if (!first) return { kind: 'aborted' };
     const dirs: string[] = [];
+    const letOthers = phase === 'merge' && config.gates.some(gate => gate.exclusive) ? exclusive.merging() : null;
     try {
       return await check(input, runs, first, dirs, signal);
     } catch (error) {
@@ -197,6 +201,7 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
     } finally {
       // First the folders: with a full disk, storing the end fails until they are gone.
       await Promise.all(dirs.map(folders.giveBack));
+      letOthers?.();
       runs.end();
     }
   };

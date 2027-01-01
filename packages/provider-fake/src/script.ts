@@ -43,7 +43,7 @@ export type FakeStep =
   | { type: 'mcp'; tool: ToolName; input: Record<string, unknown>; saveAs?: string; required?: boolean }
   /** A real file inside `cwd`. Refused (tool line with ok: false) in a read-only turn. */
   | { type: 'write'; path: string; content: string }
-  /** Skipped as allowed in a `full` turn, where providers never ask. */
+  /** Skipped as allowed in a `full` turn, unless it is a command in which `checkCommand` finds something. */
   | { type: 'approval'; title: string; detail: TurnApprovalDetail; allowed?: FakeStep[]; denied?: FakeStep[] }
   | { type: 'quota'; windows: FakeWindow[] }
   /** The following steps end the turn. */

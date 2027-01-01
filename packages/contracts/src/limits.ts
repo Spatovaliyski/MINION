@@ -42,6 +42,11 @@ export const isStale = (observedAt: Ms, now: Ms): boolean => now - observedAt > 
 export const readingApplies = (reading: { observedAt: Ms; resetsAt: Ms | null }, now: Ms): boolean =>
   reading.resetsAt === null ? !isStale(reading.observedAt, now) : reading.resetsAt > now;
 
+// Commands ----------------------------------------------------------------
+
+/** An agent that asks for so many dangerous commands in one turn is stopped. One can be a mistake, and the owner allowing one doesn't count. */
+export const MAX_DANGEROUS_PER_TURN = 3;
+
 // Pictures ----------------------------------------------------------------
 
 /** Per message or task. */

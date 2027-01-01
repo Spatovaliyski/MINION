@@ -42,7 +42,7 @@ export interface ClaudeOptions {
 export const createClaudeProvider =
   (options: ClaudeOptions): CreateProvider =>
   (deps: ProviderDeps) => {
-    const { platform, scratchDir, log } = deps;
+    const { platform, scratchDir, checkCommand, log } = deps;
     const timing = { ...DEFAULT_TIMING, questionMs: 60_000, signInMs: 10 * 60_000, signInPollMs: 3000, confirmMs: CONFIRM_AFTER_MS, ...options.timing };
     const planLogin = options.allowClaudePlanLogin ?? true;
     // Where there is a sandbox, a write turn doesn't start without it (`failIfUnavailable`).
@@ -261,6 +261,7 @@ export const createClaudeProvider =
             windows,
             dataDir: platform.dataDir(),
             tempDir: tempDirOf(scratchDir, request.account),
+            checkCommand,
             prepare: async ({ account, env }) => {
               await running.ready;
               const [{ path }, apiKey] = await Promise.all([findProgram(), loadKey(account)]);

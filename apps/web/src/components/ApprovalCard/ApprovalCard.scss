@@ -10,6 +10,17 @@
   border-color: $color-warn-bar;
 }
 
+// Something that would do harm must not look like the usual questions.
+.danger {
+  border-color: $color-danger-bar;
+
+  .kind,
+  .bar,
+  .header > svg {
+    color: $color-danger-ink;
+  }
+}
+
 .header,
 .decided {
   display: flex;
@@ -135,6 +146,15 @@
   color: $color-ink-subtle;
   font-size: $font-sm;
   overflow-wrap: anywhere;
+}
+
+.target {
+  overflow-wrap: anywhere;
+
+  > code {
+    font-family: $font-family-mono;
+    font-size: $font-sm;
+  }
 }
 
 .text {

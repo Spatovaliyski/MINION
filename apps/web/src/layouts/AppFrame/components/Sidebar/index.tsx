@@ -1,5 +1,6 @@
 import { agentRoleOf, DIRECT_ROLE, LEAD_ROLE, type Id, type ProjectView, type SessionView } from '@orc/contracts';
 import classnames from 'classnames';
+import { useOpenItems } from 'components/OpenMenu/useOpenItems';
 import { RemoveProject } from 'components/RemoveProject';
 import { TaskState } from 'components/TaskState';
 import { IconButton } from 'components/ui/IconButton';
@@ -13,7 +14,7 @@ import { useShortcuts } from 'hooks/useShortcuts';
 import { useSidebar } from 'hooks/useSidebar';
 import { useWorkstation } from 'hooks/useWorkstation';
 import type { TFunction } from 'i18next';
-import { Bot, Folder, FolderOpen, Keyboard, MessageSquare, Plus, Search, Settings, SquarePen, Trash2, Workflow } from 'lucide-react';
+import { Bot, Folder, FolderOpen, Keyboard, MessageSquare, Plus, Search, Settings, SquareArrowOutUpRight, SquarePen, Trash2, Workflow } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink } from 'react-router';
@@ -199,6 +200,7 @@ function ProjectGroup({ isCurrent, ...props }: ProjectGroupProps & { isCurrent: 
   /** Null until the owner folds or unfolds it. */
   const [chosen, setChosen] = React.useState<boolean | null>(null);
   const [isRemoving, setRemoving] = React.useState(false);
+  const opening = useOpenItems(project);
   const row = React.useRef<HTMLDivElement>(null);
   // Only the project on screen starts unfolded, unless something is being looked for in all of them.
   const open = chosen ?? (isCurrent || search !== '');
@@ -236,7 +238,12 @@ function ProjectGroup({ isCurrent, ...props }: ProjectGroupProps & { isCurrent: 
             label={t('sidebar.project_actions', { name: project.name })}
             buttonClassName={cssClasses['menu-button']}
             contextRef={row}
-            items={[{ id: 'remove', label: t('projectSettings.remove.action'), icon: <Trash2 {...ICON} />, danger: true, onSelect: () => setRemoving(true) }]}
+            onOpen={opening.refresh}
+            items={[
+              // A list of its own, so that what is found later can't push the way to remove it under the pointer.
+              ...(opening.items.length > 0 ? [{ id: 'open', label: t('open.title'), icon: <SquareArrowOutUpRight {...ICON} />, items: opening.items }] : []),
+              { id: 'remove', label: t('projectSettings.remove.action'), icon: <Trash2 {...ICON} />, danger: true, onSelect: () => setRemoving(true) },
+            ]}
           />
         </div>
       </div>

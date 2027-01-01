@@ -3,6 +3,7 @@ import { AccountLine } from 'components/AccountLine';
 import { ApprovalCard } from 'components/ApprovalCard';
 import { Elapsed } from 'components/Elapsed';
 import { EmptyPlaceholder } from 'components/EmptyPlaceholder';
+import { OpenMenu } from 'components/OpenMenu';
 import { QuestionCard } from 'components/QuestionCard';
 import { ReviewSwitch } from 'components/ReviewSwitch';
 import { TaskState } from 'components/TaskState';
@@ -232,12 +233,15 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
           {/* What an earlier turn ran with isn't stored, so nothing is claimed about a finished task. */}
           {!over && <Model task={task} role={role} accounts={accounts} />}
           {since !== null && <Elapsed since={since} label={t('taskPanel.working_for')} />}
-          {sessionId && (
-            <Link className={cssClasses.conversation} to={paths.session(task.projectId, sessionId)}>
-              <MessageSquareText size={14} strokeWidth={1.75} aria-hidden />
-              {t('taskPanel.conversation')}
-            </Link>
-          )}
+          <span className={cssClasses.ways}>
+            {task.worktree !== null && <OpenMenu project={data.project} taskId={task.id} className={cssClasses.open} />}
+            {sessionId && (
+              <Link className={cssClasses.conversation} to={paths.session(task.projectId, sessionId)}>
+                <MessageSquareText size={14} strokeWidth={1.75} aria-hidden />
+                {t('taskPanel.conversation')}
+              </Link>
+            )}
+          </span>
         </div>
         {lines.map(line => {
           const text = lineText(line, t);
@@ -309,7 +313,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
             onRemove={remove}
           />
         )}
-        {view === 'checks' && <Checks runs={gateRuns} currentShas={[task.headSha, task.mergeSha]} hasGates={hasGates} />}
+        {view === 'checks' && <Checks runs={gateRuns} currentShas={[task.headSha, task.mergeSha, task.stackSha]} hasGates={hasGates} />}
         {view === 'history' && <History entries={taskHistory(task, detail, sessions, gateRuns)} projectId={task.projectId} accounts={accounts} roles={data.roles} />}
       </div>
     </Dialog>

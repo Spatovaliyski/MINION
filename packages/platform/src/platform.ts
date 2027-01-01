@@ -11,6 +11,7 @@ import { privateDir, removeDir } from './folders.ts';
 import { neverStarted, startManaged } from './managed.ts';
 import { macosTable, stopTrees, treesIn, windowsTable } from './processTable.ts';
 import { isRootOnly, type TreeRoot } from './processTree.ts';
+import { createOpener, ownerEnv } from './opening.ts';
 import { createProgramFinder, ownGitFolder, ownVersions } from './programs.ts';
 import { createCpuMeter, freeDisk, freeMemory } from './resources.ts';
 import { createWindowsHelper, HelperError } from './windowsHelper.ts';
@@ -238,7 +239,8 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
     },
     removeDir,
     privateDir: folder => privateDir(folder, system, systemRoot),
-    openUrl: async url => launch(openUrlCommand(url, system, systemRoot), { env: minimalEnv() }),
+    openUrl: async url => launch(openUrlCommand(url, system, systemRoot), { env: ownerEnv(process.env) }),
+    ...createOpener({ system, env: process.env, systemRoot, home: os.homedir() }),
     openTerminal: async (exe, args, { cwd, env }) => {
       if (windows) {
         const command = windowsTerminalCommand(exe, args, systemRoot);
