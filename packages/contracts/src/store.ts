@@ -194,7 +194,10 @@ export interface TaskRecord extends TaskCore {
   runEpoch: number;
   /** It has commits of a helper that may not run here before they are approved. Over once the owner chose `continueHere`, unlike `makers`. */
   fromHelper: boolean;
-  /** Every helper that made commits of it, the first one first. Stays for good: a merge of their work needs the owner. */
+  /**
+   * Every helper that made commits of it, the first one first. Stays for good: a merge of their work always needs somebody's yes. With the
+   * merge policy `lead` that of the Manager is enough, otherwise it is the owner's. See `mergeApprover`.
+   */
   makers: Id[];
   createdAt: Ms;
   updatedAt: Ms;
@@ -390,6 +393,14 @@ export interface LentSessionRecord {
   createdAt: Ms;
 }
 
+/** What a helper was asked to check. */
+export interface AskedCheck {
+  sha: Sha;
+  configHash: string;
+  /** By name, in their order. */
+  gates: string[];
+}
+
 /**
  * One run on a helper. Always looked up by the computer of the connection together with `id`, or one helper could
  * answer for another. The ids of an `in` job are those of the other main and name nothing here.
@@ -406,6 +417,16 @@ export interface RemoteJobRecord {
   turnId: Id | null;
   kind: JobKind;
   epoch: number;
+  /** What its work was offered with, so that a change of `Lending` can end it. Of a task: its role. */
+  role: string | null;
+  /** An agent without a sandbox works on it. */
+  isFull: boolean;
+  /** It has commits of a third computer that nobody has approved. */
+  isForeign: boolean;
+  /** Of an `in` job: the account here that its agent uses. */
+  accountId: Id | null;
+  /** Of an `out` check: what it was given out for. With that, the main finds its way back to it after a restart. */
+  asked: AskedCheck | null;
   state: RemoteJobState;
   /** The last one of the other side that was dealt with. */
   lastSeq: number;
@@ -539,7 +560,8 @@ export type NewDevice = Omit<DeviceRecord, 'lastSeenAt' | 'revokedAt'>;
 
 export type NewMachine = Pick<MachineRecord, 'id' | 'name' | 'pin' | 'publicKey' | 'addresses' | 'system' | 'version' | 'pairedAt'>;
 export type MachinePatch = Partial<Pick<MachineRecord, 'name' | 'addresses' | 'system' | 'version' | 'lending' | 'offer' | 'lastSeenAt'>>;
-export type NewRemoteJob = Pick<RemoteJobRecord, 'machineId' | 'id' | 'direction' | 'projectId' | 'taskId' | 'kind' | 'epoch' | 'createdAt'>;
+export type NewRemoteJob = Pick<RemoteJobRecord, 'machineId' | 'id' | 'direction' | 'projectId' | 'taskId' | 'kind' | 'epoch' | 'createdAt'> &
+  Partial<Pick<RemoteJobRecord, 'role' | 'isFull' | 'isForeign' | 'accountId' | 'asked'>>;
 export type RemoteJobPatch = Partial<Pick<RemoteJobRecord, 'turnId' | 'lastSeq' | 'sentSeq' | 'leaseUntil'>> & { state?: 'running' };
 export type NewHandover = Pick<HandoverRecord, 'id' | 'projectId' | 'projectName' | 'direction' | 'machineId' | 'epoch' | 'expiresAt' | 'createdAt'>;
 export type HandoverPatch = Partial<Pick<HandoverRecord, 'state' | 'problem' | 'rootPath' | 'digest' | 'review' | 'confirmedAt' | 'expiresAt'>>;

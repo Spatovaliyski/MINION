@@ -52,6 +52,8 @@ export interface Sharing {
   handlers: Pick<Handlers, 'setProjectMachines'>;
   /** Exactly these commits with their history, as far as the helper lacks them. */
   send(ref: JobRef, commits: Commits, signal?: AbortSignal): Promise<void>;
+  /** The commits of a check, and the ignored files if the owner allows it. It begins with `check.run`. */
+  sendCheck(ref: JobRef, commits: Commits, signal?: AbortSignal): Promise<void>;
   /** Sends a task, and has its folder made there: with its branch, the ignored files if the owner allows it, and the setup. */
   prepare(ref: JobRef, signal?: AbortSignal): Promise<void>;
   /**
@@ -203,18 +205,42 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
       await clear();
     }
   };
-  const sendFiles = async (talk: Talk, all: readonly { name: string; data: Buffer }[]): Promise<void> => {
+  /** The number of the last piece. */
+  const sendFiles = async (talk: Talk, all: readonly { name: string; data: Buffer }[]): Promise<number> => {
     const window = createWindow(talk, timing.pieceMs);
+    let last = 0;
     for (const { name, data } of all) {
       let sent = 0;
       for await (const piece of inPieces((async function* () {
         yield data;
       })())) {
-        if (!(await window.room())) return;
+        if (!(await window.room())) return last;
         sent += piece.length;
-        window.sent(talk.say('prepare.file', { path: name, bytes: piece.length, isLast: sent === data.length }, piece));
+        last = talk.say('prepare.file', { path: name, bytes: piece.length, isLast: sent === data.length }, piece);
+        window.sent(last);
       }
     }
+    return last;
+  };
+
+  /** Nothing unless the owner allows it for this project and helper. */
+  const filesFor = async (project: ProjectRecord, machineId: Id, sha: Sha): Promise<{ name: string; data: Buffer }[]> => {
+    const isAllowed = store.read.projectHelpers(project.id).some(helper => helper.machineId === machineId && helper.sendIgnoredFiles);
+    if (!isAllowed || project.copyFiles.length === 0) return [];
+    const work = collecting.then(() => collectFiles(project, machineId, sha));
+    collecting = work.catch(() => {});
+    return work;
+  };
+
+  const sendCheckOnce = async (ref: JobRef, project: ProjectRecord, commits: Commits, signal?: AbortSignal): Promise<void> => {
+    await sendOnce(ref, project, commits, signal);
+    const files = await filesFor(project, ref.machineId, commits.head ?? commits.base);
+    if (files.length === 0) return;
+    await jobs.during(ref, ['prepare.failed'], signal, async talk => {
+      const last = await sendFiles(talk, files);
+      if (!talk.hasNews()) await talk.acked(last, timing.pieceMs);
+      if (talk.hasNews()) throw refusalIn(await talk.next(timing.pieceMs));
+    });
   };
 
   const prepareOnce = async (ref: JobRef, signal?: AbortSignal): Promise<void> => {
@@ -230,13 +256,7 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
     await sendOnce(ref, project, { base, head }, signal);
     // As it is in the commit that the helper has too. The latest one of the base branch can say something else.
     const config = gates.parseConfig(await git.readFileAt(rootPath, base, CONFIG_FILE));
-    const isAllowed = store.read.projectHelpers(project.id).some(({ machineId, sendIgnoredFiles }) => machineId === ref.machineId && sendIgnoredFiles);
-    let files: Awaited<ReturnType<typeof collectFiles>> = [];
-    if (isAllowed && job.kind === 'change' && project.copyFiles.length > 0) {
-      const work = collecting.then(() => collectFiles(project, ref.machineId, head ?? base));
-      collecting = work.catch(() => {});
-      files = await work;
-    }
+    const files = job.kind === 'change' ? await filesFor(project, ref.machineId, head ?? base) : [];
     await jobs.during(ref, ['prepare.done', 'prepare.failed'], signal, async talk => {
       await sendFiles(talk, files);
       if (!talk.hasNews()) talk.say('prepare', { base, branch, configHash: config.hash });
@@ -316,6 +336,10 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
     send: (ref, commits, signal) => {
       const { project } = jobOf(ref);
       return inWords('project', needNoLfs(project, commits.head ?? commits.base).then(() => jobs.lasting(ref, signal, graceMs, () => sendOnce(ref, project, commits, signal))));
+    },
+    sendCheck: (ref, commits, signal) => {
+      const { project } = jobOf(ref);
+      return inWords('project', needNoLfs(project, commits.head ?? commits.base).then(() => jobs.lasting(ref, signal, graceMs, () => sendCheckOnce(ref, project, commits, signal))));
     },
     prepare: (ref, signal) => {
       const begin = async (): Promise<void> => {

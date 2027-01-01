@@ -3,25 +3,32 @@ import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import {
+  HELPER_GRACE_MS,
+  LINK_ANSWER_MS,
   linkMessage,
   machineNameOf,
   OrcError,
   type EventType,
-  type GatesPort,
   type Id,
+  type Lending,
   type LinkMessage,
   type LinkMessageName,
   type LinkState,
   type LinkStatus,
+  type MachineLimits,
   type MachineView,
+  type RemoteJobRecord,
   type Writer,
 } from '@orc/contracts';
+import type { Gates } from '@orc/gates';
 import type { Git } from '@orc/git';
 import type { Core } from '../core.ts';
 import { emitProject, need } from '../emit.ts';
 import { homeName } from '../home/networks.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
+import { createChecksHere } from './checksHere.ts';
+import { createChecksThere, type ChecksThere } from './checksThere.ts';
 import { openChannel, sayGoodbye, type Peer } from './channel.ts';
 import { createCopies, QUARANTINE } from './copies.ts';
 import { createDoor } from './door.ts';
@@ -33,6 +40,7 @@ import { lendsToOthers, machineViews, offerTo } from './lending.ts';
 import { createTurns, TRANSFER_TIMING, type TransferTiming } from './packs.ts';
 import { createPairing } from './pairing.ts';
 import { createReach, type ReachParts } from './reach.ts';
+import { refusalOf } from './rights.ts';
 import { createSessions, LINK_TIMING, type LinkTiming, type Receiver } from './sessions.ts';
 import { createSharing, type Sharing } from './sharing.ts';
 import { createSpace } from './space.ts';
@@ -43,6 +51,8 @@ const LOOK_EVERY_MS = 60_000;
 const FIRST_WORD_MS = 10_000;
 /** How often this computer looks for copies of projects that are too old. */
 const SWEEP_EVERY_MS = 3_600_000;
+/** Between two offers to one computer. Each job that begins or ends makes a new one, and it accepts only so many in a minute. */
+const OFFER_EVERY_MS = 3000;
 /** From all other computers together. */
 const MAX_RECEIVING = 2;
 /** What can end a job, or change what others hear. */
@@ -71,7 +81,11 @@ export interface LinkOptions {
 export interface LinkParts {
   core: Core;
   git: Git;
-  gates: Pick<GatesPort, 'parseConfig'>;
+  gates: Gates;
+  /** What this computer has room for now. */
+  limits(): MachineLimits;
+  /** How many jobs of others run here. */
+  onWork(count: number): void;
   /** The same each time, because other computers keep it. 0 takes any free one. */
   port: number;
   /** Where other computers listen that use the usual port. */
@@ -94,6 +108,8 @@ export interface Link {
   sharing: Sharing;
   /** As a helper. */
   helping: Helping;
+  /** As a main: has helpers run gates. */
+  checks: ChecksThere;
   start(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -108,7 +124,7 @@ export const linkPortFor = (mainPort: number): number => {
  * Links this MINION with those on other computers of the owner. A linked computer is no device: it reaches no route, and all it can say is
  * the closed list `linkMessages`. Off until the owner turns it on, and then only somebody with a known key gets further than the handshake.
  */
-export const createLink = ({ core, git, gates, port: usualPort, defaultPort, version: realVersion, tailnet, options = {} }: LinkParts): Link => {
+export const createLink = ({ core, git, gates, limits: machineLimits, onWork, port: usualPort, defaultPort, version: realVersion, tailnet, options = {} }: LinkParts): Link => {
   const { store, clock, log, dataDir, platform } = core;
   const { port = usualPort, bind = '0.0.0.0', version = realVersion } = options;
   const name = machineNameOf(options.name ?? platform.computerName());
@@ -131,6 +147,7 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
   let told = '';
   /** What each one was told last about what is lent to it. */
   const offers = new Map<Id, string>();
+  const offerTimers = new Map<Id, NodeJS.Timeout>();
 
   const isWanted = (): boolean => store.read.settings().machine.link;
   const addresses = (): string[] => {
@@ -180,7 +197,14 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
 
   // Lending ----------------------------------------------------------------
 
+  const forgetOffer = (id: Id): void => {
+    offers.delete(id);
+    clearTimeout(offerTimers.get(id));
+    offerTimers.delete(id);
+  };
   const offer = (id: Id): void => {
+    // The one that waits says how it is then.
+    if (offerTimers.has(id)) return;
     const machine = store.read.machine(id);
     if (!machine || machine.revokedAt !== null || sessions.state(id) !== 'connected') return;
     const body = offerTo(store.read, machine);
@@ -188,10 +212,24 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
     if (offers.get(id) === text) return;
     offers.set(id, text);
     sessions.send(id, linkMessage('offer', body));
+    offerTimers.set(
+      id,
+      setTimeout(() => {
+        offerTimers.delete(id);
+        offer(id);
+      }, OFFER_EVERY_MS),
+    );
   };
   /** What is lent to one can change what the others hear. */
   const offerAll = (): void => {
     for (const { id, revokedAt } of store.read.machines()) if (revokedAt === null) offer(id);
+  };
+
+  /** A job with this computer has begun or ended, on either side. */
+  const jobsChanged = (id: Id): void => {
+    if (store.read.machine(id)?.revokedAt === null) store.tx(w => emitMachine(w, id));
+    offerAll();
+    onWork(store.read.openRemoteJobs({ direction: 'in' }).length);
   };
 
   // Coming and going --------------------------------------------------------
@@ -226,7 +264,7 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
   const unlink = async (id: Id, why: 'unlinked' | 'key_copied'): Promise<void> => {
     if (!store.tx(w => revoke(w, id, why))) return;
     log('info', `The link to another computer ended: ${why}`, { machineId: id });
-    offers.delete(id);
+    forgetOffer(id);
     jobs.look();
     const cut = sessions.cut(id, linkMessage('unlink', {}));
     offerAll();
@@ -244,16 +282,19 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
     timing: { ...LINK_TIMING, ...options.timing },
     onChange: id => {
       if (sessions.state(id) !== 'connected') {
-        offers.delete(id);
-        jobs.cut(id);
+        forgetOffer(id);
+        cutJobs(id);
       }
       store.tx(w => emitMachine(w, id));
     },
     onReady: id => {
       // What was said on the connection before is lost.
-      jobs.cut(id);
+      cutJobs(id);
+      forgetOffer(id);
       offer(id);
       sharing.greet(id);
+      checksHere.ready(id);
+      checks.ready(id);
     },
     onUnlink: id => inBackground(unlink(id, 'unlinked')),
     onCopied: id => inBackground(unlink(id, 'key_copied')),
@@ -262,14 +303,31 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
   });
 
   const jobs = createJobs(core, sessions);
-  const { keepFree, freeDisk, graceMs } = options.transfer ?? {};
+  const cutJobs = (id: Id): void => {
+    jobs.cut(id);
+    checksHere.cut(id);
+    checks.cut(id);
+  };
+  const { keepFree, freeDisk, graceMs = HELPER_GRACE_MS } = options.transfer ?? {};
   const limits = { timing: { ...TRANSFER_TIMING, ...options.transfer?.timing }, receiving: createTurns(MAX_RECEIVING), ...(keepFree !== undefined && { keepFree }) };
   // One for each computer, but no limit in all: one that never confirms anything would keep the others waiting.
   const sending = createTurns(Infinity);
   const space = createSpace({ core, folder, ...(keepFree !== undefined && { keepFree }), ...(freeDisk && { freeDisk }) });
   const copies = createCopies({ core, git, jobs, space, folder, isConnected: id => sessions.state(id) === 'connected' });
   const helping = createHelping({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending });
-  const sharing = createSharing({ core, git, gates, sessions, jobs, folder, limits, sending, ...(graceMs !== undefined && { graceMs }) });
+  const sharing = createSharing({ core, git, gates, sessions, jobs, folder, limits, sending, graceMs });
+  const checksHere = createChecksHere({ core, git, gates, sessions, jobs, copies, helping, limits: machineLimits, graceMs, onChange: jobsChanged });
+  const timing = { ...LINK_TIMING, ...options.timing };
+  const checks = createChecksThere({
+    core,
+    sessions,
+    jobs,
+    sharing,
+    answerMs: LINK_ANSWER_MS,
+    // The helper can notice later than this computer that the connection is gone, and only then begins to wait.
+    graceMs: graceMs + timing.silenceMs + 2 * timing.pingMs,
+    onChange: jobsChanged,
+  });
   let sweeper: NodeJS.Timeout | null = null;
   let unsubscribe = (): void => {};
   /** What a crash has left, before anybody is connected. */
@@ -279,6 +337,7 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
       async () => {
         for (const { id } of store.read.machines()) await git.clearTransfers(path.join(folder, id, QUARANTINE));
       },
+      async () => checksHere.start(),
       helping.start,
       sharing.start,
       copies.sweep,
@@ -313,7 +372,7 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
         w.pairMachine({ id, name: theirName, pin, publicKey, addresses: [...new Set([...(dialled === null ? [] : [dialled]), ...known])].slice(0, 20), system, version: theirs, pairedAt: clock() });
         emitMachine(w, id, 'machine.paired');
       });
-      offers.delete(id);
+      forgetOffer(id);
       void sessions.cut(id, linkMessage('error', { code: 'busy' }));
       log('info', 'Linked with another computer', { machineId: id });
       door.welcome(channel.socket, pin);
@@ -357,6 +416,8 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
     store.tx(w => {
       w.updateMachine(from, { offer: said });
       w.saveMachineAccounts(from, [...new Map(accounts.map(account => [account.accountKey, account])).values()]);
+      // Before whoever hears of it asks who has room.
+      checks.offered(from);
       emitMachine(w, from);
     });
   });
@@ -390,6 +451,7 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
     timer = null;
     pairing.stop();
     finder.stop();
+    for (const id of [...offerTimers.keys()]) forgetOffer(id);
     offers.clear();
     await sessions.stop();
     await door.close();
@@ -411,6 +473,13 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
     if (!isWanted() || !door.isOpen()) throw new OrcError('rule_broken', 'Turn on the link to other computers first');
   };
 
+  /** Whether this computer would still accept a job that it has. One whose terms nobody knows is not covered. */
+  const isCovered = (lending: Lending, { kind, role, isFull, isForeign, accountId }: RemoteJobRecord): boolean => {
+    const work = kind === 'check' ? { kind } : role === null ? null : { kind, role };
+    if (work === null || refusalOf(lending, { work, full: isFull, foreign: isForeign }) !== null) return false;
+    return kind === 'check' || (accountId !== null && lending.accounts.includes(accountId));
+  };
+
   const handlers: Handlers = {
     ...sharing.handlers,
     deleteProjectCopy: async ({ params: { id, projectId } }) => {
@@ -429,6 +498,9 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
       inTurn(async () => {
         save(false);
         failure = null;
+        // While the others can still hear that they have to do it themselves.
+        checks.endAll();
+        await checksHere.endAll();
         await close();
         store.tx(w => {
           for (const { machineId, id } of w.openRemoteJobs({ direction: 'in' })) w.endRemoteJob(machineId, id, 'cancelled', clock());
@@ -494,13 +566,14 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
         }
         for (const accountId of lending.accounts) if (w.account(accountId)?.removedAt !== null) throw new OrcError('not_found', 'This account does not exist');
         w.updateMachine(id, { lending });
-        // Without a task's role at hand, only what the kind of work already rules out.
+        // As if each were offered now. Its programs end with it.
         for (const job of w.openRemoteJobs({ machineId: id, direction: 'in' })) {
-          if (lending.mode === 'off' || (job.kind !== 'check' && lending.mode === 'checks') || (job.kind === 'report' && !lending.reports)) w.endRemoteJob(id, job.id, 'cancelled', clock());
+          if (!isCovered(lending, job)) w.endRemoteJob(id, job.id, 'cancelled', clock());
         }
         emitMachine(w, id);
         return viewOf(w, id);
       });
+      jobs.look();
       offerAll();
       return view;
     },
@@ -513,10 +586,12 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
     jobs,
     sharing,
     helping,
+    checks,
     start: () =>
       inTurn(async () => {
         networkName = options.networkName === undefined ? homeName(await platform.localName()) : options.networkName;
         await tidy();
+        checks.start();
         sweeper = setInterval(() => void copies.sweep().catch(error => log('warn', 'Old copies of projects could not be deleted', describeError(error))), SWEEP_EVERY_MS);
         sweeper.unref();
         unsubscribe = store.subscribe(events => {
@@ -531,10 +606,13 @@ export const createLink = ({ core, git, gates, port: usualPort, defaultPort, ver
       inTurn(async () => {
         unsubscribe();
         if (sweeper) clearInterval(sweeper);
+        checks.stop();
+        await checksHere.endAll();
         jobs.stop();
         copies.stop();
         space.stop();
         await close();
+        await checksHere.settled();
         await helping.settled();
       }),
   };

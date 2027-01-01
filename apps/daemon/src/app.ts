@@ -186,13 +186,13 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
       pictures,
       texts: createTextStream(store, core.clock, error => log('error', 'Live text could not be stored', describeError(error))),
       mcpUrl: () => `http://127.0.0.1:${port}/mcp`,
-      onCount: awake.update,
+      onCount: agents => awake.update({ agents }),
       ...(overrides.silenceMs !== undefined && { silenceMs: overrides.silenceMs }),
     });
     const gates = createGates({ platform });
     const readConfig = createConfigReader(git, gates);
     const notes = createNotes(core);
-    const merging = createMerging({ core, git, committed, gates, readConfig, limits: resources.limits });
+    const merging = createMerging({ core, git, committed, gates, readConfig, limits: resources.limits, helpers: () => link?.checks ?? null });
     const pushing = createPushing(core, git);
     const tasks = createTasks({ core, runner, git, gates, notes, brain, pictures, readConfig, merging, pushing });
     const lead = createLead({ core, runner, tasks, notes, pictures, brain, readRules: project => readRepoRules(git, project), kick: () => dispatcher.kick(), limits: resources.limits });
@@ -258,6 +258,8 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
             core,
             git,
             gates,
+            limits: resources.limits,
+            onWork: lent => awake.update({ lent }),
             port: linkPortFor(config.port),
             defaultPort: linkPortFor(DEFAULT_PORT),
             version: VERSION,
@@ -326,7 +328,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     // Switching it off or on also counts for agents that already work.
     undo.push(
       store.subscribe(events => {
-        if (events.some(event => event.type === 'settings.updated')) awake.update(runner.active());
+        if (events.some(event => event.type === 'settings.updated')) awake.update();
       }),
     );
     accounts.start();

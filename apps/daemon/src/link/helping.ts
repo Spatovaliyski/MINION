@@ -53,6 +53,12 @@ interface Incoming {
 export interface Helping {
   /** The folder of a task for its agent, once it is prepared. Null before. */
   folderOf(ref: JobRef): string | null;
+  /** The commits that have arrived for a job. Null: none yet. */
+  commitsOf(ref: JobRef): Pick<Delivery, 'base' | 'head'> | null;
+  /** Puts the ignored files that came for a job into its folder. Throws when there was no room for all of them. */
+  fill(ref: JobRef, projectId: Id, dir: string, signal: AbortSignal): Promise<void>;
+  /** Deletes those files again. */
+  empty(ref: JobRef, projectId: Id, dir: string): Promise<void>;
   /** Deletes files that a crash left in folders. */
   start(): Promise<void>;
   /** Resolves when nothing runs any more. */
@@ -223,14 +229,18 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
     await git.addWorktree(repo, dir, branch, start);
   };
 
+  const needRoom = (ref: JobRef): void => {
+    const { problem } = files.get(keyOf(ref)) ?? {};
+    if (problem) throw problem;
+  };
+
   const prepare = async (talk: Talk, job: RemoteJobRecord, { base, branch, configHash }: LinkMessage<'prepare'>): Promise<void> => {
     const { machineId, projectId, taskId, kind, id: jobId } = job;
     const { signal } = talk;
     const delivery = deliveries.get(keyOf({ machineId, jobId }));
     if (taskId === null || !TASK_BRANCH.test(branch)) throw jobFailure('failed', 'This is no task that can have a folder');
     if (delivery?.base !== base) throw jobFailure('commits', 'The commits for this task have not arrived yet');
-    const { problem } = files.get(keyOf({ machineId, jobId })) ?? {};
-    if (problem) throw problem;
+    needRoom({ machineId, jobId });
     const place = copies.placeOf(machineId, projectId);
     const config = gates.parseConfig(await git.readFileAt(place.repo, base, CONFIG_FILE));
     if (config.hash !== configHash) throw jobFailure('config', `${CONFIG_FILE} is not the same on both computers`);
@@ -258,7 +268,7 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
     const job = store.read.remoteJob(ref.machineId, ref.jobId);
     const key = keyOf(ref);
     const delivery = deliveries.get(key);
-    if (job?.kind !== 'change' || !data || !delivery || running.has(key)) return 'forbidden';
+    if (!job || job.kind === 'report' || !data || !delivery || running.has(key)) return 'forbidden';
     const known = files.get(key) ?? { sizes: new Map<string, number>(), current: null, total: 0, problem: null };
     if (known.problem) return;
     const size = (known.sizes.get(name) ?? 0) + bytes;
@@ -282,7 +292,7 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
     files.set(key, known);
     jobs.ack(ref, seq);
   };
-  /** They come before `prepare`. Those of an attempt that broke off count for nothing. */
+  /** They come before `prepare` and `check.run`. Those of an attempt that broke off count for nothing. */
   const dropFiles = async (ref: JobRef, projectId: Id): Promise<void> => {
     files.delete(keyOf(ref));
     const place = copies.placeOf(ref.machineId, projectId);
@@ -385,14 +395,28 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
 
   return {
     folderOf: ref => deliveries.get(keyOf(ref))?.folder?.dir ?? null,
+    commitsOf: ref => deliveries.get(keyOf(ref)) ?? null,
+    fill: async (ref, projectId, dir, signal) => {
+      needRoom(ref);
+      await putFiles(copies.placeOf(ref.machineId, projectId), ref, dir, signal);
+    },
+    empty: ({ machineId }, projectId, dir) => clearFiles(copies.placeOf(machineId, projectId), dir),
     start: async () => {
       for (const { machineId, projectId } of store.read.projectCopies()) {
         const place = copies.placeOf(machineId, projectId);
+        // The folders of checks are only there while one runs, so none is needed any more.
         const steps = [
           async () => {
             for (const name of await namesIn(place.notes)) if (name.endsWith(FILES_NOTE)) await clearFiles(place, path.join(place.worktrees, name.slice(0, -FILES_NOTE.length)));
           },
           () => clearTop(place),
+          async () => {
+            for (const name of await namesIn(place.checks)) {
+              const dir = path.join(place.checks, name);
+              await platform.removeDir(dir, place.checks);
+              await git.removeCheckWorktree(place.repo, dir);
+            }
+          },
           async () => void (existsSync(place.root) && (await platform.removeDir(place.incoming, place.root))),
         ];
         // What one of them can't delete must not keep the rest from going.

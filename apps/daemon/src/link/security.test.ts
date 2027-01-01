@@ -343,9 +343,9 @@ describe('a linked computer', () => {
     // Here it is the main, so it can't answer as the helper.
     b.say({ t: 'commit.done', ...job, head: null });
     // An earlier run, then the right one (that nobody handles yet), then the same again.
-    b.say({ t: 'check.stop', ...job, epoch: 1 });
-    b.say({ t: 'check.stop', ...job });
-    b.say({ t: 'check.stop', ...job });
+    b.say({ t: 'turn.stop', turnId: 'u', ...job, epoch: 1 });
+    b.say({ t: 'turn.stop', turnId: 'u', ...job });
+    b.say({ t: 'turn.stop', turnId: 'u', ...job });
     b.say({ t: 'merge' });
     await eventually('the last answer', async () => errors().length >= 3);
     expect(errors()).toEqual(['forbidden', 'unknown', 'unknown']);

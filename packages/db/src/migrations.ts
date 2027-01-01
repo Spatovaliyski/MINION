@@ -990,6 +990,18 @@ const SETBACKS = `
 ALTER TABLE tasks ADD COLUMN setbacks TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(setbacks));
 `;
 
+/**
+ * What the work of a job was offered with: a change of what is lent has to find the jobs that it no longer covers. `asked` is what a check
+ * was given out for (`AskedCheck`).
+ */
+const JOB_TERMS = `
+ALTER TABLE remote_jobs ADD COLUMN role TEXT;
+ALTER TABLE remote_jobs ADD COLUMN is_full INTEGER NOT NULL DEFAULT 0 CHECK (is_full IN (0,1));
+ALTER TABLE remote_jobs ADD COLUMN is_foreign INTEGER NOT NULL DEFAULT 0 CHECK (is_foreign IN (0,1));
+ALTER TABLE remote_jobs ADD COLUMN account_id TEXT REFERENCES accounts(id);
+ALTER TABLE remote_jobs ADD COLUMN asked TEXT CHECK (asked IS NULL OR (json_valid(asked) AND kind = 'check'));
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -1015,6 +1027,7 @@ export const migrations: readonly Migration[] = [
   { version: 22, name: 'linked machines', sql: LINKED_MACHINES },
   { version: 23, name: 'requests to the Manager', sql: LEAD_REQUESTS },
   { version: 24, name: 'setbacks', sql: SETBACKS },
+  { version: 25, name: 'terms of jobs', sql: JOB_TERMS },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

@@ -261,18 +261,22 @@ export const linkMessages = {
       work: offeredWorkSchema,
       /** It has commits of a third computer that nobody has approved. */
       foreign: z.boolean(),
-      /** The project has the approval mode `full`. */
+      /** An agent works on it without a sandbox, because the project has the approval mode `full`. Never for a check, which has no agent. */
       full: z.boolean(),
     }),
   }),
   'job.accepted': message({ from: ['helper'], body: z.strictObject({ ...job }) }),
   'job.refused': message({ from: ['helper'], body: z.strictObject({ ...job, why: jobRefusalSchema }) }),
+  /** Ends it, whatever it is doing. */
   'job.cancel': message({ from: ['main'], body: z.strictObject({ ...job }) }),
   /** Nothing of it runs any more, and its slot is free. */
   'job.released': message({ from: ['helper'], body: z.strictObject({ ...job }) }),
   /** All up to this `seq` of the other side has arrived. */
   ack: message({ from: ['main', 'helper'], body: z.strictObject({ ...job }) }),
-  /** After the connection was back. `acked`: the last `seq` of the main that arrived. */
+  /**
+   * At each connection, also with none: all jobs that the helper still has. The main takes every other check that was under way for lost.
+   * `acked`: the last `seq` of the main that arrived.
+   */
   resume: message({ from: ['helper'], body: z.strictObject({ jobs: z.array(z.strictObject({ jobId: idSchema, epoch, acked: count })).max(LINK_MAX_OPEN_JOBS) }) }),
   /** `from`: the first `seq` of the helper that is missing. */
   'job.go': message({ from: ['main'], body: z.strictObject({ jobId: idSchema, epoch, from: z.number().int().positive() }) }),
@@ -292,7 +296,7 @@ export const linkMessages = {
   'pack.end': message({ from: ['main', 'helper'], body: z.strictObject({ ...job, bytes: count, sha256: hex32 }) }),
 
   // A task ------------------------------------------------------------------------
-  /** One ignored file, in pieces, before `prepare`. Only when the owner turned that on for this project and helper. */
+  /** One ignored file, in pieces, before `prepare` or `check.run`. Only when the owner turned that on for this project and helper. */
   'prepare.file': message({ from: ['main'], isBinary: true, body: z.strictObject({ ...job, path: linkFilePathSchema, ...piece }) }),
   prepare: message({ from: ['main'], body: z.strictObject({ ...job, base: shaSchema, branch, configHash: z.string().min(1).max(200) }) }),
   'prepare.done': message({ from: ['helper'], body: z.strictObject({ ...job }) }),
@@ -354,15 +358,19 @@ export const linkMessages = {
     from: ['main'],
     body: z.strictObject({ ...job, sha: shaSchema, base: shaSchema, configHash: z.string().min(1).max(200), gates: z.array(gateName).min(1).max(20) }),
   }),
-  /** Without a time: the main takes its own. Counts once for each gate that was asked for, and never for a merge. */
+  /** `running` when it begins, then its result. Without a time: the main takes its own. Counts once for each gate that was asked for, and never for a merge. */
   'check.gate': message({
     from: ['helper'],
     body: z
       .strictObject({ ...job, gate: gateName, status: gateStatusSchema, exitCode: z.number().int().nullable(), tail: z.string().max(100_000) })
       .refine(({ status, exitCode }) => status !== 'passed' || exitCode === 0, 'Only exit code 0 is a pass'),
   }),
+  /** What the gate printed, before its result. At most LINK_MAX_LOG_BYTES. */
   'check.log': message({ from: ['helper'], isBinary: true, body: z.strictObject({ ...job, gate: gateName, ...piece }) }),
-  /** `failure`: why gates could not run at all. */
+  /**
+   * All that was asked has an answer, or was left out after a gate that changed the folder. `failure`: why gates could not run at all.
+   * `setup`: the setup command of the project fails with this work, and not without it.
+   */
   'check.done': message({ from: ['helper'], body: z.strictObject({ ...job, failure: z.strictObject(failure).nullable() }) }),
   'check.stop': message({ from: ['main'], body: z.strictObject({ ...job }) }),
 

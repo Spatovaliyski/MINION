@@ -204,6 +204,18 @@ describe('work on helpers', () => {
     expect([store.read.turn('u1')?.machineId, store.read.gateRun('g1')?.machineId, store.read.approval('ask')?.machineId]).toEqual(['m1', 'm1', 'm1']);
   });
 
+  it('keeps on which terms a job was accepted, and what a check was asked for', () => {
+    const store = linked('m1');
+    const terms = { role: 'backend', isFull: true, isForeign: true, accountId: 'a1' };
+    const asked = { sha: SHA, configHash: 'c', gates: ['typecheck'] };
+    store.tx(w => {
+      w.createRemoteJob(job('lent', { direction: 'in', projectId: 'theirs', ...terms }));
+      w.createRemoteJob(job('check', { kind: 'check', asked }));
+    });
+    expect(store.read.remoteJob('m1', 'lent')).toMatchObject({ ...terms, asked: null });
+    expect(store.read.remoteJob('m1', 'check')).toMatchObject({ role: null, isFull: false, isForeign: false, accountId: null, asked });
+  });
+
   it('gives a task to one helper at a time, and every job ends once', () => {
     const store = linked('m1', 'm2');
     store.tx(w => w.createRemoteJob(job('j1')));

@@ -41,7 +41,7 @@ export const LINK_TIMING: LinkTiming = {
   proofOfLifeMs: 5000,
   /**
    * Counted for the busiest minute there can be: LINK_MAX_OPEN_JOBS jobs that all begin and end in it, with about 15 messages each for
-   * commits, folder and work, and 21 for its checks, are about 600. What both say of themselves, pings and a few dozen copies to forget stay
+   * commits, folder and work, and 21 for its checks, are about 600. Each gate of a check adds one for the rest of its log. What both say of themselves, pings and a few dozen copies to forget stay
    * below 150. This leaves more than half as much again. At the most, each one costs a write to the disk, and 20 in a second leave time for everybody else.
    */
   maxMessages: 1200,
@@ -335,6 +335,8 @@ export const createSessions = (parts: SessionParts): Sessions => {
     message.t === 'ack' ||
     // Small ones would be a way to send any number of them. A file ends with one, and there can't be many files.
     (message.t === 'pack.chunk' && message.bytes === LINK_MAX_BINARY_BYTES) ||
+    // `checksThere.ts` takes only so many bytes of each gate.
+    (message.t === 'check.log' && message.bytes === LINK_MAX_BINARY_BYTES) ||
     (message.t === 'prepare.file' && (message.isLast || message.bytes === LINK_MAX_BINARY_BYTES));
 
   const hear = (session: Session, message: LinkMessage, bytes: Buffer | null): void => {

@@ -5,6 +5,7 @@ import type { CommittedFiles, Git } from '@orc/git';
 import type { Core } from '../core.ts';
 import { isDecidedHere, needMainProject, startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
+import type { ChecksThere } from '../link/checksThere.ts';
 import { describeError } from '../log.ts';
 import type { ConfigReader } from '../projects/projectConfig.ts';
 import { holdsOn, openHold, releaseHold } from '../tasks/holds.ts';
@@ -12,7 +13,7 @@ import { needTask, setWait } from '../tasks/steps.ts';
 import { cut } from '../tasks/text.ts';
 import { createBaseReader } from './baseConfig.ts';
 import { createCheckoutWatch } from './checkoutWatch.ts';
-import { closeRun, createCheckRun } from './checkRun.ts';
+import { createCheckRun } from './checkRun.ts';
 import { createChecks } from './checks.ts';
 import { createFlagReader } from './flags.ts';
 import { createFolders } from './folders.ts';
@@ -21,6 +22,7 @@ import { cleanLogs, createLogHandler } from './logs.ts';
 import { createMerge } from './merge.ts';
 import { createOutcomes } from './outcomes.ts';
 import { createReview, type Review } from './review.ts';
+import { closeRun } from './runs.ts';
 import { createSetbacks } from './setbacks.ts';
 import { createSlots } from './slots.ts';
 import { createStacks } from './stacks.ts';
@@ -63,6 +65,8 @@ export interface MergingParts {
   readConfig: ConfigReader;
   /** What the machine allows, before anything is set aside for checks. */
   limits: () => MachineLimits;
+  /** Other computers that can run checks. Null while the link is not ready for the owner. */
+  helpers?: () => ChecksThere | null;
   /** For tests. */
   timing?: Partial<Timing>;
 }
@@ -70,7 +74,7 @@ export interface MergingParts {
 /** How far its merge is: recorded, made on its own branch, or only on top of others. Landing another one first would make that worthless. */
 const progressOf = ({ mergeRecorded, mergeSha, stackSha }: TaskRecord): number => (mergeRecorded ? 3 : mergeSha !== null ? 2 : stackSha !== null ? 1 : 0);
 
-export const createMerging = ({ core, git, committed, gates, readConfig, limits, timing: given }: MergingParts): Merging => {
+export const createMerging = ({ core, git, committed, gates, readConfig, limits, helpers = () => null, timing: given }: MergingParts): Merging => {
   const { store, clock, newId, log } = core;
   const { read } = store;
   const timing: Timing = { ...TIMING, ...given };
@@ -91,12 +95,13 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
     reasonOf: (error, taskIds) => reasonOf(core, error, taskIds.join(', ')),
   });
   const { report } = jobs;
+  const checks = createChecks({ core, here: createCheckRun({ core, git, gates, folders, slots, report }), helpers, report, closing: closing.signal });
   const parts = {
     core,
     git,
     readBase: createBaseReader(core, readConfig),
     readFlags: createFlagReader({ git, committed, gates }),
-    check: createChecks(core, createCheckRun({ core, git, gates, folders, slots, report })),
+    check: checks.check,
     outcomes,
     review,
     setbacks,
@@ -188,10 +193,11 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
 
   /**
    * Runs that nobody works on: the app was ended, or their end could not be stored. They would keep their slot for good,
-   * so this goes for every project, whichever computer decides about it.
+   * so this goes for every project, whichever computer decides about it. Those of a helper that may still be at it
+   * stay open until its job has ended, also after a restart.
    */
   const endLostRuns = (): void => {
-    const lost = read.runningGateRuns().filter(({ taskId }) => !jobs.of(taskId));
+    const lost = read.runningGateRuns().filter(({ taskId, machineId }) => !jobs.of(taskId) && !(machineId !== undefined && helpers()?.holds(taskId, machineId)));
     if (lost.length > 0) store.tx(w => lost.forEach(({ id }) => closeRun(w, id, { status: 'aborted', exitCode: null }, clock())));
   };
 
@@ -400,6 +406,8 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
           // The owner may have let it go on here, so its checks need no other computer any more.
           if (event.type === 'task.updated' && event.payload.task.makers !== undefined) restUntil.delete(event.payload.task.id);
           if (event.type === 'hold.released' || event.type === 'approval.resolved') restUntil.clear();
+          // A helper is there or has room again, so nobody has to wait any longer. Only those it can help: each try costs a look at the commit.
+          if (event.type === 'machine.updated' || event.type === 'machine.paired') for (const id of [...restUntil.keys()]) if (checks.hasPlace(id)) restUntil.delete(id);
           if (event.type === 'project.removed') {
             for (const job of jobs.all()) if (job.projectId === event.payload.projectId) job.stop.abort(new OrcError('expired', 'The project was removed'));
           }
