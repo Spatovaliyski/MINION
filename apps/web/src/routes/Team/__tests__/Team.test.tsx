@@ -281,6 +281,15 @@ describe('Team', () => {
     expect(screen.getByText('For hard work.')).toBeTruthy();
   });
 
+  it('should give the model and what the provider says about it places of their own', async () => {
+    await editorOf([role({ bindings: [bound('c1', 'opus')] })]);
+
+    // The two share a grid, where a description in the picker's place takes its clicks.
+    const areaOf = (element: Element) => getComputedStyle(element).getPropertyValue('grid-area');
+    expect(areaOf(chooser().parentElement!)).toBe('model');
+    expect(areaOf(screen.getByText('For hard work.'))).toBe('note');
+  });
+
   it('should say once what holds for every account', async () => {
     const thinking = { ...withModels, models: [model('opus', 'Opus 5', { isDefault: true, efforts: levels('low', 'high') })] };
     const { editor } = await editorOf(
