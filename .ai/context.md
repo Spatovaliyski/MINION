@@ -11,6 +11,7 @@ What it does for its owner, and why: `docs/PLAN.md`. The packages and who change
 | `apps/daemon/src/http` | Fastify server, routes, the event stream to the pages, the built page |
 | `apps/daemon/src/access` | Paired devices, one-time codes, tokens |
 | `apps/daemon/src/phone`, `apps/daemon/src/home` | The doors for other devices: over Tailscale, and in the home network |
+| `apps/daemon/src/link` | Linked computers: pairing, the connection, projects and work that go between them |
 | `apps/daemon/src/accounts` | Sign-in, limits and checks of Claude and Codex accounts |
 | `apps/daemon/src/turns` | The dispatcher starts what may run, the runner carries out one turn, approvals. `danger.ts` gives the check of commands in `packages/core/src/danger` what it has to know of this computer |
 | `apps/daemon/src/lead` | Conversations without a task: the Manager's, those with other roles, the one agent without a team |
@@ -48,7 +49,9 @@ What each state leads to: "States of a task" in `docs/PLAN.md`, decided in `pack
 
 ## How commits reach another computer
 
-`packages/git/src/transfer.ts` packs the commits that the other side lacks (`packCommits`) and takes a pack in (`receiveCommits`), without a remote. A pack first lies in a folder outside the repository, where no other command sees its objects. Git and `packages/git/src/trees.ts` check it there: sizes, names, that nothing is missing and nothing extra came. Then Git locks the ref, the pack moves in, and the ref moves, all or nothing. Commits arrive only under `refs/heads/minion/` or `refs/minion/received/`, never on a branch that is checked out. The caller reads from `transferProblem` what went wrong. Nothing in the daemon uses it yet.
+`packages/git/src/transfer.ts` packs the commits that the other side lacks (`packCommits`) and takes a pack in (`receiveCommits`), without a remote. A pack first lies in a folder outside the repository, where no other command sees its objects. Git and `packages/git/src/trees.ts` check it there: sizes, names, that nothing is missing and nothing extra came. Then Git locks the ref, the pack moves in, and the ref moves, all or nothing. Commits arrive only under `refs/heads/minion/` or `refs/minion/received/`, never on a branch that is checked out. The caller reads from `transferProblem` what went wrong.
+
+The daemon does this in `apps/daemon/src/link`, only for a job that both computers have a record of. `jobs.ts` runs one exchange about a job and ends it with the connection, the job or its task. `packs.ts` sends and takes packs in pieces, each confirmed. `sharing.ts` is the main: it tells helpers what is shared, sends a task (`prepare`) and brings its work to the branch of that task alone (`collect`). `helping.ts` is the helper, and `copies.ts` keeps and deletes what it has of each main's projects, in `link/<computer>/` of the data folder. All of it is off while `LINK_ENABLED` is false, and nothing gives a helper a job yet.
 
 ## Not part of this repository
 

@@ -174,7 +174,7 @@ export interface Raw {
   bytes(): number;
   isClosed(): boolean;
   closed: Promise<void>;
-  say(message: object): void;
+  say(message: object, bytes?: Uint8Array): void;
   /** Whether it answers a ping, as anybody does who is still there. */
   answers: boolean;
   write(bytes: Uint8Array): void;
@@ -215,7 +215,10 @@ export const rawOf = (socket: TLSSocket): Raw => {
     isClosed: () => isClosed,
     closed,
     write,
-    say: message => write(frameOf(LINK_FRAME.json, Buffer.from(JSON.stringify({ v: LINK_PROTOCOL, ...message })))),
+    say: (message, bytes) => {
+      write(frameOf(LINK_FRAME.json, Buffer.from(JSON.stringify({ v: LINK_PROTOCOL, ...message }))));
+      if (bytes) write(frameOf(LINK_FRAME.binary, bytes));
+    },
     hears: name => waitFor(`"${name}"`, () => heard.find((message): message is Extract<LinkMessage, { t: typeof name }> => message.t === name), 10_000) as never,
     end: () => void socket.destroy(),
   };
