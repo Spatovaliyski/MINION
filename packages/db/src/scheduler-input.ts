@@ -6,6 +6,8 @@ import {
   LEAD_ROLE,
   MESSAGE_BATCH_MS,
   modelFor,
+  REQUEST_BATCH_MS,
+  REQUEST_KEY,
   roleChatId,
   roleOf,
   shownMachineNames,
@@ -43,7 +45,7 @@ export const groupBy = <T, K>(rows: Iterable<T>, keyOf: (row: T) => K): Map<K, T
   return groups;
 };
 
-type InboxRow = Omit<Inbox, 'wakeAt'> & { oldestWaking: Ms | null; oldestOwner: Ms | null; notBefore: Ms | null };
+type InboxRow = Omit<Inbox, 'wakeAt'> & { oldestWaking: Ms | null; oldestOwner: Ms | null; oldestRequest: Ms | null; notBefore: Ms | null };
 /** `notBefore`: the back-off of the lead or of a role's conversation. A task has its own. */
 export type WaitingInbox = Inbox & Pick<InboxRow, 'oldestWaking' | 'notBefore'>;
 
@@ -54,15 +56,18 @@ export const readInboxes = (sql: Sql): WaitingInbox[] =>
       `SELECT m.project_id AS projectId, m.recipient, count(*) AS count,
          min(CASE WHEN m.wakes = 1 THEN m.created_at END) AS oldestWaking,
          min(CASE WHEN m.wakes = 1 AND m.sender = 'owner' THEN m.created_at END) AS oldestOwner,
+         min(CASE WHEN m.wakes = 1 AND m.idempotency_key LIKE @request THEN m.created_at END) AS oldestRequest,
          CASE WHEN m.recipient = 'lead' THEN p.lead_not_before ELSE c.not_before END AS notBefore
        FROM messages m JOIN projects p ON p.id = m.project_id
          LEFT JOIN role_chats c ON c.project_id = m.project_id AND m.recipient = 'role:' || c.role
        WHERE m.delivered_turn IS NULL AND m.recipient <> 'owner' AND p.archived_at IS NULL
        GROUP BY m.project_id, m.recipient
        ORDER BY min(m.created_at), min(m.rowid)`,
+      { request: `${REQUEST_KEY}%` },
     )
-    .map(({ oldestOwner, ...row }) => {
-      let wakeAt = row.oldestWaking === null ? null : Math.min(row.oldestWaking + MESSAGE_BATCH_MS, oldestOwner ?? Infinity);
+    .map(({ oldestOwner, oldestRequest, ...row }) => {
+      let wakeAt =
+        row.oldestWaking === null ? null : Math.min(row.oldestWaking + MESSAGE_BATCH_MS, oldestOwner ?? Infinity, oldestRequest === null ? Infinity : oldestRequest + REQUEST_BATCH_MS);
       if (wakeAt !== null) wakeAt = Math.max(wakeAt, row.notBefore ?? 0);
       return { ...row, wakeAt };
     });

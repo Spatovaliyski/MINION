@@ -1,4 +1,4 @@
-import { LIMIT_RETRY_FIRST_MS, LIMIT_RETRY_MAX_MS, MAX_LEAD_TURNS_IN_A_ROW, MAX_ROLE_ANSWERS_IN_A_ROW, MESSAGE_BATCH_MS, type MessageRecord, type Ms } from '@orc/contracts';
+import { LIMIT_RETRY_FIRST_MS, LIMIT_RETRY_MAX_MS, MAX_LEAD_TURNS_IN_A_ROW, MAX_ROLE_ANSWERS_IN_A_ROW, MESSAGE_BATCH_MS, REQUEST_BATCH_MS, REQUEST_KEY, type MessageRecord, type Ms } from '@orc/contracts';
 
 /** Overloads usually pass within a minute or two, so this starts far lower than after a limit. */
 export const OVERLOAD_RETRY_FIRST_MS: Ms = 30_000;
@@ -9,13 +9,13 @@ const doubling = (first: Ms, max: Ms, earlier: number): Ms => Math.min(max, firs
 /**
  * When an agent's waiting messages may start a turn; null when none of them should. Uses only
  * stored times, so a restart neither loses nor restarts the wait. `notBefore` is the back-off
- * after an overload and holds back owner messages too.
+ * after an overload and holds back owner messages too. A worker stands still for a request.
  */
-export const wakeAt = (messages: readonly Pick<MessageRecord, 'sender' | 'wakes' | 'createdAt'>[], notBefore: Ms | null = null): Ms | null => {
+export const wakeAt = (messages: readonly (Pick<MessageRecord, 'sender' | 'wakes' | 'createdAt'> & Partial<Pick<MessageRecord, 'idempotencyKey'>>)[], notBefore: Ms | null = null): Ms | null => {
   let earliest: Ms | null = null;
   for (const message of messages) {
     if (!message.wakes) continue;
-    const at = message.sender === 'owner' ? message.createdAt : message.createdAt + MESSAGE_BATCH_MS;
+    const at = message.createdAt + (message.sender === 'owner' ? 0 : message.idempotencyKey?.startsWith(REQUEST_KEY) ? REQUEST_BATCH_MS : MESSAGE_BATCH_MS);
     if (earliest === null || at < earliest) earliest = at;
   }
   return earliest === null ? null : Math.max(earliest, notBefore ?? 0);
@@ -57,5 +57,5 @@ export const overloadBackoff = (overload: {
 export const leadPauseReason = (turnsInARow: number, name = 'The Manager', answersInARow = 0): string | null => {
   const next = 'without any task changing state. Resume it or send it a message to continue.';
   if (turnsInARow >= MAX_LEAD_TURNS_IN_A_ROW) return `${name} ran ${turnsInARow} turns in a row ${next}`;
-  return answersInARow >= MAX_ROLE_ANSWERS_IN_A_ROW ? `${name} read ${answersInARow} answers of other roles in a row ${next}` : null;
+  return answersInARow >= MAX_ROLE_ANSWERS_IN_A_ROW ? `${name} read ${answersInARow} answers of other roles and requests of workers in a row ${next}` : null;
 };

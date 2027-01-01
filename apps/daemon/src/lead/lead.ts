@@ -1,5 +1,5 @@
 import { buildInstructions, buildPrompt, leadPauseReason, overloadBackoff, systemHandoff, takePictures, type Recovery, type RepoRules } from '@orc/core';
-import { agentRoleOf, askedKey, DIRECT_ROLE, isAnswerKey, isEditable, isOwnersRole, LEAD_ROLE, MAX_ERROR_RETRIES, MAX_LEAD_TURNS_IN_A_ROW, MAX_PICTURES_BYTES, OrcError, REVIEW_KEY, roleAddress, roleChatId, roleChatOf, roleOf, taskIdOf, type Handoff, type Id, type MachineLimits, type MessageRecord, type Ms, type ProjectRecord, type ProjectView, type Reader, type Role, type RouteRequest, type SessionRecord, type Writer } from '@orc/contracts';
+import { agentRoleOf, askedKey, DIRECT_ROLE, isAnswerKey, isEditable, isOwnersRole, LEAD_ROLE, MAX_ERROR_RETRIES, MAX_LEAD_TURNS_IN_A_ROW, MAX_PICTURES_BYTES, OrcError, REQUEST_KEY, REVIEW_KEY, roleAddress, roleChatId, roleChatOf, roleOf, taskIdOf, type Handoff, type Id, type MachineLimits, type MessageRecord, type Ms, type ProjectRecord, type ProjectView, type Reader, type Role, type RouteRequest, type SessionRecord, type Writer } from '@orc/contracts';
 import type { Brain, Known } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
 import { emitIn, emitSession, need, needMainProject, needProject } from '../emit.ts';
@@ -15,6 +15,7 @@ import { boardAnswer } from '../team/answers.ts';
 import { relationsOf, toolsFor } from '../team/tools.ts';
 import { writeAccess } from '../turns/access.ts';
 import type { Lane } from '../turns/dispatcher.ts';
+import { canLeadAnswer } from '../turns/leadRequests.ts';
 import type { Runner, TurnEnd } from '../turns/runner.ts';
 import { chatName, chatState, pauseChat, resumeChat, setChatNotBefore, setChatWait, type Chat } from './chatState.ts';
 import { catchUpKey, catchUpText, continuationOf, dropCatchUps, isGoingOn } from './goOn.ts';
@@ -39,14 +40,17 @@ const aboutOf = (goal: string | undefined, messages: readonly MessageRecord[]): 
 
 const QUESTION_KEY = askedKey('');
 
+const isRequest = ({ idempotencyKey }: MessageRecord): boolean => idempotencyKey.startsWith(REQUEST_KEY);
+
 /**
  * What a role reads next. A question of another agent gets a turn of its own, so that it is clear for
- * whom the answer is. The owner comes first.
+ * whom the answer is. The owner comes first. The Manager reads all there is, first what a worker stands still for.
  */
 const nextFor = (role: string, messages: MessageRecord[]): { messages: MessageRecord[]; questionId: Id | null } => {
   const others = messages.filter(({ idempotencyKey }) => !idempotencyKey.startsWith(QUESTION_KEY));
   const [question] = messages;
-  if (role === LEAD_ROLE || others.length > 0 || !question) return { messages: role === LEAD_ROLE ? messages : others, questionId: null };
+  if (role === LEAD_ROLE) return { messages: [...messages.filter(isRequest), ...messages.filter(message => !isRequest(message))], questionId: null };
+  if (others.length > 0 || !question) return { messages: others, questionId: null };
   return { messages: [question], questionId: question.idempotencyKey.slice(QUESTION_KEY.length) };
 };
 
@@ -271,8 +275,8 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
   };
 
   /**
-   * A question or a request for a review comes back to the inbox when the turn that read it was cut
-   * short. Meanwhile somebody else may have answered it, or it may have gone to the owner. Returns
+   * A question, a request for a review or one about a command comes back to the inbox when the turn that read it
+   * was cut short. Meanwhile somebody else may have answered it, or it may have gone to the owner. Returns
    * whether there was one.
    */
   const withdrawSettled = (w: Writer, { projectId, role }: Chat): boolean => {
@@ -284,6 +288,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
         const task = taskId === null ? null : w.task(taskId);
         return !task || task.state !== 'review' || isReviewedByOwner(w, task) || waiting.slice(i + 1).some(later => later.taskId === taskId && isReview(later));
       }
+      if (isRequest(message)) return !canLeadAnswer(w.approval(idempotencyKey.slice(REQUEST_KEY.length)));
       if (!idempotencyKey.startsWith(QUESTION_KEY)) return false;
       const question = w.question(idempotencyKey.slice(QUESTION_KEY.length));
       return !question || question.answeredAt !== null || question.audience !== 'lead' || (question.askedRole ?? LEAD_ROLE) !== role;

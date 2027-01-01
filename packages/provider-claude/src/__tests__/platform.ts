@@ -51,6 +51,7 @@ export const createTestPlatform = (env: () => Record<string, string>) => {
     throw new Error('Not part of the test platform');
   };
   const platform: Platform = {
+    system: 'linux',
     claudeSandbox: false,
     minimalEnv: extra => ({ ...env(), ...extra }),
     spawn: start,

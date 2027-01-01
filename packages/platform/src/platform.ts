@@ -199,6 +199,7 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
 
   return {
     dataDir: () => dataDir,
+    system,
     claudeSandbox: system === 'macos',
     computerName: () => os.hostname().replace(/\.local$/, ''),
     localName: async () => {

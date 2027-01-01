@@ -1,5 +1,5 @@
 import { transition } from '@orc/core';
-import { isOwnersRole, LEAD_ROLE, isTaskDone, isTaskOver, OrcError, REVIEW_KEY, taskAddress, type Effect, type Id, type MessageBadge, type Ms, type Reader, type TaskEvent, type TaskPatch, type TaskRecord, type TaskState, type WaitReason, type Writer } from '@orc/contracts';
+import { isOwnersRole, LEAD_ROLE, isTaskDone, isTaskOver, OrcError, REVIEW_KEY, taskAddress, type Effect, type Id, type MessageBadge, type MessageRecord, type Ms, type Reader, type TaskEvent, type TaskPatch, type TaskRecord, type TaskState, type WaitReason, type Writer } from '@orc/contracts';
 import { emitProject, emitSession, need, needProject } from '../emit.ts';
 import { setChatWait } from '../lead/chatState.ts';
 import { releaseHold } from './holds.ts';
@@ -46,14 +46,18 @@ export const endTaskSession = (w: Writer, taskId: Id, at: Ms): void => {
   emitSession(w, session.id, at);
 };
 
-/** The Manager would be woken for a review that is no longer possible, and read the changes for nothing. */
-export const withdrawReview = (w: Writer, { id, projectId }: Pick<TaskRecord, 'id' | 'projectId'>, at: Ms): void => {
-  const requests = w.pendingMessages(projectId, 'lead').filter(({ taskId, idempotencyKey }) => taskId === id && idempotencyKey.startsWith(REVIEW_KEY));
-  if (requests.length === 0) return;
-  for (const { idempotencyKey } of requests) w.withdrawMessage(idempotencyKey);
+/** Takes back what the Manager hasn't read, when there is nothing left to do about it. */
+export const withdrawFromLead = (w: Writer, projectId: Id, isSettled: (message: MessageRecord) => boolean, at: Ms): void => {
+  const settled = w.pendingMessages(projectId, 'lead').filter(isSettled);
+  if (settled.length === 0) return;
+  for (const { idempotencyKey } of settled) w.withdrawMessage(idempotencyKey);
   // With nothing left to wake it, nobody would look again why it waited.
   if (!w.pendingMessages(projectId, 'lead').some(({ wakes }) => wakes)) setChatWait(w, { projectId, role: LEAD_ROLE }, [], null, at);
 };
+
+/** The Manager would be woken for a review that is no longer possible, and read the changes for nothing. */
+export const withdrawReview = (w: Writer, { id, projectId }: Pick<TaskRecord, 'id' | 'projectId'>, at: Ms): void =>
+  withdrawFromLead(w, projectId, ({ taskId, idempotencyKey }) => taskId === id && idempotencyKey.startsWith(REVIEW_KEY), at);
 
 /**
  * The only way a task changes state here. `patch` and `endSession` belong to the same step, so that

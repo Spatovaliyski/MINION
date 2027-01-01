@@ -1,0 +1,442 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import type { TLSSocket } from 'node:tls';
+import {
+  linkMessage,
+  machineNameOf,
+  OrcError,
+  type Id,
+  type LinkMessage,
+  type LinkMessageName,
+  type LinkState,
+  type LinkStatus,
+  type MachineView,
+  type Writer,
+} from '@orc/contracts';
+import type { Core } from '../core.ts';
+import { emitProject, need } from '../emit.ts';
+import { homeName } from '../home/networks.ts';
+import type { Handlers } from '../http/routes.ts';
+import { describeError } from '../log.ts';
+import { openChannel, sayGoodbye, type Peer } from './channel.ts';
+import { createDoor } from './door.ts';
+import { createFinder, type FinderParts } from './finding.ts';
+import { createIdentities, machineIdOf } from './identity.ts';
+import { lendsToOthers, machineViews, offerTo } from './lending.ts';
+import { createPairing } from './pairing.ts';
+import { createReach, type ReachParts } from './reach.ts';
+import { createSessions, LINK_TIMING, type LinkTiming, type Receiver } from './sessions.ts';
+
+/** How often this computer looks whether its own addresses have changed. */
+const LOOK_EVERY_MS = 60_000;
+/** For somebody without a known key to say what they want. */
+const FIRST_WORD_MS = 10_000;
+
+/** What tests change, so that nothing touches a real network. */
+export interface LinkOptions {
+  /** Left out: LINK_ENABLED. */
+  enabled?: boolean;
+  port?: number;
+  bind?: string;
+  addresses?: ReachParts['addresses'];
+  tailnet?: ReachParts['tailnet'];
+  hasTailnetRange?: ReachParts['hasTailnetRange'];
+  /** Of this computer: what it calls itself, and its name in the network. */
+  name?: string;
+  networkName?: string | null;
+  version?: string;
+  timing?: Partial<LinkTiming>;
+  find?: Pick<FinderParts, 'port' | 'bind' | 'newSocket'>;
+}
+
+export interface LinkParts {
+  core: Core;
+  /** The same each time, because other computers keep it. 0 takes any free one. */
+  port: number;
+  /** Where other computers listen that use the usual port. */
+  defaultPort: number;
+  version: string;
+  /** What Tailscale says the addresses of this computer are. */
+  tailnet(): Promise<string[]>;
+  options?: LinkOptions;
+}
+
+export interface Link {
+  handlers: Handlers;
+  /** The one service that handles this kind of message. Who sent it, and whether they may, has been checked before. */
+  receive<N extends LinkMessageName>(name: N, receiver: Receiver<N>): void;
+  /** Throws `unavailable` with a readable reason when that computer isn't there. */
+  send(machineId: Id, message: LinkMessage, bytes?: Uint8Array): void;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+/** Beside the ports for phones and for the home network. */
+export const linkPortFor = (mainPort: number): number => {
+  if (mainPort === 0) return 0;
+  return mainPort + 30 <= 65535 ? mainPort + 30 : mainPort - 30;
+};
+
+/**
+ * Links this MINION with those on other computers of the owner. A linked computer is no device: it reaches no route, and all it can say is
+ * the closed list `linkMessages`. Off until the owner turns it on, and then only somebody with a known key gets further than the handshake.
+ */
+export const createLink = ({ core, port: usualPort, defaultPort, version: realVersion, tailnet, options = {} }: LinkParts): Link => {
+  const { store, clock, log, dataDir, platform } = core;
+  const { port = usualPort, bind = '0.0.0.0', version = realVersion } = options;
+  const name = machineNameOf(options.name ?? platform.computerName());
+  /** Of this run of the program, see `hello`. */
+  const instance = randomBytes(16).toString('hex');
+  const folder = path.join(dataDir, 'link');
+
+  const identities = createIdentities(core);
+  const reach = createReach({
+    log,
+    tailnet: options.tailnet ?? tailnet,
+    ...(options.addresses && { addresses: options.addresses }),
+    ...(options.hasTailnetRange && { hasTailnetRange: options.hasTailnetRange }),
+  });
+  const finder = createFinder({ log, clock, addresses: reach.home, ...options.find });
+
+  let networkName: string | null = null;
+  let failure: string | null = null;
+  let timer: NodeJS.Timeout | null = null;
+  let told = '';
+  /** What each one was told last about what is lent to it. */
+  const offers = new Map<Id, string>();
+
+  const isWanted = (): boolean => store.read.settings().machine.link;
+  const addresses = (): string[] => {
+    const own = reach.own();
+    return [...(networkName === null || own.length === 0 ? [] : [networkName]), ...own].map(address => `${address}:${door.port()}`);
+  };
+  const hello = () => linkMessage('hello', { version, name, system: platform.system, addresses: addresses().slice(0, 20), instance });
+
+  // What the page sees -----------------------------------------------------
+
+  const status = (): LinkStatus => {
+    if (!isWanted()) return { state: 'off', note: null };
+    if (failure !== null) return { state: 'failed', note: failure };
+    if (!door.isOpen()) return { state: 'opening', note: null };
+    return { state: reach.own().length === 0 ? 'no_network' : 'on', note: null };
+  };
+  const views = (read: Parameters<typeof machineViews>[0]): MachineView[] => machineViews(read, sessions.state);
+  const viewOf = (read: Parameters<typeof machineViews>[0], id: Id): MachineView => need(views(read).find(machine => machine.id === id), 'computer');
+  const emitMachine = (w: Writer, id: Id, type: 'machine.updated' | 'machine.paired' = 'machine.updated'): void => {
+    w.emit({ type, payload: { machine: viewOf(w, id) }, projectId: null, at: clock() });
+  };
+  const announce = (): void => {
+    const link = status();
+    if (JSON.stringify(link) === told) return;
+    told = JSON.stringify(link);
+    store.tx(w => w.emit({ type: 'link.updated', payload: { link }, projectId: null, at: clock() }));
+  };
+  const state = (isLocal: boolean): LinkState => {
+    const machines = views(store.read);
+    const identity = isLocal ? identities.known() : null;
+    return {
+      link: status(),
+      machines,
+      local: isLocal
+        ? {
+            // Any free one is only known once it is open.
+            port: door.port() || defaultPort,
+            addresses: addresses(),
+            fingerprint: identity?.pin ?? '',
+            machines: store.read.machines().map(({ id, pin, addresses: known }) => ({ id, fingerprint: pin, addresses: known })),
+            // Nothing of another main is on this disk yet.
+            copies: [],
+          }
+        : null,
+    };
+  };
+
+  // Lending ----------------------------------------------------------------
+
+  const offer = (id: Id): void => {
+    const machine = store.read.machine(id);
+    if (!machine || machine.revokedAt !== null || sessions.state(id) !== 'connected') return;
+    const body = offerTo(store.read, machine);
+    const text = JSON.stringify(body);
+    if (offers.get(id) === text) return;
+    offers.set(id, text);
+    sessions.send(id, linkMessage('offer', body));
+  };
+  /** What is lent to one can change what the others hear. */
+  const offerAll = (): void => {
+    for (const { id, revokedAt } of store.read.machines()) if (revokedAt === null) offer(id);
+  };
+
+  // Coming and going --------------------------------------------------------
+
+  /** Deletes what is here of the projects of computers that are no longer linked. What is still in use goes at the next start. */
+  const sweep = async (): Promise<void> => {
+    if (!existsSync(folder)) return;
+    for (const entry of readdirSync(folder)) {
+      if (store.read.machine(entry)?.revokedAt == null) continue;
+      await platform.removeDir(path.join(folder, entry), folder).catch(error => log('warn', 'A folder of an unlinked computer could not be deleted yet', describeError(error)));
+    }
+  };
+
+  const revoke = (w: Writer, id: Id, why: 'unlinked' | 'key_copied'): boolean => {
+    const at = clock();
+    const shared = w.sharedProjects(id);
+    if (!w.revokeMachine(id, why, at)) return false;
+    if (why === 'unlinked') w.emit({ type: 'machine.unlinked', payload: { machineId: id }, projectId: null, at });
+    else emitMachine(w, id);
+    for (const projectId of shared) if (w.project(projectId)?.archivedAt === null) emitProject(w, projectId, at);
+    return true;
+  };
+  /** From here on nothing of it counts, and then its connections go. */
+  const unlink = async (id: Id, why: 'unlinked' | 'key_copied'): Promise<void> => {
+    if (!store.tx(w => revoke(w, id, why))) return;
+    log('info', `The link to another computer ended: ${why}`, { machineId: id });
+    offers.delete(id);
+    const cut = sessions.cut(id, linkMessage('unlink', {}));
+    offerAll();
+    await cut;
+    await sweep();
+  };
+  const inBackground = (work: Promise<void>): void => void work.catch(error => log('error', 'Ending a link was not clean', describeError(error)));
+
+  const sessions = createSessions({
+    core,
+    dial: (...target) => door.dial(...target),
+    ownId: () => identities.known()?.id ?? null,
+    version,
+    hello,
+    timing: { ...LINK_TIMING, ...options.timing },
+    onChange: id => {
+      if (sessions.state(id) !== 'connected') offers.delete(id);
+      store.tx(w => emitMachine(w, id));
+    },
+    onReady: offer,
+    onUnlink: id => inBackground(unlink(id, 'unlinked')),
+    onCopied: id => inBackground(unlink(id, 'key_copied')),
+    onCommit: (channel, commit) => pairing.onCommit(channel, commit),
+    isPairing: () => pairing.isWaiting(),
+  });
+
+  const pairing = createPairing({
+    core,
+    identity: identities.own,
+    about: { name, version, system: platform.system },
+    dial: (...target) => door.dial(...target),
+    addresses,
+    hello,
+    onChange: () => {
+      if (!pairing.isWaiting()) finder.hide();
+      // Nothing in it: events are stored, and go to every device.
+      store.tx(w => w.emit({ type: 'link.pairing', payload: {}, projectId: null, at: clock() }));
+    },
+    complete: (channel, greeting, hasGreeted) => {
+      const { pin, publicKey, dialled } = channel.peer;
+      const id = machineIdOf(pin);
+      const { name: theirName, system, version: theirs, addresses: known } = greeting;
+      store.tx(w => {
+        // It was linked before and doesn't know that any more. Nothing of the old link stays.
+        if (w.machine(id)?.revokedAt === null) revoke(w, id, 'unlinked');
+        w.pairMachine({ id, name: theirName, pin, publicKey, addresses: [...new Set([...(dialled === null ? [] : [dialled]), ...known])].slice(0, 20), system, version: theirs, pairedAt: clock() });
+        emitMachine(w, id, 'machine.paired');
+      });
+      offers.delete(id);
+      void sessions.cut(id, linkMessage('error', { code: 'busy' }));
+      log('info', 'Linked with another computer', { machineId: id });
+      sessions.take(id, channel, { hello: greeting, hasGreeted });
+    },
+  });
+
+  const onConnection = (socket: TLSSocket, peer: Peer): void => {
+    const machine = store.read.machineByPin(peer.pin);
+    if (machine) return sessions.take(machine.id, openChannel(socket, peer, log));
+    // Linked once, and nobody could tell it that this is over. It gets that one word, and nothing of it is read.
+    const isFormer = store.read.machine(machineIdOf(peer.pin))?.pin === peer.pin;
+    const bye = linkMessage('unlink', {});
+    if (!pairing.isWaiting()) return isFormer ? void sayGoodbye(socket, bye) : void socket.destroy();
+    const channel = openChannel(socket, peer, log);
+    const late = setTimeout(() => void channel.close(), FIRST_WORD_MS);
+    channel.listen({
+      sides: isFormer ? ['pair_types', 'main'] : ['pair_types'],
+      isSameVersion: false,
+      isStrict: true,
+      onMessage: message => {
+        clearTimeout(late);
+        if (message.t === 'pair.commit') pairing.onCommit(channel, message);
+        else void channel.close(isFormer ? bye : undefined);
+      },
+      onClose: () => clearTimeout(late),
+    });
+  };
+  const door = createDoor({
+    log,
+    port,
+    bind,
+    defaultPort,
+    reach,
+    identity: identities.own,
+    isLinked: pin => store.read.machineByPin(pin) !== null,
+    onConnection,
+  });
+
+  sessions.receive('offer', (from, { accounts, t: _, v: __, ...said }) => {
+    store.tx(w => {
+      w.updateMachine(from, { offer: said });
+      w.saveMachineAccounts(from, [...new Map(accounts.map(account => [account.accountKey, account])).values()]);
+      emitMachine(w, from);
+    });
+  });
+
+  // On and off --------------------------------------------------------------
+
+  const open = async (): Promise<void> => {
+    if (door.isOpen()) return;
+    failure = null;
+    try {
+      identities.own();
+      await reach.refresh();
+      await door.open();
+      log('info', `Linked computers can reach this one on port ${door.port()}`);
+      sessions.start();
+      timer = setInterval(() => void reach.refresh().then(announce), LOOK_EVERY_MS);
+    } catch (error) {
+      const { code, syscall } = error as NodeJS.ErrnoException;
+      // Windows also keeps ranges of ports to itself, and calls that a missing permission.
+      failure =
+        syscall === 'listen' && (code === 'EADDRINUSE' || code === 'EACCES')
+          ? `Port ${port} on this computer is not free. Close the program that uses it, then try again`
+          : error instanceof OrcError
+            ? error.message
+            : 'The port for linked computers could not be opened. The log has the details';
+      log('warn', 'The port for linked computers could not be opened', describeError(error));
+    }
+  };
+  const close = async (): Promise<void> => {
+    if (timer) clearInterval(timer);
+    timer = null;
+    pairing.stop();
+    finder.stop();
+    offers.clear();
+    await sessions.stop();
+    await door.close();
+  };
+  const save = (link: boolean): void =>
+    store.tx(w => {
+      w.saveSettings({ machine: { link } });
+      w.emit({ type: 'settings.updated', payload: { settings: w.settings() }, projectId: null, at: clock() });
+    });
+
+  /** One change after the other, or turning it off could overtake turning it on. */
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(action: () => Promise<T>): Promise<T> => {
+    const next = last.then(action, action);
+    last = next.catch(() => {});
+    return next;
+  };
+  const needOn = (): void => {
+    if (!isWanted() || !door.isOpen()) throw new OrcError('rule_broken', 'Turn on the link to other computers first');
+  };
+
+  const handlers: Handlers = {
+    linkState: (_, visitor) => state(visitor.arrivedAt === 'local' && visitor.device?.kind === 'local'),
+    turnOnLink: () =>
+      inTurn(async () => {
+        if (!isWanted()) save(true);
+        await open();
+        announce();
+        return state(true);
+      }),
+    turnOffLink: () =>
+      inTurn(async () => {
+        save(false);
+        failure = null;
+        await close();
+        store.tx(w => {
+          for (const { machineId, id } of w.openRemoteJobs({ direction: 'in' })) w.endRemoteJob(machineId, id, 'cancelled', clock());
+        });
+        announce();
+        return state(true);
+      }),
+    renewLinkIdentity: () =>
+      inTurn(async () => {
+        pairing.stop();
+        // Whoever has a copy of the old key must not be able to pass the new one off as theirs, so every link starts again.
+        await Promise.all(store.read.machines().flatMap(({ id, revokedAt }) => (revokedAt === null ? [unlink(id, 'unlinked')] : [])));
+        await close();
+        identities.renew();
+        if (isWanted()) await open();
+        announce();
+        return state(true);
+      }),
+
+    linkPairing: () => ({ pairing: pairing.view() }),
+    createLinkPairing: async () => {
+      needOn();
+      await reach.refresh();
+      const view = pairing.create();
+      finder.show({ name, port: door.port() });
+      return view;
+    },
+    joinLink: async ({ body: { address, code } }) => {
+      needOn();
+      await reach.refresh();
+      return pairing.join(address, code);
+    },
+    confirmLinkPairing: ({ body }) => pairing.confirm(body.number),
+    rejectLinkPairing: () => {
+      pairing.reject();
+      return { ok: true };
+    },
+    cancelLinkPairing: () => {
+      pairing.cancel();
+      return { ok: true };
+    },
+    findMachines: () => {
+      needOn();
+      return finder.look();
+    },
+    foundMachines: () => finder.found(),
+
+    unlinkMachine: async ({ params: { id } }) => {
+      need(store.read.machine(id), 'computer');
+      if (store.read.handovers({ machineId: id, open: true }).some(handover => handover.state === 'released')) {
+        throw new OrcError('conflict', 'A project is moving to this computer right now, and that can no longer be undone. Wait until it has arrived');
+      }
+      await unlink(id, 'unlinked');
+      return { ok: true };
+    },
+    setLending: ({ params: { id }, body: { lending, severalMains } }) => {
+      const view = store.tx(w => {
+        const machine = need(w.machine(id), 'computer');
+        if (machine.revokedAt !== null) throw new OrcError('rule_broken', `"${machine.name}" is no longer linked`);
+        if (lending.mode !== 'off' && machine.lending.mode === 'off' && severalMains !== true && lendsToOthers(w, id)) {
+          throw new OrcError('rule_broken', 'This computer already works for another one. Their programs could read and change the projects of each other here. Confirm that first');
+        }
+        for (const accountId of lending.accounts) if (w.account(accountId)?.removedAt !== null) throw new OrcError('not_found', 'This account does not exist');
+        w.updateMachine(id, { lending });
+        // Without a task's role at hand, only what the kind of work already rules out.
+        for (const job of w.openRemoteJobs({ machineId: id, direction: 'in' })) {
+          if (lending.mode === 'off' || (job.kind !== 'check' && lending.mode === 'checks') || (job.kind === 'report' && !lending.reports)) w.endRemoteJob(id, job.id, 'cancelled', clock());
+        }
+        emitMachine(w, id);
+        return viewOf(w, id);
+      });
+      offerAll();
+      return view;
+    },
+  };
+
+  return {
+    handlers,
+    receive: sessions.receive,
+    send: sessions.send,
+    start: () =>
+      inTurn(async () => {
+        networkName = options.networkName === undefined ? homeName(await platform.localName()) : options.networkName;
+        await sweep();
+        if (isWanted()) await open();
+        told = JSON.stringify(status());
+      }),
+    stop: () => inTurn(close),
+  };
+};

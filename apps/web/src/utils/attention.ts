@@ -1,4 +1,4 @@
-import type { ApprovalView, HoldView, Id, Note, ProjectView, QuestionView, TaskView, WaitReason } from '@orc/contracts';
+import { isWithLead, type ApprovalView, type HoldView, type Id, type Note, type ProjectView, type QuestionView, type TaskView, type WaitReason } from '@orc/contracts';
 import type { OverviewData } from './liveViews';
 import { isYoursToClose, isYoursToRevise, isYoursToUnblock } from './taskStatus';
 
@@ -34,15 +34,15 @@ export const isDangerous = ({ detail }: Pick<ApprovalView, 'detail'>): boolean =
 
 /**
  * Everything in all projects that only the owner can move on. Holds that belong to a question
- * are left out: answering it releases them, or it is the Manager's to answer. So are merges
- * that the app tries again by itself.
+ * are left out: answering it releases them, or it is the Manager's to answer. So are commands
+ * that the Manager decides about, and merges that the app tries again by itself.
  * `notes` are the ones for all projects, where agents propose and the owner decides.
  */
 export const attentionList = (overview: OverviewData, resourceBlock: WaitReason | null, notes: readonly Note[] = []): Attention[] => {
   const list: Attention[] = [
     ...(resourceBlock ? [{ key: 'machine', projectId: null, kind: 'machine' as const, reason: resourceBlock }] : []),
     ...overview.questions.map(question => ({ key: `question:${question.id}`, projectId: question.projectId, kind: 'question' as const, question })),
-    ...overview.approvals.map(approval => ({ key: `approval:${approval.id}`, projectId: approval.projectId, kind: isDangerous(approval) ? ('danger' as const) : ('approval' as const), approval })),
+    ...overview.approvals.filter(approval => !isWithLead(approval)).map(approval => ({ key: `approval:${approval.id}`, projectId: approval.projectId, kind: isDangerous(approval) ? ('danger' as const) : ('approval' as const), approval })),
     ...overview.tasks
       .filter(task => task.state === 'needs_owner')
       .map(task => ({ key: `task:${task.id}`, projectId: task.projectId, kind: 'task' as const, task })),

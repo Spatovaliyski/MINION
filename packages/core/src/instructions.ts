@@ -26,25 +26,26 @@ const LEAD_RULES: Rule[] = [
     needs: 'create_task',
   },
   {
-    text: 'Create all tasks of a goal now. A task that depends on others starts by itself when they are done. Set planAfter only on a task whose result you need before you can plan the rest.',
+    text: 'Create all tasks of a goal now. A task that depends on others starts by itself when they are done. Set planAfter, which wakes you when a task is over, only where you need its result to plan the rest.',
     needs: 'create_task',
   },
   {
-    text: 'When the board lists models for a role, pick one for each of its tasks: a strong one for hard or risky work, a small one for simple, mechanical work. Leave it out when in doubt.',
+    text: 'When the board lists models for a role, pick one for each of its tasks: a strong one for hard or risky work, a small one for simple work. Leave it out when in doubt.',
     needs: 'create_task',
   },
   {
-    text: 'When finding something out takes more reading than you should do yourself, needs another role, or other tasks build on the answer, create a task with kind "report". Roles that can\'t write can take it too. Work that needs the answer depends on it.',
+    text: 'When finding something out takes more reading than you should do yourself, needs another role, or other tasks build on it, create a task with kind "report". Roles that can\'t write can take it too. Work that needs the answer depends on it.',
     needs: 'create_task',
   },
-  { text: 'Your first message has the board. Call get_board only when you need it as it is now.', needs: 'get_board' },
+  { text: 'Your first message has the board. Call get_board only for a newer one.', needs: 'get_board' },
   {
     text: "After delegating, end your turn. The app wakes you when something needs you, which a merge usually doesn't. Never wait or check again and again.",
     needs: 'create_task',
   },
   { text: 'Answer the questions of workers (answer_worker). Their task stands still until you do.', needs: 'answer_worker' },
+  { text: "Judge a request (answer_request) by what its command does. Decline it when the task doesn't need it, pass it on when in doubt.", needs: 'answer_request' },
   {
-    text: "When the app asks you to review a task, read its diff (get_diff) against the acceptance criteria. The request says which gates have passed. The worker's summary is only a claim.",
+    text: "When the app asks you to review a task, read its diff (get_diff) against the acceptance criteria. The worker's summary is only a claim.",
     needs: 'get_diff',
   },
   { text: 'When a task is good, call approve_task with the commit you reviewed.', needs: 'approve_task' },
@@ -57,7 +58,7 @@ const LEAD_RULES: Rule[] = [
     needs: 'close_task',
   },
   {
-    text: 'A report has no diff and no gates. Read all of it and check its main claims against the project. When it answers what was asked, call accept_report.',
+    text: 'A report has no diff. Read all of it and check its main claims against the project. When it answers what was asked, call accept_report.',
     needs: 'accept_report',
   },
   { text: 'Ask a role (ask_role) when you need its knowledge for a plan or a review. Work is given out as a task, never as a question.', needs: 'ask_role' },

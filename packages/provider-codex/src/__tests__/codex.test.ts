@@ -332,6 +332,12 @@ describe('approvals', () => {
       expect(b.received('turn/steer')[0]?.params.input[0].text).toContain('it would publish commits, and the owner did not allow it');
     });
 
+    it('tells the agent what the Manager wrote when it declined a command', async () => {
+      const b = bench({ check: () => ({ isCertain: false, why: 'unknown_target', target: '$X' }) });
+      expect(answers((await b.run('may I run', full, { approve: async () => ({ refused: 'The Manager declined it and wrote:\n> Name the folder' }) })).events)).toBe('not pushed: {"decision":"decline"}');
+      expect(b.received('turn/steer').map(({ params }) => params.input[0].text)).toEqual(['MINION stopped your last command. The Manager declined it and wrote:\n> Name the folder']);
+    });
+
     it('refuses what can not be checked, and asks about what is no command', async () => {
       const b = bench({
         check: () => {

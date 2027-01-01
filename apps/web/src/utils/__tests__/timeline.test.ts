@@ -96,6 +96,18 @@ describe('reduceTimeline', () => {
     expect(items).toMatchObject([{ seq: 2, question: { audience: 'owner' } }]);
   });
 
+  it('should show a command once when it goes from the Manager to the owner, and what the Manager decided', () => {
+    const own = { sessionId: 's1' };
+    const asked = [event(1, 'approval.created', { approval: approval({ lead: { did: 'asked', reason: null } }) }, own)];
+    expect(run([...asked, event(2, 'approval.created', { approval: approval({ lead: { did: 'passed_on', reason: 'Yours' } }) }, own)]).items).toMatchObject([{ seq: 1, approval: { lead: { did: 'passed_on' } } }]);
+    expect(run([...asked, event(2, 'approval.resolved', { approvalId: 'ap1', status: 'denied', lead: { did: 'denied', reason: 'No' } })]).items).toMatchObject([{ approval: { status: 'denied', lead: { did: 'denied', reason: 'No' } } }]);
+  });
+
+  it('should say that a request was declined by itself', () => {
+    const { items } = run([event(1, 'approval.created', { approval: approval({ ownerUntil: T0 }) }, { sessionId: 's1' }), event(2, 'approval.resolved', { approvalId: 'ap1', status: 'denied', unanswered: true })]);
+    expect(items).toMatchObject([{ approval: { status: 'denied', unanswered: true } }]);
+  });
+
   it('should follow approvals and questions', () => {
     const own = { sessionId: 's1' };
     const { items } = run([
