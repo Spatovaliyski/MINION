@@ -25,5 +25,7 @@ export const mainNeeds = (projects: readonly ProjectView[], handovers: readonly 
 
 /** On its way, from the moment the other computer has agreed. */
 export const isMoving = ({ state }: Pick<HandoverView, 'state'>): boolean => state !== 'proposed' && state !== 'done' && state !== 'cancelled';
+/** This computer has given the project up, and the other one has not said yet that it took it. That can't be undone. */
+export const isGivenUp = ({ state, direction }: Pick<HandoverView, 'state' | 'direction'>): boolean => state === 'released' && direction === 'out';
 /** It can still change. */
 export const isGoingOn = ({ state }: Pick<HandoverView, 'state'>): boolean => state !== 'done' && state !== 'cancelled';

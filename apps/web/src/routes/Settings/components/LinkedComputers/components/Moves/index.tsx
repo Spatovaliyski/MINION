@@ -2,10 +2,13 @@ import { Group } from 'components/Group';
 import { MainDecision } from 'components/MainDecision';
 import { MoveSteps } from 'components/MoveSteps';
 import { Row } from 'components/Row';
+import { Button } from 'components/ui/Button';
 import { useOverview } from 'hooks/useLive';
 import { useMachineName, useMachines } from 'hooks/useMachines';
 import { useTranslation } from 'react-i18next';
-import { isGoingOn, mainNeeds } from 'utils/mainNeed';
+import { useNavigate } from 'react-router';
+import { isGivenUp, isGoingOn, mainNeeds } from 'utils/mainNeed';
+import { paths } from 'utils/paths';
 import cssClasses from './Moves.scss';
 
 /**
@@ -14,14 +17,17 @@ import cssClasses from './Moves.scss';
  */
 export function Moves() {
   const { t } = useTranslation();
-  const { handovers } = useMachines();
+  const navigate = useNavigate();
+  const { machines, handovers } = useMachines();
   const projects = useOverview()?.projects ?? [];
   const nameOf = useMachineName();
   const needs = mainNeeds([], handovers);
-  const going = handovers.filter(handover => isGoingOn(handover) && !(handover.direction === 'in' && handover.state === 'proposed'));
+  // Given to a computer that is no longer linked, so it can't finish any more.
+  const lost = handovers.filter(handover => isGivenUp(handover) && machines.some(({ id, state }) => id === handover.machineId && state === 'unlinked'));
+  const going = handovers.filter(handover => isGoingOn(handover) && !lost.includes(handover) && !(handover.direction === 'in' && handover.state === 'proposed'));
   // Of a project that is here, its own settings say it.
   const broken = handovers.filter(({ state, direction, projectId }) => state === 'cancelled' && direction === 'in' && !projects.some(({ id }) => id === projectId));
-  if (needs.length + going.length + broken.length === 0) return null;
+  if (needs.length + going.length + lost.length + broken.length === 0) return null;
 
   return (
     <Group title={t('mainComputer.moves')}>
@@ -37,6 +43,13 @@ export function Moves() {
           </p>
           <MoveSteps handover={handover} />
         </div>
+      ))}
+      {lost.map(({ id, projectId, projectName, machineId }) => (
+        <Row key={id} label={projectName} hint={t('mainComputer.given.lost', { name: nameOf(machineId) })}>
+          <Button size="sm" onClick={() => void navigate({ pathname: paths.projectSettings(projectId), hash: '#main' })}>
+            {t('mainComputer.given.open')}
+          </Button>
+        </Row>
       ))}
       {broken.map(({ id, projectName, machineId, problem }) => {
         const name = nameOf(machineId);

@@ -20,15 +20,16 @@ interface Line {
  */
 export function MainStrip({ project }: MainStrip.Props) {
   const { t } = useTranslation();
-  const { handovers } = useMachines();
+  const { machines, handovers } = useMachines();
   const nameOf = useMachineName();
 
   const ofProject = ({ id, main }: ProjectView): Line[] => {
     const to = { pathname: paths.projectSettings(id), hash: '#main' };
     const out = handovers.find(({ projectId, direction, ...rest }) => projectId === id && direction === 'out' && isGoingOn(rest));
     if (main?.state === 'elsewhere') {
-      const key = out?.state === 'released' ? 'elsewhere_waits' : 'elsewhere';
-      return [{ key: id, text: t(`mainComputer.strip.${key}`, { name: nameOf(main.machineId) }), to, isMoving: key !== 'elsewhere' }];
+      const isUnlinked = machines.some(({ id, state }) => id === main.machineId && state === 'unlinked');
+      const key = out?.state !== 'released' ? 'elsewhere' : isUnlinked ? 'given_lost' : 'elsewhere_waits';
+      return [{ key: id, text: t(`mainComputer.strip.${key}`, { name: nameOf(main.machineId) }), to, isMoving: key === 'elsewhere_waits' }];
     }
     if (!out) return [];
     return [{ key: id, text: t(`mainComputer.strip.${out.state === 'proposed' ? 'proposed' : 'moving'}`, { name: nameOf(out.machineId) }), to, isMoving: true }];

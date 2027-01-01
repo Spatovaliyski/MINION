@@ -8,12 +8,15 @@ export default {
   strip: {
     elsewhere: '{{name}} is the main computer of this project. What you see here is a copy to read.',
     elsewhere_waits: 'This project was given to {{name}}, which has not taken it yet. Until then nothing runs in it.',
+    given_lost: 'This project was given to {{name}}, which had not confirmed it when the two were unlinked. Nothing runs in it here.',
     moving: 'This project is moving to {{name}}. Nothing new starts.',
     proposed: '{{name}} was asked to become the main computer of this project.',
     coming: '{{project}} is moving here from {{name}}.',
     show: 'Show',
   },
   read_only: 'Nothing can be written here. Go on in MINION on {{name}}.',
+  read_only_waits: 'Nothing can be written here. This project was given to {{name}}, which has not taken it yet.',
+  read_only_lost: 'Nothing can be written here unless you take the project back in its settings.',
   read_only_decide: 'Nothing can be written here until you have decided about the main computer.',
   here: {
     label: 'This computer',
@@ -105,6 +108,16 @@ export default {
       failed: 'Something went wrong.',
     } satisfies Record<HandoverProblem, string>,
   },
+  /** Given up here, and not confirmed there. */
+  given: {
+    wait: 'Wait until the project has arrived on {{name}}. Until then the two computers cannot be unlinked.',
+    turn_on: 'Turn {{name}} on again. The move then finishes by itself.',
+    update: '{{name}} has another version of MINION. Update the older one. The move then finishes by itself.',
+    not_there: '{{projects}} has not arrived on {{name}}, as far as this computer knows.',
+    back: 'After unlinking, nothing starts by itself. You can take the project back in its settings by typing its name.',
+    lost: 'This computer had given the project up, and {{name}} had not confirmed it when the two were unlinked. Nothing starts here by itself. You can take the project back.',
+    open: 'To the project',
+  },
   elsewhere: {
     label: '{{name}}',
     hint: 'It decides about this project. Here you have a copy to read, as it was when the project moved.',
@@ -118,7 +131,8 @@ export default {
   },
   recover: {
     title: 'Make this computer the main one again?',
-    only: 'Only if {{name}} never runs again. Otherwise both would merge and push.',
+    /** Also before unlinking, which is the first step of the same way. */
+    only: 'Go on only if {{name}} never runs again. The project may already be running there, and then both would merge and push.',
     lost: 'What happened on {{name}} since the project moved is not here and stays lost. The project goes on as it was when it moved.',
     name: 'Name of the project',
     name_hint: 'Type {{project}} to confirm.',

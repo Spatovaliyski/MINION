@@ -81,7 +81,9 @@ export default {
     copies: 'The copies of projects that {{name}} and this computer keep for the work of each other are deleted.',
     stays: 'Your own projects and finished work stay. To link {{name}} again you need a new code.',
     offline: '{{name}} is not online. It hears of this, and deletes its copies, once it is.',
-    moving: 'A project is moving to this computer right now. Wait until it has arrived.',
+    moving: 'A project is moving between the two computers right now. Wait until it has arrived.',
+    wait: '{{projects}} is moving between this computer and {{name}} right now. You can unlink the two once it has arrived.',
+    coming: '{{projects}} has not arrived here from {{name}} yet. Turn {{name}} on again first, and the move finishes by itself.',
   },
   lending: {
     title: 'What this computer does for {{name}}',

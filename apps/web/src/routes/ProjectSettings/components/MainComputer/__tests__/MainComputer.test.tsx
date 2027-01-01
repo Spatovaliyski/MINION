@@ -171,6 +171,49 @@ describe('a project whose main computer is another one', () => {
   });
 });
 
+describe('a project that was given up and not taken yet', () => {
+  const moves = [handover({ state: 'released' })];
+  const recover = () => region().queryByRole('button', { name: 'mainComputer.elsewhere.recover' });
+
+  it('should say to wait while the other computer is connected', async () => {
+    await open({ o: elsewhere, moves });
+    expect(region().getByText('mainComputer.given.wait')).toBeTruthy();
+    expect(region().queryByText('mainComputer.elsewhere.lost')).toBeNull();
+    expect(recover()).toBeNull();
+  });
+
+  it.each([
+    ['offline', 'turn_on'],
+    ['version_mismatch', 'update'],
+  ] as const)('should name the normal way before the one for a computer that is gone (%s)', async (state, key) => {
+    await open({ o: elsewhere, moves, machines: [machine({ state })] });
+    const first = region().getByText(`mainComputer.given.${key}`);
+    const last = region().getByText('mainComputer.elsewhere.lost');
+    expect(first.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(recover()).toBeNull();
+  });
+
+  it('should still say what happened once the two are unlinked, and start nothing by itself', async () => {
+    const daemon = await open({ o: elsewhere, moves, machines: [machine({ state: 'unlinked' })], answers: { [RECOVER]: project() } });
+    expect(screen.getByText('mainComputer.strip.given_lost')).toBeTruthy();
+    expect(region().getByText('mainComputer.given.lost')).toBeTruthy();
+    expect(region().queryByRole('group', { name: 'mainComputer.move.to' })).toBeNull();
+    expect(daemon.changes()).toEqual([]);
+
+    await press('mainComputer.elsewhere.recover');
+    expect(dialog().getByText('mainComputer.recover.only')).toBeTruthy();
+  });
+
+  it.each([
+    ['connected', 'read_only_waits'],
+    ['unlinked', 'read_only_lost'],
+  ] as const)('should say in the chat why nothing can be written (%s)', async (state, key) => {
+    const view = project(elsewhere);
+    await openApp('/projects/p1', { ...linked([machine({ state })], moves), 'GET /api/overview': overview({ projects: [view] }), 'GET /api/projects/p1/snapshot': snapshot({ project: view }) });
+    expect(screen.getByText(`mainComputer.${key}`)).toBeTruthy();
+  });
+});
+
 it('should not let the chat of a copy be written to', async () => {
   const view = project(elsewhere);
   await openApp('/projects/p1', { ...linked([machine()]), 'GET /api/overview': overview({ projects: [view] }), 'GET /api/projects/p1/snapshot': snapshot({ project: view }) });

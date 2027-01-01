@@ -40,10 +40,19 @@
   gap: 0 $space-md;
 }
 
+.warning {
+  color: $color-warn-ink;
+}
+
 .ends {
   display: flex;
   flex-direction: column;
   gap: $space-sm;
+
+  // Waits for a text, and takes no room until then.
+  > [role='status']:empty {
+    margin-bottom: -$space-sm;
+  }
 
   > ul {
     margin: 0;

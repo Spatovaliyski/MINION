@@ -8,7 +8,7 @@ import { Menu } from 'components/ui/Menu';
 import { useArchivedSession } from 'hooks/useArchivedSession';
 import { useDecisions } from 'hooks/useDecisions';
 import { useConnection, useOverview, useProject, useTimeline } from 'hooks/useLive';
-import { useMachineName, useMachines } from 'hooks/useMachines';
+import { useMachineName, useMachines, type Linked } from 'hooks/useMachines';
 import { useNow } from 'hooks/useNow';
 import { useProjectUsage } from 'hooks/useProjectUsage';
 import { AppFrame } from 'layouts/AppFrame';
@@ -20,7 +20,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { dockItems } from 'utils/dockItems';
 import type { ProjectData } from 'utils/liveViews';
 import { decidesHere, silenceOf } from 'utils/machines';
-import { mainNeeds } from 'utils/mainNeed';
+import { isGivenUp, mainNeeds } from 'utils/mainNeed';
 import { FOCUS_COMPOSER, NEW_TASK, paths } from 'utils/paths';
 import { chatStateOf, leadNaming, roleNameOf } from 'utils/roleChats';
 import { sessionPlace } from 'utils/sessionPlace';
@@ -44,6 +44,12 @@ import cssClasses from './Project.scss';
 import { Loading } from './Project.skeleton';
 
 const TICK_MS = 30_000;
+/** Why nothing can be written in a project that this computer doesn't decide about. */
+const readOnlyKey = ({ id, main }: ProjectView, { machines, handovers }: Linked): string => {
+  if (main?.state !== 'elsewhere') return 'mainComputer.read_only_decide';
+  if (!handovers.some(handover => handover.projectId === id && isGivenUp(handover))) return 'mainComputer.read_only';
+  return machines.some(machine => machine.id === main.machineId && machine.state === 'unlinked') ? 'mainComputer.read_only_lost' : 'mainComputer.read_only_waits';
+};
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
@@ -129,7 +135,8 @@ function Actions({ data, chatRole }: { data: ProjectData; chatRole: string | nul
 function Conversation({ data, role, accounts, sessionId, session, isArchived }: ConversationProps) {
   const { t } = useTranslation();
   const { connection } = useConnection();
-  const { machines, handovers } = useMachines();
+  const linked = useMachines();
+  const { machines, handovers } = linked;
   const nameOf = useMachineName();
   const now = useNow(TICK_MS);
   const canDecide = decidesHere(data.project);
@@ -237,7 +244,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
         )}
         {!canDecide ? (
           <p className={cssClasses.ended}>
-            {t(data.project.main?.state === 'elsewhere' ? 'mainComputer.read_only' : 'mainComputer.read_only_decide', { name: nameOf(data.project.main?.machineId) })}
+            {t(readOnlyKey(data.project, linked), { name: nameOf(data.project.main?.machineId) })}
           </p>
         ) : hasEnded ? (
           <PastDock data={data} accounts={accounts} session={session} task={task} to={recipient} />

@@ -1,9 +1,12 @@
 import type { HandoverView } from '@orc/contracts';
-import { screen, within } from '@testing-library/react';
-import { openApp } from '../../../../../../../testing/app';
+import { fireEvent, screen, within } from '@testing-library/react';
+import { openApp, settle } from '../../../../../../../testing/app';
+import { failWith } from '../../../../../../../testing/daemon';
+import { installDialog } from '../../../../../../../testing/dialog';
 import { handover, linked, machine } from '../../../../../../../testing/fixtures';
 
 vi.mock('@orc/contracts', async load => ({ ...(await load<object>()), LINK_ENABLED: true }));
+beforeAll(installDialog);
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -30,8 +33,68 @@ describe('Moves', () => {
     expect(screen.getByText('mainComputer.strip.coming')).toBeTruthy();
   });
 
+  it('should lead to a project that was given to a computer which is no longer linked', async () => {
+    await openApp('/settings/linked-computers', { ...linked([machine({ state: 'unlinked' })], [handover({ state: 'released' })]), 'GET /api/settings': { general: {}, machine: { linkSlots: 2 } } });
+    expect(within(moves()!).getByText('mainComputer.given.lost')).toBeTruthy();
+    expect(within(moves()!).queryByRole('group')).toBeNull();
+    expect(within(moves()!).getByRole('button', { name: 'mainComputer.given.open' })).toBeTruthy();
+  });
+
   it('should say why one did not come', async () => {
     await open([incoming({ state: 'cancelled', problem: 'disk' })]);
     expect(within(moves()!).getByText(/problem\.disk mainComputer\.broke\.stays_in/)).toBeTruthy();
+  });
+});
+
+describe('unlinking while a project was given up and not taken yet', () => {
+  const UNLINK = 'DELETE /api/machines/m1';
+  const start = async (state: 'connected' | 'offline', move: Partial<HandoverView>, answers: Record<string, unknown> = {}) => {
+    const { daemon } = await openApp('/settings/linked-computers', {
+      ...linked([machine({ state })], [handover({ state: 'released', ...move })]),
+      'GET /api/settings': { general: {}, machine: { linkSlots: 2 } },
+      ...answers,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'linked.unlink.name' }));
+    await settle();
+    return daemon;
+  };
+  const dialog = () => within(screen.getByRole('dialog'));
+  const action = () => dialog().getByRole<HTMLButtonElement>('button', { name: 'linked.unlink.action' });
+
+  it('should have to wait while the other computer is connected', async () => {
+    await start('connected', {});
+    expect(dialog().getByText('linked.unlink.wait')).toBeTruthy();
+    expect(action().disabled).toBe(true);
+  });
+
+  it('should name the normal way, and warn, before it goes on', async () => {
+    const daemon = await start('offline', {}, { [UNLINK]: { ok: true } });
+    expect(dialog().getByText('mainComputer.given.not_there mainComputer.given.turn_on')).toBeTruthy();
+    expect(dialog().getByText('mainComputer.recover.only')).toBeTruthy();
+    expect(dialog().getByText('mainComputer.given.back')).toBeTruthy();
+    expect(daemon.changes()).toEqual([]);
+
+    fireEvent.click(action());
+    await settle();
+    expect(daemon.changes().map(({ call }) => call)).toEqual([UNLINK]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('should be refused, and say why, when that computer came back just before', async () => {
+    const daemon = await start('offline', {}, { [UNLINK]: failWith('conflict') });
+    Object.assign(daemon.answers, linked([machine()], [handover({ state: 'released' })]));
+    fireEvent.click(action());
+    await settle();
+
+    expect(screen.getByText('linked.unlink.moving')).toBeTruthy();
+    expect(dialog().getByText('linked.unlink.wait')).toBeTruthy();
+    expect(dialog().queryByText('mainComputer.recover.only')).toBeNull();
+    expect(action().disabled).toBe(true);
+  });
+
+  it('should not offer to take back one that was on its way here', async () => {
+    await start('offline', { direction: 'in' });
+    expect(dialog().getByText('linked.unlink.coming')).toBeTruthy();
+    expect(dialog().queryByText('mainComputer.given.back')).toBeNull();
   });
 });
