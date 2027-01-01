@@ -40,6 +40,9 @@ export const isNeighbour = (own: string | undefined, other: string | undefined, 
   return Math.floor(asNumber(other) / size) === Math.floor(asNumber(mine.address) / size);
 };
 
+/** The range that Tailscale gives out. Some internet providers use it too, so the number alone proves nothing. */
+export const isTailnetRange = (address: string): boolean => /^\d+(?:\.\d+){3}$/.test(address) && isInside(address, '100.64.0.0', 10);
+
 /** The name that Windows, macOS and most Linux PCs find without any server. Null when this PC's name can't be one. */
 export const homeName = (computer: string): string | null => {
   const label = computer.toLowerCase().split('.')[0]!;
