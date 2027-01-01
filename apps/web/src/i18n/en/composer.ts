@@ -37,9 +37,6 @@ export default {
   placeholder_role: 'Ask something about the project',
   send: 'Send',
   stop: 'Stop the current turn',
-  small_change: 'Small change? Give it straight to an agent',
-  // Where the whole question has no room beside what stands next to it.
-  small_change_short: 'Small change?',
   offline: 'Reconnecting. Your text is kept.',
   sending: 'Sending...',
   ended: 'This session has ended.',

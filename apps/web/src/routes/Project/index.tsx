@@ -9,6 +9,7 @@ import { useArchivedSession } from 'hooks/useArchivedSession';
 import { useDecisions } from 'hooks/useDecisions';
 import { useConnection, useOverview, useProject, useTimeline } from 'hooks/useLive';
 import { useMachineName, useMachines, type Linked } from 'hooks/useMachines';
+import { useMediaQuery } from 'hooks/useMediaQuery';
 import { useNow } from 'hooks/useNow';
 import { useProjectUsage } from 'hooks/useProjectUsage';
 import { AppFrame } from 'layouts/AppFrame';
@@ -16,12 +17,12 @@ import classnames from 'classnames';
 import { CircleX, FlaskConical, MessageSquarePlus } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { dockItems } from 'utils/dockItems';
 import type { ProjectData } from 'utils/liveViews';
 import { decidesHere, silenceOf } from 'utils/machines';
 import { isGivenUp, mainNeeds } from 'utils/mainNeed';
-import { FOCUS_COMPOSER, NEW_TASK, paths } from 'utils/paths';
+import { FOCUS_COMPOSER, paths } from 'utils/paths';
 import { chatStateOf, leadNaming, roleNameOf } from 'utils/roleChats';
 import { sessionPlace } from 'utils/sessionPlace';
 import { lineText, workingSince } from 'utils/taskLine';
@@ -44,6 +45,8 @@ import cssClasses from './Project.scss';
 import { Loading } from './Project.skeleton';
 
 const TICK_MS = 30_000;
+/** Where a long card takes the room of the team switch. Keep in sync with `.asking` in Project.scss. */
+const SHORT_OF_HEIGHT = '(max-height: 860px), (max-width: 959.98px)';
 /** Why nothing can be written in a project that this computer doesn't decide about. */
 const readOnlyKey = ({ id, main }: ProjectView, { machines, handovers }: Linked): string => {
   if (main?.state !== 'elsewhere') return 'mainComputer.read_only_decide';
@@ -176,12 +179,22 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
   const card = React.useRef<QuestionCard.Handle>(null);
   const composer = React.useRef<Composer.Handle>(null);
   const hasQuestion = dock.inView === 'question';
+  // Something that can be long is in view, which needs the height.
+  const isBehindCard = dock.inView !== null && dock.inView !== 'task';
+  const isShort = useMediaQuery(SHORT_OF_HEIGHT);
+  // Reported by the composer: a picker outside of it mustn't let a message that is on its way be taken along.
+  const [isSending, setIsSending] = React.useState(false);
   // Of a task that goes on, its own sessions show what was sent to it, also those that are over.
   const queued = hasEnded && !task
     ? []
     : data.queuedMessages.filter(message => message.sender === 'owner' && message.recipient === recipient && !shown.has(message.id));
 
   const runsWith = setupOf(data, { role, session, task, hasEnded }, accounts);
+
+  const hasSetup = !task && !hasEnded && canDecide;
+  // A worker's chat has no switch to stand beside, and a hidden switch would take the picker with it. Then it stands beside the hint.
+  const isPickerInComposer = task !== undefined || (isBehindCard && isShort);
+  const askPicker = (disabled: boolean) => <AskPicker data={data} to={recipient} disabled={disabled} />;
 
   // A worker's has nothing to say when the number is missing: nobody goes on with that chat.
   const hasMeter = task ? session?.context?.used != null : !hasEnded;
@@ -221,7 +234,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           emptyText={task || isArchived || !canDecide ? t('session.empty_worker') : role === LEAD_ROLE ? t('session.empty_lead', naming) : isDirect ? t('session.empty_direct') : t('session.empty_role', { role: roleName })}
         />
       )}
-      <div className={classnames(cssClasses.dock, dock.inView !== null && cssClasses.waiting, dock.inView !== null && dock.inView !== 'task' && cssClasses.asking)}>
+      <div className={classnames(cssClasses.dock, dock.inView !== null && cssClasses.waiting, isBehindCard && cssClasses.asking)}>
         <LiveRow
           // A clock that goes on would claim that somebody is watching.
           turn={isAway ? null : (session?.runningTurn ?? null)}
@@ -232,9 +245,15 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           silence={silence && lineText(silence, t)}
           paused={canDecide && !hasEnded && pausedReason !== null ? { projectId: data.project.id, role, name: roleName, reason: pausedReason } : null}
         />
-        {!task && !hasEnded && canDecide && (
+        {hasSetup && (
           <div className={cssClasses.setup}>
-            <ChatSetup data={data} accounts={accounts} to={recipient} />
+            <ChatSetup
+              data={data}
+              accounts={accounts}
+              to={recipient}
+              // Without a team there is nobody else to ask, and the switch leads back to it. A role that is off has no message box.
+              picker={isDirect || isOff || isPickerInComposer ? undefined : askPicker(isSending)}
+            />
           </div>
         )}
         {!hasEnded && (
@@ -256,8 +275,8 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
             projectId={data.project.id}
             to={recipient}
             naming={naming}
-            // Without a team there is nobody else to ask. The switch above leads back to it.
-            picker={isDirect ? undefined : isSending => <AskPicker data={data} to={recipient} disabled={isSending} />}
+            picker={isPickerInComposer && !isDirect ? askPicker : undefined}
+            onSendingChange={setIsSending}
             approvals={<ApprovalMenu project={data.project} isFolding />}
             runningSessionId={session?.runningTurn ? session.id : null}
             isWaiting={wait.length > 0 || pausedReason !== null}
@@ -271,29 +290,22 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           />
         )}
         <div className={cssClasses.under}>
-          <div className={classnames(cssClasses.line, task && cssClasses.whole)}>
-            {canDecide && <PolicyLine project={data.project} task={task} naming={naming} isDirect={isDirect} />}
-            {!task && role === LEAD_ROLE && !hasEnded && canDecide && (
-              <Link className={cssClasses.direct} to={paths.board(data.project.id)} state={NEW_TASK}>
-                <span className={cssClasses.long}>{t('composer.small_change')}</span>
-                <span className={cssClasses.short} aria-hidden>
-                  {t('composer.small_change_short')}
-                </span>
-              </Link>
-            )}
-          </div>
-          {!task && meter}
+          {canDecide && (
+            <div className={classnames(cssClasses.line, task && cssClasses.whole)}>
+              <PolicyLine project={data.project} task={task} naming={naming} isDirect={isDirect} />
+            </div>
+          )}
           {/* Whose an archived session was is unknown until it was looked up. */}
           {(session || !isArchived) && (
             <SessionFacts
-              className={classnames(cssClasses.facts, !task && cssClasses.apart)}
+              className={classnames(cssClasses.facts, !task && cssClasses.beside)}
               machine={machine}
               setup={runsWith && setupText(runsWith.setup, runsWith.models, t)}
               skills={session?.skills ?? []}
               {...sessionPlace(data.project, session, task)}
             />
           )}
-          {task && meter}
+          {meter}
         </div>
       </div>
       {isFirst && <FirstTeam project={data.project} roles={data.roles} accounts={accounts} />}

@@ -225,7 +225,6 @@ describe('what surrounds the composer', () => {
 
     expect(screen.getByText(`composer.hint.${hint}`)).toBeTruthy();
     expect(sendButton().disabled).toBe(isRefused);
-    expect(screen.queryByRole('link', { name: 'composer.small_change' })).toBeNull();
   });
 
   it('should not offer to write to an archived session', async () => {
