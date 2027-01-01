@@ -18,6 +18,7 @@ import {
   type MachineLimits,
   type MachineView,
   type RemoteJobRecord,
+  type TeamService,
   type Writer,
 } from '@orc/contracts';
 import type { Gates } from '@orc/gates';
@@ -27,6 +28,7 @@ import { emitProject, need } from '../emit.ts';
 import { homeName } from '../home/networks.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
+import type { Elsewhere, TurnProviders } from '../places.ts';
 import { createChecksHere } from './checksHere.ts';
 import { createChecksThere, type ChecksThere } from './checksThere.ts';
 import { openChannel, sayGoodbye, type Peer } from './channel.ts';
@@ -44,6 +46,8 @@ import { refusalOf } from './rights.ts';
 import { createSessions, LINK_TIMING, type LinkTiming, type Receiver } from './sessions.ts';
 import { createSharing, type Sharing } from './sharing.ts';
 import { createSpace } from './space.ts';
+import { createTasksHere } from './tasksHere.ts';
+import { createTasksThere, type TasksThere, type TasksThereParts } from './tasksThere.ts';
 
 /** How often this computer looks whether its own addresses have changed. */
 const LOOK_EVERY_MS = 60_000;
@@ -55,8 +59,11 @@ const SWEEP_EVERY_MS = 3_600_000;
 const OFFER_EVERY_MS = 3000;
 /** From all other computers together. */
 const MAX_RECEIVING = 2;
+type EventArea = EventType extends `${infer Area}.${string}` ? Area : never;
 /** What can end a job, or change what others hear. */
-const MATTERS: ReadonlySet<string> = new Set(['project', 'roles', 'task', 'machine', 'settings'] satisfies (EventType extends `${infer Area}.${string}` ? Area : never)[]);
+const MATTERS: ReadonlySet<string> = new Set(['project', 'roles', 'task', 'machine', 'settings'] satisfies EventArea[]);
+/** What can change what is lent. */
+const LENDING_MATTERS: ReadonlySet<string> = new Set(['account', 'quota', 'settings'] satisfies EventArea[]);
 
 /** What tests change, so that nothing touches a real network. */
 export interface LinkOptions {
@@ -82,6 +89,14 @@ export interface LinkParts {
   core: Core;
   git: Git;
   gates: Gates;
+  /** Runs the agents that work here for others. */
+  providers: TurnProviders;
+  mcpUrl(): string;
+  /** The team of this computer, for its own agents on others. */
+  callTool: TasksThereParts['callTool'];
+  toolsOf: TasksThereParts['toolsOf'];
+  /** Who may start can be another now. */
+  kick(): void;
   /** What this computer has room for now. */
   limits(): MachineLimits;
   /** How many jobs of others run here. */
@@ -110,6 +125,10 @@ export interface Link {
   helping: Helping;
   /** As a main: has helpers run gates. */
   checks: ChecksThere;
+  /** As a main: has agents on helpers work on tasks. */
+  tasks: Elsewhere & Pick<TasksThere, 'offers'>;
+  /** As a helper: the team of the agents that work here for others. Their main answers them. */
+  lentTeam: TeamService;
   start(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -124,7 +143,7 @@ export const linkPortFor = (mainPort: number): number => {
  * Links this MINION with those on other computers of the owner. A linked computer is no device: it reaches no route, and all it can say is
  * the closed list `linkMessages`. Off until the owner turns it on, and then only somebody with a known key gets further than the handshake.
  */
-export const createLink = ({ core, git, gates, limits: machineLimits, onWork, port: usualPort, defaultPort, version: realVersion, tailnet, options = {} }: LinkParts): Link => {
+export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, toolsOf, kick, limits: machineLimits, onWork, port: usualPort, defaultPort, version: realVersion, tailnet, options = {} }: LinkParts): Link => {
   const { store, clock, log, dataDir, platform } = core;
   const { port = usualPort, bind = '0.0.0.0', version = realVersion } = options;
   const name = machineNameOf(options.name ?? platform.computerName());
@@ -295,6 +314,9 @@ export const createLink = ({ core, git, gates, limits: machineLimits, onWork, po
       sharing.greet(id);
       checksHere.ready(id);
       checks.ready(id);
+      tasks.ready(id);
+      // It can take work again.
+      kick();
     },
     onUnlink: id => inBackground(unlink(id, 'unlinked')),
     onCopied: id => inBackground(unlink(id, 'key_copied')),
@@ -307,6 +329,7 @@ export const createLink = ({ core, git, gates, limits: machineLimits, onWork, po
     jobs.cut(id);
     checksHere.cut(id);
     checks.cut(id);
+    tasks.cut(id);
   };
   const { keepFree, freeDisk, graceMs = HELPER_GRACE_MS } = options.transfer ?? {};
   const limits = { timing: { ...TRANSFER_TIMING, ...options.transfer?.timing }, receiving: createTurns(MAX_RECEIVING), ...(keepFree !== undefined && { keepFree }) };
@@ -314,11 +337,12 @@ export const createLink = ({ core, git, gates, limits: machineLimits, onWork, po
   const sending = createTurns(Infinity);
   const space = createSpace({ core, folder, ...(keepFree !== undefined && { keepFree }), ...(freeDisk && { freeDisk }) });
   const copies = createCopies({ core, git, jobs, space, folder, isConnected: id => sessions.state(id) === 'connected' });
-  const helping = createHelping({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending });
+  const helping = createHelping({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending, idle: of => tasksHere.idle(of) });
+  const tasksHere = createTasksHere({ core, providers, sessions, jobs, copies, folderOf: helping.folderOf, mcpUrl, onChange: jobsChanged });
   const sharing = createSharing({ core, git, gates, sessions, jobs, folder, limits, sending, graceMs });
-  const checksHere = createChecksHere({ core, git, gates, sessions, jobs, copies, helping, limits: machineLimits, graceMs, onChange: jobsChanged });
+  const checksHere = createChecksHere({ core, git, gates, sessions, jobs, copies, helping, agents: tasksHere, limits: machineLimits, graceMs, onChange: jobsChanged });
   const timing = { ...LINK_TIMING, ...options.timing };
-  const checks = createChecksThere({
+  const asMain = {
     core,
     sessions,
     jobs,
@@ -327,7 +351,9 @@ export const createLink = ({ core, git, gates, limits: machineLimits, onWork, po
     // The helper can notice later than this computer that the connection is gone, and only then begins to wait.
     graceMs: graceMs + timing.silenceMs + 2 * timing.pingMs,
     onChange: jobsChanged,
-  });
+  };
+  const tasks = createTasksThere({ ...asMain, callTool, toolsOf, kick });
+  const checks = createChecksThere({ ...asMain, onResume: tasks.resumed });
   let sweeper: NodeJS.Timeout | null = null;
   let unsubscribe = (): void => {};
   /** What a crash has left, before anybody is connected. */
@@ -418,6 +444,7 @@ export const createLink = ({ core, git, gates, limits: machineLimits, onWork, po
       w.saveMachineAccounts(from, [...new Map(accounts.map(account => [account.accountKey, account])).values()]);
       // Before whoever hears of it asks who has room.
       checks.offered(from);
+      tasks.offered(from);
       emitMachine(w, from);
     });
   });
@@ -490,6 +517,7 @@ export const createLink = ({ core, git, gates, limits: machineLimits, onWork, po
     turnOnLink: () =>
       inTurn(async () => {
         if (!isWanted()) save(true);
+        checksHere.takeAgain();
         await open();
         announce();
         return state(true);
@@ -500,6 +528,7 @@ export const createLink = ({ core, git, gates, limits: machineLimits, onWork, po
         failure = null;
         // While the others can still hear that they have to do it themselves.
         checks.endAll();
+        tasks.endAll();
         await checksHere.endAll();
         await close();
         store.tx(w => {
@@ -587,17 +616,23 @@ export const createLink = ({ core, git, gates, limits: machineLimits, onWork, po
     sharing,
     helping,
     checks,
+    tasks,
+    lentTeam: tasksHere.team,
     start: () =>
       inTurn(async () => {
         networkName = options.networkName === undefined ? homeName(await platform.localName()) : options.networkName;
         await tidy();
         checks.start();
+        tasks.start();
         sweeper = setInterval(() => void copies.sweep().catch(error => log('warn', 'Old copies of projects could not be deleted', describeError(error))), SWEEP_EVERY_MS);
         sweeper.unref();
         unsubscribe = store.subscribe(events => {
-          if (!events.some(({ type }) => MATTERS.has(type.split('.')[0]!))) return;
+          const isAbout = (areas: ReadonlySet<string>): boolean => events.some(({ type }) => areas.has(type.split('.')[0]!));
+          if (isAbout(LENDING_MATTERS)) offerAll();
+          if (!isAbout(MATTERS)) return;
           jobs.look();
           sharing.tell();
+          tasks.look();
         });
         if (isWanted()) await open();
         told = JSON.stringify(status());
@@ -607,12 +642,14 @@ export const createLink = ({ core, git, gates, limits: machineLimits, onWork, po
         unsubscribe();
         if (sweeper) clearInterval(sweeper);
         checks.stop();
+        tasks.stop();
         await checksHere.endAll();
         jobs.stop();
         copies.stop();
         space.stop();
         await close();
         await checksHere.settled();
+        await tasksHere.settled();
         await helping.settled();
       }),
   };

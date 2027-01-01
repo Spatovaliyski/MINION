@@ -52,6 +52,20 @@ const linked = (...ids: string[]): Store => {
 };
 
 describe('linked computers', () => {
+  it('fill up an account with their work here as the work of this one does', () => {
+    const store = linked('m1');
+    const running = () => store.read.schedulerInput(NOW, { leadSlots: 1, workerSlots: 1, resourceBlock: null }).accounts.get('a1')!.running;
+    expect(running()).toBe(0);
+    store.tx(w => {
+      w.createRemoteJob(job('theirs', { direction: 'in', projectId: 'theirs', accountId: 'a1' }));
+      w.createRemoteJob(job('check', { direction: 'in', projectId: 'theirs', taskId: null, kind: 'check' }));
+      for (const id of ['theirs', 'check']) w.updateRemoteJob('m1', id, { state: 'running' });
+    });
+    expect(running()).toBe(1);
+    store.tx(w => w.endRemoteJob('m1', 'theirs', 'done', NOW));
+    expect(running()).toBe(0);
+  });
+
   it('lends nothing at first, and keeps what was chosen for each alone', () => {
     const store = linked('m1', 'm2', 'm3', 'm4');
     expect(store.read.machines().map(machine => [machine.id, machine.lending, machine.offer])).toEqual(['m1', 'm2', 'm3', 'm4'].map(id => [id, DEFAULT_LENDING, null]));

@@ -10,10 +10,14 @@ export const needAccount = (read: Reader, id: Id): AccountRecord => {
 };
 
 /** Also for a task that was given to this account and whose worktree is still being prepared. */
-export const isInUse = (read: Reader, id: Id): boolean =>
-  read.runningTurns({ accountId: id }).length > 0 ||
-  read.tasks({ states: ['running'] }).some(task => read.openTaskSession(task.id)?.accountId === id);
+const works = (read: Reader, id: Id, isCounted: (on: { machineId: Id | null }) => boolean): boolean =>
+  read.openRemoteJobs({ direction: 'in' }).some(({ accountId }) => accountId === id) ||
+  read.runningTurns({ accountId: id }).some(isCounted) ||
+  read.tasks({ states: ['running'] }).some(task => isCounted(task) && read.openTaskSession(task.id)?.accountId === id);
+
+/** Whether a program of this account can be running on this computer, be it for another one. */
+export const isInUse = (read: Reader, id: Id): boolean => works(read, id, ({ machineId }) => machineId === null);
 
 export const refuseWhileInUse = (read: Reader, id: Id): void => {
-  if (isInUse(read, id)) throw new OrcError('busy', 'An agent is working on this account. Try again when it has finished');
+  if (works(read, id, () => true)) throw new OrcError('busy', 'An agent is working on this account. Try again when it has finished');
 };

@@ -30,6 +30,8 @@ export interface LinkTiming {
   proofOfLifeMs: Ms;
   /** From one computer in a minute, see `isPiece`. */
   maxMessages: number;
+  /** As that, for the events of agents. Kept apart, so that one who talks a lot doesn't use up what the work itself needs. */
+  maxEvents: number;
 }
 export const LINK_TIMING: LinkTiming = {
   pingMs: SOCKET_PING_MS,
@@ -45,12 +47,20 @@ export const LINK_TIMING: LinkTiming = {
    * below 150. This leaves more than half as much again. At the most, each one costs a write to the disk, and 20 in a second leave time for everybody else.
    */
   maxMessages: 1200,
+  /**
+   * LINK_MAX_OPEN_JOBS agents that all write at once: a helper sends their text four times in a second and everything else as it comes, about
+   * 5 in a second each. Text is stored in groups, and none of these messages is written down by its number.
+   */
+  maxEvents: 6000,
 };
 const BUDGET_WINDOW_MS = 60_000;
 /** What another computer says of itself ends up in the database and in events, so it can't say it all the time. */
 const MAX_NEWS = 30;
 const NEWS_WINDOW_MS = 60_000;
 const MAX_ADDRESSES = 20;
+
+/** There can be many of these. After a crash the exchange begins again or the turn is over, so their numbers need not survive one. */
+const UNWRITTEN: ReadonlySet<LinkMessageName> = new Set<LinkMessageName>(['pack.chunk', 'prepare.file', 'turn.event', 'turn.picture']);
 
 type Hello = LinkMessage<'hello'>;
 
@@ -101,6 +111,8 @@ export interface Sessions {
   /** A connection whose key belongs to this linked computer. `hello`: when it has greeted already, while pairing. */
   take(machineId: Id, channel: Channel, greeting?: { hello: Hello; hasGreeted: boolean }): void;
   state(machineId: Id): 'connected' | 'version_mismatch' | 'offline';
+  /** The number of the last message about this job that was handled. */
+  lastHeard(machineId: Id, jobId: Id): number;
   /** Throws `unavailable` with a readable reason when it isn't there. */
   send(machineId: Id, message: LinkMessage, bytes?: Uint8Array): void;
   /** The one that handles this kind of message. */
@@ -123,7 +135,7 @@ export const createSessions = (parts: SessionParts): Sessions => {
   /** The number of the last piece of a job. Only in memory, because a pack has thousands of them and each write waits for the disk. */
   const pieces = new Map<string, number>();
   /** Of a computer and not of its connection, or it could connect again and go on. */
-  const budgets = new Map<Id, { since: number; count: number }>();
+  const budgets = new Map<Id, { since: number; count: number; events: number }>();
   let isRunning = false;
 
   const linked = (id: Id): MachineRecord | null => {
@@ -221,21 +233,24 @@ export const createSessions = (parts: SessionParts): Sessions => {
     if (!session.isSameVersion) log('warn', mismatchText(name, theirs, version));
   };
 
-  const budgetOf = (id: Id): { since: number; count: number } => {
+  const budgetOf = (id: Id): { since: number; count: number; events: number } => {
     const now = performance.now();
     const known = budgets.get(id);
     if (known && now - known.since < BUDGET_WINDOW_MS) return known;
-    const fresh = { since: now, count: 0 };
+    const fresh = { since: now, count: 0, events: 0 };
     budgets.set(id, fresh);
     return fresh;
   };
-  const hasUsedUp = (id: Id): boolean => budgetOf(id).count > timing.maxMessages;
+  const hasUsedUp = (id: Id): boolean => {
+    const { count, events } = budgetOf(id);
+    return count > timing.maxMessages || events > timing.maxEvents;
+  };
   /** Counts one message. False when it was one too many, and then the connection is over. */
-  const spend = (session: Session): boolean => {
+  const spend = (session: Session, what: 'count' | 'events' = 'count'): boolean => {
     const { machineId, channel } = session;
-    budgetOf(machineId).count++;
+    budgetOf(machineId)[what]++;
     if (!hasUsedUp(machineId)) return true;
-    log('warn', `Ended the connection to ${channel.peer.ip}: it sent more than ${timing.maxMessages} messages in a minute`);
+    log('warn', `Ended the connection to ${channel.peer.ip}: it sent more than ${what === 'count' ? timing.maxMessages : timing.maxEvents} messages in a minute`);
     void drop(session, linkMessage('error', { code: 'busy' }));
     gone(session);
     return false;
@@ -335,6 +350,8 @@ export const createSessions = (parts: SessionParts): Sessions => {
     message.t === 'ack' ||
     // Small ones would be a way to send any number of them. A file ends with one, and there can't be many files.
     (message.t === 'pack.chunk' && message.bytes === LINK_MAX_BINARY_BYTES) ||
+    // Each turn has only so many bytes for pictures, see `tasksThere.ts` and `tasksHere.ts`.
+    ((message.t === 'turn.picture' || message.t === 'turn.image') && message.bytes === LINK_MAX_BINARY_BYTES) ||
     // `checksThere.ts` takes only so many bytes of each gate.
     (message.t === 'check.log' && message.bytes === LINK_MAX_BINARY_BYTES) ||
     (message.t === 'prepare.file' && (message.isLast || message.bytes === LINK_MAX_BINARY_BYTES));
@@ -343,7 +360,7 @@ export const createSessions = (parts: SessionParts): Sessions => {
     const { machineId, channel } = session;
     // Read again for each message: unlinking counts at once, wherever it happened.
     if (!linked(machineId)) return void drop(session);
-    if (!isPiece(message) && !spend(session)) return;
+    if (!isPiece(message) && !spend(session, message.t === 'turn.event' ? 'events' : 'count')) return;
     session.heardAt = performance.now();
     switch (message.t) {
       case 'unlink':
@@ -398,7 +415,7 @@ export const createSessions = (parts: SessionParts): Sessions => {
     if (verdict.is === 'ok' && verdict.job && 'seq' in message && message.t !== 'ack') {
       const { id } = verdict.job;
       const { seq } = message;
-      if (message.t === 'pack.chunk' || message.t === 'prepare.file') pieces.set(piecesOf, seq);
+      if (UNWRITTEN.has(message.t)) pieces.set(piecesOf, seq);
       else {
         pieces.delete(piecesOf);
         store.tx(w => w.updateRemoteJob(machineId, id, { lastSeq: seq }));
@@ -432,6 +449,7 @@ export const createSessions = (parts: SessionParts): Sessions => {
       const session = active.get(id);
       return !session ? 'offline' : session.isSameVersion ? 'connected' : 'version_mismatch';
     },
+    lastHeard: (machineId, jobId) => Math.max(store.read.remoteJob(machineId, jobId)?.lastSeq ?? 0, pieces.get(`${machineId}/${jobId}`) ?? 0),
     send: (id, message, bytes) => {
       const machine = store.read.machine(id);
       const session = active.get(id);

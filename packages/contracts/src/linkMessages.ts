@@ -338,7 +338,8 @@ export const linkMessages = {
   }),
   /** The agent no longer waits for the answer. */
   'turn.askGone': message({ from: ['helper'], body: z.strictObject({ ...job, turnId: idSchema, askId: idSchema }) }),
-  'turn.answer': message({ from: ['main'], body: z.strictObject({ ...job, turnId: idSchema, askId: idSchema, decision: z.enum(['allow', 'deny']) }) }),
+  /** `refused`: only with `deny`. What the agent is told when it wasn't simply the owner who said no. */
+  'turn.answer': message({ from: ['main'], body: z.strictObject({ ...job, turnId: idSchema, askId: idSchema, decision: z.enum(['allow', 'deny']), refused: z.string().max(20_000).optional() }) }),
   /** `args` as the agent wrote them. The main checks them, and takes who calls from its own job and never from here. */
   'turn.tool': message({
     from: ['helper'],

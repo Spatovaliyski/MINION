@@ -8,7 +8,7 @@ import { emitProject, need, needMainProject, needProject } from '../emit.ts';
 import type { Handler, Handlers } from '../http/routes.ts';
 import type { Notes } from '../memory/notes.ts';
 import type { Pictures } from '../pictures/pictures.ts';
-import { onlyHere } from '../places.ts';
+import { placesOf, type Elsewhere } from '../places.ts';
 import type { Merging } from '../merging/merging.ts';
 import type { Pushing } from '../pushing/pushing.ts';
 import type { Review } from '../merging/review.ts';
@@ -22,7 +22,7 @@ import { needChoice, needEffort } from './models.ts';
 import { post } from './post.ts';
 import { requireNewest } from './reports.ts';
 import { createQuestions, type Questions } from './questions.ts';
-import { emitTask, isOver, isOwnersTask, isReviewedByOwner, needTask, requireStricter, step, tellLead } from './steps.ts';
+import { emitTask, isOver, isOwnersTask, isReviewedByOwner, needTask, release, requireStricter, step, tellLead } from './steps.ts';
 import { quoted } from './text.ts';
 import { createWindDown, type WindDown } from './windDown.ts';
 import { createWorkers } from './worker.ts';
@@ -87,10 +87,12 @@ export interface TasksParts {
   readConfig: ConfigReader;
   merging: Merging;
   pushing: Pick<Pushing, 'allow'>;
+  /** Null while no other computer can take a task. */
+  elsewhere(): Elsewhere | null;
 }
 
 /** Everything about tasks: what the owner and the Manager can do with them, and the workers that do them. */
-export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, readConfig, merging, pushing }: TasksParts): Tasks => {
+export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, readConfig, merging, pushing, elsewhere }: TasksParts): Tasks => {
   const { store, clock, newId } = core;
   const holds = createHolds(core);
   const questions = createQuestions(core);
@@ -108,7 +110,8 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     brain,
     windDown,
     readConfig,
-    workspaceOn: onlyHere(createWorkspace(core, git)),
+    workspaceOn: placesOf(createWorkspace(core, git), () => elsewhere()?.workspace ?? null),
+    elsewhere,
     runChecks: merging.check,
     review,
   });
@@ -336,6 +339,21 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
         needMainProject(store.read, projectId);
         requireStricter(store.read, projectId, body.leadReviews, arrivedAt);
         store.tx(w => update(w, id, body, 'owner', clock()));
+        return view(id);
+      },
+      continueHere: ({ params: { id }, body: { headSha } }) => {
+        needMainProject(store.read, needTask(store.read, id).projectId);
+        store.tx(w => {
+          const at = clock();
+          const task = needTask(w, id);
+          const isWaiting = ['ready', 'verifying'].includes(task.state) && task.wait.some(({ code }) => code === 'machine_lost' || code === 'machine_offline');
+          if (!task.fromHelper || task.headSha === null || !isWaiting) throw new OrcError('conflict', 'This task does not wait for another computer');
+          if (task.headSha !== headSha) throw new OrcError('stale', 'There are newer commits than the one you looked at');
+          release(w, id, at);
+          w.updateTask(id, { fromHelper: false }, at);
+          emitTask(w, id, at);
+          tellLead(w, newId, { key: `continued:${id}:${headSha}`, task, body: `The owner has looked at the commits of task ${id} that came from another computer and lets it go on here.`, badge: 'update', wakes: false }, at);
+        });
         return view(id);
       },
       taskDiff: ({ params: { id }, query }) => diff(needTask(store.read, id), query),

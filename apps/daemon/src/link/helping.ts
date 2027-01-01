@@ -76,10 +76,12 @@ export interface HelpingParts {
   folder: string;
   limits: TransferLimits;
   sending: Turns;
+  /** Ends the turn of a job that may still run. Its work is stored only once nothing writes any more. */
+  idle(of: { machineId: Id; jobId?: Id; projectId?: Id; taskId?: Id }): Promise<void>;
 }
 
 /** What this computer does with the projects of a main it works for: takes commits, prepares folders, and returns what was made in them. */
-export const createHelping = ({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending }: HelpingParts): Helping => {
+export const createHelping = ({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending, idle }: HelpingParts): Helping => {
   const { store, clock, log, platform } = core;
   const setup = createFolderSetup(platform);
   const running = new Map<string, { stop: AbortController; done: Promise<void> }>();
@@ -87,6 +89,8 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
   const files = new Map<string, Incoming>();
   /** The last one that fills the top folder of a copy. */
   const filling = new Map<string, Promise<void>>();
+  /** Folders of tasks that are being deleted. The same task can come back meanwhile. */
+  const leaving = new Map<string, Promise<void>>();
   const { timing, keepFree } = limits;
   const disk = keepFree === undefined ? {} : { keepFree };
 
@@ -245,6 +249,8 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
     const config = gates.parseConfig(await git.readFileAt(place.repo, base, CONFIG_FILE));
     if (config.hash !== configHash) throw jobFailure('config', `${CONFIG_FILE} is not the same on both computers`);
     const dir = worktreeDir(place.worktrees, taskId);
+    await leaving.get(dir);
+    signal.throwIfAborted();
     await clearFiles(place, dir);
     await openFolder(place, machineId, dir, branch, delivery.head ?? base, signal);
     // A report only reads, so nothing of the project runs for it.
@@ -306,6 +312,8 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
     const delivery = deliveries.get(keyOf(ref));
     if (kind !== 'change' || !delivery?.folder) throw jobFailure('failed', 'There is no folder with work of this task');
     const { dir, branch } = delivery.folder;
+    await idle(ref);
+    talk.signal.throwIfAborted();
     const problem = await commitFolder(git, dir, branch, message);
     if (problem !== null) throw jobFailure('commits', problem);
     const { repo } = copies.placeOf(machineId, projectId);
@@ -352,7 +360,7 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
     const delivery = deliveries.get(key);
     deliveries.delete(key);
     const work = copies.use(machineId, projectId, async () => {
-      await running.get(key)?.done;
+      await Promise.all([running.get(key)?.done, idle(ref)]);
       await dropFiles(ref, projectId);
       if (delivery?.folder) await clearFiles(copies.placeOf(machineId, projectId), delivery.folder.dir);
     });
@@ -374,12 +382,14 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
       for (const { id, epoch: of } of w.openRemoteJobs({ machineId, direction: 'in', taskId })) if (of <= epoch) w.endRemoteJob(machineId, id, 'cancelled', clock());
     });
     jobs.look();
+    const { repo, worktrees } = copies.placeOf(machineId, projectId);
+    const dir = worktreeDir(worktrees, taskId);
+    // Those of now. One that begins later waits for this, so this must not wait for it.
+    const earlier = [...running].flatMap(([key, { done }]) => (key.startsWith(`${machineId}/`) ? [done] : []));
     const forget = async (): Promise<void> => {
-      const { repo, worktrees } = copies.placeOf(machineId, projectId);
-      const dir = worktreeDir(worktrees, taskId);
       // In the queue of the copy, behind what the end of its jobs has just stopped.
       if (existsSync(repo)) {
-        await Promise.all([...running].map(([key, { done }]) => (key.startsWith(`${machineId}/`) ? done : null)));
+        await Promise.all([...earlier, idle({ machineId, projectId, taskId })]);
         await platform.removeDir(dir, worktrees);
         await git.removeWorktree(repo, dir);
         space.forget(machineId);
@@ -387,8 +397,11 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
       store.tx(w => w.deleteLentSessions({ machineId, projectId, taskId }));
     };
     const isHere = store.read.projectCopies(machineId).some(copy => copy.projectId === projectId);
+    const gone = isHere ? copies.use(machineId, projectId, forget) : Promise.resolve();
+    const left = gone.catch(() => {}).then(() => void (leaving.get(dir) === left && leaving.delete(dir)));
+    leaving.set(dir, left);
     inBackground(
-      (isHere ? copies.use(machineId, projectId, forget) : Promise.resolve()).then(() => sessions.send(machineId, linkMessage('task.forgotten', { projectId, taskId, epoch }))),
+      gone.then(() => sessions.send(machineId, linkMessage('task.forgotten', { projectId, taskId, epoch }))),
       'The folder of a task could not be deleted yet',
     );
   });

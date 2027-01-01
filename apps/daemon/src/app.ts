@@ -5,7 +5,7 @@ import { createGates } from '@orc/gates';
 import { createCommittedFiles, createGit } from '@orc/git';
 import { APP_NAME, APP_SLUG, LINK_ENABLED, LOCAL_HOST_NAME, type Clock, type Log, type Ms, type Platform, type ProviderAdapter, type ProviderDeps, type ProviderId, type Store } from '@orc/contracts';
 import { openStore } from '@orc/db';
-import { mcpRoute } from '@orc/mcp';
+import { mcpRoute, runTool } from '@orc/mcp';
 import { createPlatform } from '@orc/platform';
 import { createDevices } from './access/devices.ts';
 import { createAccounts } from './accounts/accounts.ts';
@@ -20,7 +20,7 @@ import { createHome, homePortFor, type HomeOptions } from './home/home.ts';
 import { watchGoals } from './lead/goals.ts';
 import { createLead } from './lead/lead.ts';
 import { watchQuota } from './lead/quotaWarnings.ts';
-import { createLink, linkPortFor, type LinkOptions } from './link/link.ts';
+import { createLink, linkPortFor, type Link, type LinkOptions } from './link/link.ts';
 import { takeLock } from './lock.ts';
 import { createLog, describeError } from './log.ts';
 import { scratchFolder } from './machine/agentTemp.ts';
@@ -34,7 +34,7 @@ import { createStorage, type StorageOptions } from './machine/storage.ts';
 import { startUpkeep } from './machine/upkeep.ts';
 import { createOpening } from './opening/opening.ts';
 import { createPictures } from './pictures/pictures.ts';
-import { onlyHere } from './places.ts';
+import { placesOf, type TurnProviders } from './places.ts';
 import { createNotes } from './memory/notes.ts';
 import { createMerging } from './merging/merging.ts';
 import { createCloning } from './projects/cloning.ts';
@@ -50,7 +50,7 @@ import { createPushing } from './pushing/pushing.ts';
 import { createProposals } from './proposal/propose.ts';
 import { recover } from './recovery.ts';
 import { createTasks } from './tasks/tasks.ts';
-import { createTeam } from './team/team.ts';
+import { createTeam, teamOfAll } from './team/team.ts';
 import { createApprovals } from './turns/approvals.ts';
 import { createDangerCheck } from './turns/danger.ts';
 import { createDispatcher } from './turns/dispatcher.ts';
@@ -91,6 +91,9 @@ export interface App {
   stop(): Promise<void>;
   store: Store;
 }
+
+/** For a team tool that an agent on another computer calls. Here the agent's own route has the same limit. */
+const TOOL_TIMEOUT_MS = 45_000;
 
 const realProviders = async ({ platform, dataDir, log, ...core }: Core): Promise<Record<ProviderId, ProviderAdapter>> => {
   // Loaded only when needed: the demo has to work without them.
@@ -181,7 +184,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     const pictures = createPictures(core);
     const runner = createRunner({
       core,
-      providersOn: onlyHere(providers),
+      providersOn: placesOf<TurnProviders>(providers, () => link?.tasks.providers ?? null),
       approvals,
       pictures,
       texts: createTextStream(store, core.clock, error => log('error', 'Live text could not be stored', describeError(error))),
@@ -194,11 +197,13 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     const notes = createNotes(core);
     const merging = createMerging({ core, git, committed, gates, readConfig, limits: resources.limits, helpers: () => link?.checks ?? null });
     const pushing = createPushing(core, git);
-    const tasks = createTasks({ core, runner, git, gates, notes, brain, pictures, readConfig, merging, pushing });
-    const lead = createLead({ core, runner, tasks, notes, pictures, brain, readRules: project => readRepoRules(git, project), kick: () => dispatcher.kick(), limits: resources.limits });
+    const tasks = createTasks({ core, runner, git, gates, notes, brain, pictures, readConfig, merging, pushing, elsewhere: () => link?.tasks ?? null });
+    /** With what linked computers lend. */
+    const allLimits = () => (link ? { ...resources.limits(), helpers: link.tasks.offers() } : resources.limits());
+    const lead = createLead({ core, runner, tasks, notes, pictures, brain, readRules: project => readRepoRules(git, project), kick: () => dispatcher.kick(), limits: allLimits });
     /** Leaves a slot for a check that waits for one, or the next agent would always be faster. */
     const agentLimits = () => {
-      const limits = resources.limits();
+      const limits = allLimits();
       return { ...limits, workerSlots: Math.max(0, limits.workerSlots - merging.reservedSlots()) };
     };
     const dispatcher = createDispatcher(core, agentLimits, { lead: lead.lane, role: lead.roleLane, direct: lead.roleLane, worker: tasks.lane });
@@ -251,13 +256,19 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
       newCode: devices.newHomeCode,
       ...(overrides.home && { options: overrides.home }),
     });
+    const team = createTeam(core, tasks, notes, brain, pushing, approvals, allLimits);
     /** Null while it isn't ready for the owner: then its routes answer `unavailable`, and nothing listens or is announced. */
-    const link =
+    const link: Link | null =
       (overrides.link?.enabled ?? LINK_ENABLED)
         ? createLink({
             core,
             git,
             gates,
+            providers,
+            mcpUrl: () => `http://127.0.0.1:${port}/mcp`,
+            callTool: (caller, name, args, requestId) => runTool({ team, caller, name, args, requestId, timeoutMs: TOOL_TIMEOUT_MS }),
+            toolsOf: team.tools,
+            kick: () => dispatcher.kick(),
             limits: resources.limits,
             onWork: lent => awake.update({ lent }),
             port: linkPortFor(config.port),
@@ -301,7 +312,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     const server = await createServer({
       ...serverParts,
       door: 'pc',
-      mcp: app => void app.register(mcpRoute, { team: createTeam(core, tasks, notes, brain, pushing, approvals, resources.limits) }),
+      mcp: app => void app.register(mcpRoute, { team: link ? teamOfAll(team, link.lentTeam) : team }),
     });
     undo.push(() => server.close());
     // Before it: closing waits for the requests that are still answered.
@@ -349,7 +360,8 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     return {
       port,
       newLink: () => `http://${LOCAL_HOST_NAME}:${webPort}/pair#code=${devices.newLocalCode()}`,
-      workingAgents: runner.active,
+      // With those that work here for other computers.
+      workingAgents: () => runner.active() + store.read.openRemoteJobs({ direction: 'in' }).filter(({ kind }) => kind !== 'check').length,
       stop,
       store,
     };

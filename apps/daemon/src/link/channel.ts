@@ -79,8 +79,9 @@ export const sayGoodbye = (socket: TLSSocket, last?: LinkMessage): Promise<void>
     });
     // Thrown away unread. Unread bytes would make the system drop the last message as well.
     socket.resume();
+    // Not `destroy`: what was said just before, such as that a job has ended, would get lost.
     if (last) socket.end(jsonFrame(last));
-    else socket.destroy();
+    else socket.end();
   });
 
 export const openChannel = (socket: TLSSocket, peer: Peer, log: Log): Channel => {

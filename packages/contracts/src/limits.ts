@@ -213,6 +213,14 @@ export const LINK_MAX_PACK_BYTES = 2 * GB;
 export const LINK_MAX_RETURNED_PACK_BYTES = 256 * 1024 ** 2;
 export const LINK_MAX_RETURNED_COMMITS = 500;
 export const LINK_MAX_LOG_BYTES = 5 * 1024 ** 2;
+/** Of one turn on a helper: its text, its events and its pictures. An honest agent stays far below. More ends its work, not the connection. */
+export const LINK_MAX_TURN_BYTES = 20 * 1024 ** 2;
+export const LINK_MAX_TURN_EVENTS = 50_000;
+export const LINK_MAX_TURN_PICTURE_BYTES = 50 * 1024 ** 2;
+/** Of one turn on a helper, at once. */
+export const LINK_MAX_OPEN_ASKS = 10;
+export const LINK_MAX_OPEN_TOOLS = 4;
+export const LINK_MAX_TOOLS_PER_MINUTE = 120;
 /** Of all rows of a project that moves to another main. */
 export const HANDOVER_MAX_ROWS_BYTES = GB;
 /** Nobody has accepted it by then. */

@@ -16,17 +16,22 @@ export interface AgentNote {
   everywhere?: true | undefined;
 }
 
+interface Reading {
+  /** An agent on another computer reads it. That one may know this project, and nothing of the others, which the notes for all projects speak of. */
+  isElsewhere?: boolean;
+}
+
 export interface Notes {
   save(w: Writer, author: AgentAuthor, note: AgentNote, at: Ms): Note;
   /** Only what has a word of the query in it, best first. `total` counts all of them. */
-  search(read: Reader, projectId: Id, query: string, limit?: number): { notes: Note[]; total: number };
+  search(read: Reader, projectId: Id, query: string, limit?: number, options?: Reading): { notes: Note[]; total: number };
   /** What a new session should know before it starts. Null while there is neither an index nor a note. */
-  contextFor(read: Reader, projectId: Id, focus: string, known: Known, now: Ms): string | null;
+  contextFor(read: Reader, projectId: Id, focus: string, known: Known, now: Ms, options?: Reading): string | null;
   handlers: Handlers;
 }
 
 /** Those of the project and those for all projects, proposals included. */
-const notesFor = (read: Reader, projectId: Id): Note[] => [...read.notes(projectId), ...read.notes(null)];
+const notesFor = (read: Reader, projectId: Id, { isElsewhere = false }: Reading = {}): Note[] => [...read.notes(projectId), ...(isElsewhere ? [] : read.notes(null))];
 
 const pinnedThenNewest = (a: Note, b: Note): number => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt;
 
@@ -63,8 +68,11 @@ export const createNotes = ({ store, clock, newId }: Core): Notes => {
       if (everywhere && replaces !== undefined) {
         throw new OrcError('rule_broken', 'A proposal for all projects cannot replace a note. Save it without `replaces`');
       }
+      const isElsewhere = author.machineId !== undefined;
+      // It could take away what others rely on, and nobody here has seen what it was told there.
+      if (isElsewhere && replaces !== undefined) throw new OrcError('rule_broken', 'You work on another computer, so you can only add notes. Save it without `replaces`');
       // Agents tend to write the same thing down again in every session.
-      const same = notesFor(w, author.projectId).find(note => note.id !== replaces && note.text === text && (!everywhere || note.projectId === null));
+      const same = notesFor(w, author.projectId, { isElsewhere }).find(note => note.id !== replaces && note.text === text && (!everywhere || note.projectId === null));
       if (replaces !== undefined) remove(w, replaceable(w, replaces, author.projectId), at);
       if (same) return same;
       const id = newId();
@@ -74,19 +82,19 @@ export const createNotes = ({ store, clock, newId }: Core): Notes => {
         text,
         author: { by: 'agent', ...author },
         pinned: false,
-        approved: !everywhere,
+        approved: !everywhere && !isElsewhere,
         createdAt: at,
         updatedAt: at,
       });
       return saved(w, id, at);
     },
-    search: (read, projectId, query, limit = DEFAULT_HITS) => {
+    search: (read, projectId, query, limit = DEFAULT_HITS, options) => {
       // So far in the future that age no longer counts, and what is left of the score comes from the words.
-      const hits = rankNotes(notesFor(read, projectId), { text: query, now: Number.MAX_SAFE_INTEGER }).filter(({ score }) => score > 1e-6);
+      const hits = rankNotes(notesFor(read, projectId, options), { text: query, now: Number.MAX_SAFE_INTEGER }).filter(({ score }) => score > 1e-6);
       return { notes: hits.slice(0, limit).map(({ note }) => note), total: hits.length };
     },
-    contextFor: (read, projectId, focus, known, now) => {
-      const notes = notesFor(read, projectId);
+    contextFor: (read, projectId, focus, known, now, options) => {
+      const notes = notesFor(read, projectId, options);
       if (known.model === null && !notes.some(note => note.approved)) return null;
       return buildContextPack({ ...known, projectName: needProject(read, projectId).name, task: null, focus, notes, now }).text;
     },

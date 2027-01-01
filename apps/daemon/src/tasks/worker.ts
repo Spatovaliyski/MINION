@@ -24,7 +24,7 @@ import { emitSession, need, startsHere } from '../emit.ts';
 import { lastText, recoveryOf, turnsInARow } from '../lead/history.ts';
 import { describeError } from '../log.ts';
 import type { Notes } from '../memory/notes.ts';
-import type { PlaceOf } from '../places.ts';
+import { NotNow, NotThere, type Elsewhere, type PlaceOf } from '../places.ts';
 import type { Review } from '../merging/review.ts';
 import { stoppedMessage } from '../merging/texts.ts';
 import type { ConfigReader } from '../projects/projectConfig.ts';
@@ -39,7 +39,7 @@ import { openHold } from './holds.ts';
 import { effortOfTurn, modelOfTurn } from './models.ts';
 import { post } from './post.ts';
 import { markGiven, reportsToGive } from './reports.ts';
-import { emitTask, endTaskSession, hasUnread, isOver, isOwnersTask, setWait, step, tellLead, wakesLead } from './steps.ts';
+import { emitTask, endTaskSession, hasUnread, isOver, isOwnersTask, release, setWait, step, tellLead, wakesLead } from './steps.ts';
 import { cut } from './text.ts';
 import type { WindDown } from './windDown.ts';
 import type { Workspace } from './workspace.ts';
@@ -52,6 +52,8 @@ export interface WorkerParts {
   git: Git;
   gates: Pick<GatesPort, 'flags'>;
   workspaceOn: PlaceOf<Workspace>;
+  /** Null while no other computer can take a task. */
+  elsewhere(): Elsewhere | null;
   notes: Notes;
   brain: Pick<Brain, 'lookUp'>;
   windDown: WindDown;
@@ -96,10 +98,11 @@ const aboutOf = ({ title, brief, acceptance }: TaskRecord): string => `${title}\
 
 /** A worker's side of a turn: its folder, session and prompt, and what follows from an outcome. */
 export const createWorkers = (parts: WorkerParts): Workers => {
-  const { core, runner, git, workspaceOn, notes, brain, windDown, readConfig, runChecks, review } = parts;
+  const { core, runner, git, workspaceOn, elsewhere, notes, brain, windDown, readConfig, runChecks, review } = parts;
   const { store, clock, newId, log } = core;
   const changes = createChanges(git, parts.gates);
   const preparing = new Map<Id, AbortController>();
+  const closing = new AbortController();
   const jobs = new Set<Promise<void>>();
 
   const track = (job: Promise<void>): void => {
@@ -152,6 +155,10 @@ export const createWorkers = (parts: WorkerParts): Workers => {
         emitSession(w, id, at, 'session.created');
       }
       step(w, taskId, { t: 'dispatched' }, at, { patch: { notBefore: null, progressNote: null, machineId } });
+      if (machineId === null) return;
+      const there = elsewhere();
+      if (!there) throw new NotThere('lost');
+      there.given(w, need(w.task(taskId), 'task'), task.machineId === null, at);
     });
     const stop = new AbortController();
     preparing.set(taskId, stop);
@@ -170,7 +177,7 @@ export const createWorkers = (parts: WorkerParts): Workers => {
       const task = need(store.read.task(taskId), 'task');
       const project = need(store.read.project(task.projectId), 'project');
       const workspace = workspaceOn(task.machineId);
-      const { cwd, gates } = task.kind === 'report' ? { cwd: workspace.forReading(project), gates: [] } : await prepareFolder(workspace, project, taskId, signal);
+      const { cwd, gates } = task.kind === 'report' ? { cwd: await workspace.forReading(project, taskId, signal), gates: [] } : await prepareFolder(workspace, project, taskId, signal);
       const repoRules = await readRepoRules(git, project);
       const isNew = need(store.read.openTaskSession(taskId), 'session').providerRef === null;
       // Only a handoff needs them, and nothing can add a commit to them meanwhile.
@@ -188,7 +195,8 @@ export const createWorkers = (parts: WorkerParts): Workers => {
       if (launch) launch();
       else giveBack(taskId);
     } catch (error) {
-      if (signal.aborted) giveBack(taskId);
+      if (error instanceof NotThere) goneBefore(taskId, error);
+      else if (signal.aborted) giveBack(taskId);
       else setupFailed(taskId, error);
     }
   };
@@ -232,7 +240,7 @@ export const createWorkers = (parts: WorkerParts): Workers => {
               gates: found.gates,
               handoff: need(w.task(task.id), 'task').handoff,
               refused: task.submission?.report ?? null,
-              context: notes.contextFor(w, task.projectId, aboutOf(task), found.known, at),
+              context: notes.contextFor(w, task.projectId, aboutOf(task), found.known, at, { isElsewhere: task.machineId !== null }),
             }
           : null,
         reports,
@@ -277,6 +285,36 @@ export const createWorkers = (parts: WorkerParts): Workers => {
     });
   };
 
+  /** The helper didn't take the task, or went away before the turn could begin. Nothing is lost, so nobody has to hear of it. */
+  const goneBefore = (taskId: Id, { why }: NotThere): void => {
+    const staysThere = why === 'refused' && !elsewhere()?.isFirst(taskId);
+    store.tx(w => {
+      const at = clock();
+      if (need(w.task(taskId), 'task').state === 'running') step(w, taskId, { t: 'turn_interrupted', asked: true }, at);
+      else endTaskSession(w, taskId, at);
+      if (!staysThere) release(w, taskId, at);
+    });
+  };
+
+  /** For the Manager, and in the history of the task, which agents on other computers read too: no name. */
+  const goneMessage = ({ id, fromHelper }: TaskRecord): string =>
+    [
+      `The other computer that worked on task ${id} is gone, or does no such work any more. What it had not handed over when it went is not here, so the task starts again from what is.`,
+      fromHelper
+        ? 'Its branch has commits from there that nobody has approved. They may not run on this computer, so the task waits for a computer that may go on with them, or until the owner chooses "Go on here".'
+        : 'It is back in the queue.',
+    ].join(' ');
+  /** The turn is over, and its work is on a computer that nobody waits for any more. */
+  const goneAfter = (w: Writer, task: TaskRecord, turn: TurnRecord, facts: Awaited<ReturnType<typeof changes.facts>>, at: Ms): void => {
+    if (task.state === 'running') {
+      writeHandoff(w, task, turn.sessionId, facts, 'The computer that worked on it is gone. What it had not handed over is lost', at);
+      step(w, task.id, { t: 'turn_interrupted', asked: true }, at);
+      tellLead(w, newId, { key: `gone:${turn.id}`, task, body: goneMessage(task), badge: 'update', wakes: false }, at);
+    }
+    endTaskSession(w, task.id, at);
+    release(w, task.id, at);
+  };
+
   const setupFailed = (taskId: Id, error: unknown): void => {
     // What is expected has a text for people. Anything else is a fault of the app and belongs in its log.
     if (!(error instanceof OrcError)) log('error', 'The folder of a task could not be prepared', { taskId, ...describeError(error) });
@@ -312,7 +350,7 @@ export const createWorkers = (parts: WorkerParts): Workers => {
     git.isAncestor(rootPath, sha, await git.head(rootPath, baseBranch));
 
   const commitWork = async (project: ProjectRecord, task: TaskRecord, message: string): Promise<Committed> => {
-    const stored = await workspaceOn(task.machineId).commit(project, task, message);
+    const stored = await workspaceOn(task.machineId).commit(project, task, message, closing.signal);
     if (stored === null) return { headSha: task.headSha, baseSha: task.baseSha, problem: null };
     const { headSha, problem } = stored;
     if (headSha === task.baseSha) return { headSha: null, baseSha: headSha, problem };
@@ -354,14 +392,24 @@ export const createWorkers = (parts: WorkerParts): Workers => {
     let facts: Awaited<ReturnType<typeof changes.facts>> = { commits: [], files: [] };
     /** Not the worker's fault, and nothing it could do about it. */
     let lost: string | null = null;
+    /** The computer with the work is. What the turn has handed in, such as a report, is here. */
+    let isGone = false;
     try {
       const committed = await commitWork(project, before, messageOf(read, before, turnId));
       work = { ...committed, flags: await flagsOf(project, before, committed.headSha) };
       if (turn.state === 'limit' || endsSession) facts = await changes.facts(project, { ...before, headSha: committed.headSha });
     } catch (error) {
-      log('error', 'The work of a turn could not be committed', { taskId, ...describeError(error) });
-      const why = error instanceof OrcError ? error.message : 'The log of the app has the details';
-      lost = redact(`The app could not store the work of the last turn. The files are still in ${before.worktree}. ${why}`);
+      // The turn stays as it is, and the next start of the app goes on from here.
+      if (error instanceof NotNow) return;
+      const isHandedIn = before.kind === 'report' && isSubmitted && turn.state === 'ok';
+      if (error instanceof NotThere) isGone = !isHandedIn;
+      else {
+        log('error', 'The work of a turn could not be committed', { taskId, ...describeError(error) });
+        const why = error instanceof OrcError ? error.message : 'The log of the app has the details';
+        const where = before.machineId === null ? `in ${before.worktree}` : 'on the computer that worked on it';
+        lost = redact(`The app could not store the work of the last turn. The files are still ${where}. ${why}`);
+      }
+      if (isGone) facts = await changes.facts(project, before).catch(() => facts);
       work = { headSha: before.headSha, baseSha: before.baseSha, problem: null, flags: before.flags };
     }
 
@@ -370,6 +418,10 @@ export const createWorkers = (parts: WorkerParts): Workers => {
       const at = clock();
       const task = need(w.task(taskId), 'task');
       w.saveToolCall(session.id, storedKey(turnId), null);
+      if (isGone) {
+        goneAfter(w, task, turn, facts, at);
+        return false;
+      }
       const found: TaskPatch = { headSha: work.headSha, baseSha: work.baseSha, flags: work.flags };
       if (task.state !== 'running') {
         // Cancelled while the agent worked. What it did is kept on the branch.
@@ -501,6 +553,7 @@ export const createWorkers = (parts: WorkerParts): Workers => {
       }
     },
     close: () => {
+      closing.abort();
       for (const stop of preparing.values()) stop.abort(new OrcError('expired', 'The app was closed'));
     },
     idle: async () => {

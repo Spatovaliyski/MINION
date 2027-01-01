@@ -1,4 +1,4 @@
-import { isOwnersRole, isWithLead, LEAD_ROLE, letteredOptions, readingApplies, roleAddress, taskIdOf, type AccountState, type AccountView, type AgentRole, type DiffPage, type Id, type MachineLimits, type Ms, type Note, type ProjectSearchHit, type Reader, type ReviewFlag, type Role, type Sha, type TaskView } from '@orc/contracts';
+import { isOwnersRole, isWithLead, LEAD_ROLE, letteredOptions, readingApplies, roleAddress, shownMachineNames, taskIdOf, type AccountState, type AccountView, type AgentRole, type DiffPage, type Id, type MachineLimits, type Ms, type Note, type ProjectSearchHit, type Reader, type ReviewFlag, type Role, type SchedulerInput, type Sha, type TaskView } from '@orc/contracts';
 import { clockTime } from '@orc/core';
 import { need, needProject } from '../emit.ts';
 import { choicesOf, effortsOf, latestOf, modelFacts } from '../tasks/models.ts';
@@ -47,7 +47,34 @@ const checkLine = (read: Reader, task: TaskView, now: Ms): { doing?: string; wai
   return task.wait.length > 0 ? {} : { doing: task.state === 'merging' ? 'merging' : 'preparing the checks' };
 };
 
-const taskLine = (read: Reader, task: TaskView, now: Ms): Record<string, unknown> => {
+const machineNames = (read: Reader): Map<Id, string> => shownMachineNames(read.machines().toSorted((a, b) => a.pairedAt - b.pairedAt));
+/** Only the Manager hears where something runs: another agent may itself be on a linked computer, and that one must not learn of the others. */
+const withoutNames = (read: Reader, text: string): string =>
+  read
+    .machines()
+    .flatMap(({ id, name }) => [machineNames(read).get(id) ?? name, name])
+    .toSorted((a, b) => b.length - a.length)
+    .reduce((rest, name) => rest.replaceAll(name, 'another computer'), text);
+
+/** The linked computers that help with this project, as the Manager plans with them. */
+const computersOf = (read: Reader, projectId: Id, machines: SchedulerInput['machines']): Record<string, unknown>[] => {
+  const names = machineNames(read);
+  return read.projectHelpers(projectId).map(({ machineId }) => {
+    const offer = machines?.get(machineId)?.offer;
+    const running = read.openRemoteJobs({ machineId, direction: 'out' }).filter(({ kind }) => kind !== 'check').length;
+    return compact({
+      name: names.get(machineId),
+      state: offer === undefined ? 'not connected' : offer.mode === 'custom' ? null : offer.mode === 'checks' ? 'takes only checks' : 'takes no work now',
+      ...(offer?.mode === 'custom' && {
+        slotsInUse: `${Math.max(running, offer.slots - offer.free)} of ${offer.slots}`,
+        takes: [...offer.roles.map(role => `changes of ${role}`), ...(offer.reports ? ['reports'] : []), 'checks'],
+      }),
+    });
+  });
+};
+
+const taskLine = (read: Reader, task: TaskView, now: Ms, reader: AgentRole): Record<string, unknown> => {
+  const shown = (text: string): string => cut(reader === 'lead' ? text : withoutNames(read, text), SHORT);
   const { id, title, role, kind, state, priority, dependsOn, headSha, wait, progressNote, lastError, correctivePasses } = task;
   return {
     id,
@@ -64,10 +91,11 @@ const taskLine = (read: Reader, task: TaskView, now: Ms): Record<string, unknown
       // About its next turn, so nothing is claimed about a task that is over.
       ...(!isOver(task) && modelFacts(read, task)),
       dependsOn,
-      waitsFor: wait.map(reason => cut(reason.text, SHORT)),
+      computer: reader === 'lead' && task.machineId != null && !isOver(task) ? machineNames(read).get(task.machineId) : null,
+      waitsFor: wait.map(reason => shown(reason.text)),
       ...checkLine(read, task, now),
       workerSays: progressNote,
-      lastError: lastError && cut(lastError, SHORT),
+      lastError: lastError && shown(lastError),
       correctivePassesUsed: correctivePasses === 0 ? null : correctivePasses,
     }),
   };
@@ -147,7 +175,7 @@ export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now:
       })),
       ...([...efforts.values()].some(lines => lines.length > 0) && { aboutEfforts: EFFORT_HINT }),
     }),
-    tasks: [...shownFinished, ...open.slice(0, MAX_OPEN)].map(task => taskLine(read, task, now)),
+    tasks: [...shownFinished, ...open.slice(0, MAX_OPEN)].map(task => taskLine(read, task, now, reader)),
     ...(open.length > MAX_OPEN && { openTasksLeftOut: open.length - MAX_OPEN }),
     ...(finished.length > shownFinished.length && { olderFinishedTasksLeftOut: finished.length - shownFinished.length }),
     ...some('holds', read.activeHolds({ projectId }, now), MAX_LIST, ({ taskId, kind, reason, expiresAt }) =>
@@ -159,11 +187,12 @@ export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now:
     }),
     running: sessions.map(({ taskId, accountId }) => compact({ taskId, account: names.get(accountId) })),
     ...(scheduling && { workerSlotsInUse: `${scheduling.slots.worker.inUse} of ${scheduling.slots.worker.total}${automatic ? ', automatic' : ''}` }),
+    ...(scheduling && compact({ computers: computersOf(read, projectId, scheduling.machines) })),
     accounts: accounts.map(account => accountLine(account, scheduling?.accounts.get(account.id) ?? null, now)),
   };
 };
 
-export const taskAnswer = (read: Reader, taskId: Id, now: Ms): Record<string, unknown> => {
+export const taskAnswer = (read: Reader, taskId: Id, now: Ms, reader: AgentRole = 'lead'): Record<string, unknown> => {
   const { task, brief, acceptance, baseSha, submissionSummary, report, handoff, gateRuns, questions, messages: all } = need(read.taskDetail(taskId), 'task');
   // The owner can still change these, so no agent may act on what they say now. Its worker gets them with its next turn.
   const messages = all.filter(({ isEditable }) => !isEditable);
@@ -171,7 +200,7 @@ export const taskAnswer = (read: Reader, taskId: Id, now: Ms): Record<string, un
   const gates = task.state === 'review' && task.headSha !== null ? need(read.project(task.projectId), 'project').config.gates : [];
   const lastMessages = messages.slice(-MAX_MESSAGES);
   return {
-    ...taskLine(read, task, now),
+    ...taskLine(read, task, now, reader),
     title: task.title,
     brief,
     acceptance,

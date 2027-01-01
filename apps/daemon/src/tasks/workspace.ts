@@ -19,7 +19,7 @@ export interface Workspace {
    * Where a report is written: the project's own folder, as for the Manager. Its agent can only read there, so
    * nothing has to be made, set up or cleaned away for it, and it sees what the owner sees.
    */
-  forReading(project: ProjectRecord): string;
+  forReading(project: ProjectRecord, taskId: Id, signal: AbortSignal): string | Promise<string>;
   /**
    * The folder a task is worked on in, complete with the files the owner chose and the project's
    * setup. Safe to repeat after a crash at any point: whatever is there already is kept. Throws
@@ -29,8 +29,9 @@ export interface Workspace {
   /**
    * Stores what lies in the folder of a task on its branch. `headSha` is then the last commit of that branch in the
    * repository of this computer, whoever made it. `problem`: what its worker has to put right first. Null when the task has no folder.
+   * `closing` aborts when the app closes, for a folder that is somewhere else.
    */
-  commit(project: ProjectRecord, task: TaskRecord, message: string): Promise<{ headSha: Sha; problem: string | null } | null>;
+  commit(project: ProjectRecord, task: TaskRecord, message: string, closing: AbortSignal): Promise<{ headSha: Sha; problem: string | null } | null>;
 }
 
 const ifMissing = (error: unknown): null => {

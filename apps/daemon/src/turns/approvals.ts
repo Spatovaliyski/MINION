@@ -2,6 +2,7 @@ import {
   MAX_DANGEROUS_PER_TURN,
   mayUse,
   OrcError,
+  shownMachineNames,
   type ApprovalAnswer,
   type ApprovalDetail,
   type ApprovalRecord,
@@ -19,6 +20,7 @@ import { emitIn, need, needMainProject, needProject } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import { redact, redactDeep } from '../redact.ts';
+import { cut } from '../tasks/text.ts';
 import { ruleFor } from './commands.ts';
 import { createLeadRequests, ownerTime, refusedText, type LeadRequests } from './leadRequests.ts';
 
@@ -29,6 +31,8 @@ export interface AskingTurn {
   access: TurnAccess;
   /** The working folder of the turn. */
   cwd: string;
+  /** The helper it runs on. Left out: here. */
+  machineId?: Id;
   /** Aborts when the turn is over or told to stop. */
   signal: AbortSignal;
   /** Ends the turn, because its agent tried too many dangerous things. */
@@ -45,6 +49,7 @@ interface Waiting {
 const DECIDED = { allow_once: { status: 'allowed', note: 'It runs now, this once.' }, decline: { status: 'denied', note: 'Its worker reads your reason and goes on without it.' } } as const;
 
 const MAX_SHOWN = 200;
+const MAX_TITLE = 500;
 
 const tooDangerous = (command: string): string => {
   // First without its secrets: a cut one would no longer be recognised.
@@ -94,6 +99,14 @@ export const createApprovals = (core: Core): Approvals => {
     }
   };
 
+  /** First of all where: what the owner allows happens on another computer than the one they may think of. */
+  const titleOf = (title: string, machineId: Id | undefined): string => {
+    const text = redact(title);
+    if (machineId === undefined) return text;
+    const all = store.read.machines().toSorted((a, b) => a.pairedAt - b.pairedAt);
+    return cut(`On ${shownMachineNames(all).get(machineId) ?? 'another computer'}: ${text}`, MAX_TITLE);
+  };
+
   /** Open requests in the project that the rule would have allowed. */
   const sameAs = (projectId: Id, rule: RememberedCommand): Id[] =>
     [...waiting].filter(([, other]) => other.projectId === projectId && other.rule !== null && isSame(other.rule, rule)).map(([id]) => id);
@@ -104,7 +117,8 @@ export const createApprovals = (core: Core): Approvals => {
       if (over.aborted) return 'deny';
       const id = newId();
       const { projectId } = turn.session;
-      const rule = ruleFor(turn, detail);
+      // A rule was made for this computer. Which command it is that runs on the other one is only that one's word.
+      const rule = turn.machineId === undefined ? ruleFor(turn, detail) : null;
       const isDangerous = detail.kind === 'command' && detail.danger?.isCertain === true;
       if (isDangerous) {
         const tried = dangerous.get(turn.turnId) ?? new Set();
@@ -126,7 +140,8 @@ export const createApprovals = (core: Core): Approvals => {
             projectId,
             turnId: turn.turnId,
             taskId: turn.taskId,
-            title: redact(title),
+            title: titleOf(title, turn.machineId),
+            ...(turn.machineId !== undefined && { machineId: turn.machineId }),
             // The owner sees what will really run, except for a secret in it.
             detail: redactDeep(shown),
             createdAt: at,
