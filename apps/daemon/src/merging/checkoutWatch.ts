@@ -21,8 +21,8 @@ export interface CheckoutWatch {
   /** Whether the owner has a rebase, merge, cherry-pick or revert of `branch` to finish in this checkout. */
   isUnfinished(checkout: string, branch: string): Promise<boolean>;
   add(taskId: Id, blocked: Blocked): Promise<void>;
-  /** Tasks whose way looks clear now. Each is named once. */
-  cleared(): Promise<Id[]>;
+  /** Those of these tasks whose way looks clear now. Each is named once, and the others are kept for later. */
+  cleared(isWanted: (taskId: Id) => boolean): Promise<Id[]>;
   forget(taskId: Id): void;
 }
 
@@ -75,9 +75,10 @@ export const createCheckoutWatch = ({ clock }: Pick<Core, 'clock'>, git: Git): C
       const lookAt = clock() + Math.min(FIRST_LOOK_MS * 2 ** count, MAX_LOOK_MS);
       blocked.set(taskId, { ...found, hidden: await hiddenIn(found).catch(() => new Set<string>()), lookAt });
     },
-    cleared: async () => {
+    cleared: async isWanted => {
       const clear: Id[] = [];
       for (const [taskId, entry] of blocked) {
+        if (!isWanted(taskId)) continue;
         // One that can't be read now, such as a drive that was taken out, is looked at again.
         const left = entry.lookAt - clock();
         // More than it can be means that the clock has been set back.

@@ -21,6 +21,12 @@ const NOT_MAIN: Partial<Record<MainState, string>> = {
   conflict: 'Two computers claim this project. Choose first which one it belongs to',
 };
 
+/** False when `needMainProject` would refuse because of another computer. For work under way, which then leaves everything as it is. */
+export const isDecidedHere = (read: Reader, id: Id): boolean => {
+  const project = read.project(id);
+  return project !== null && NOT_MAIN[project.mainState] === undefined;
+};
+
 /** For everything that changes a project or does something in its name. */
 export const needMainProject = (read: Reader, id: Id) => {
   const project = needProject(read, id);
