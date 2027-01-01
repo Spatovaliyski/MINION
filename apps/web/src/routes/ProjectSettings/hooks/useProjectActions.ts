@@ -1,4 +1,4 @@
-import type { Id } from '@orc/contracts';
+import type { Id, ProjectHelper } from '@orc/contracts';
 import { useAction } from 'hooks/useAction';
 import { useToast } from 'hooks/useToast';
 import * as React from 'react';
@@ -13,6 +13,7 @@ export const useProjectActions: (projectId: Id) => {
   busy: boolean;
   update: (change: ProjectSettingsService.Change) => Promise<boolean>;
   setCopyFiles: (files: string[]) => Promise<boolean>;
+  setHelpers: (helpers: ProjectHelper[], gates: string[] | null) => Promise<boolean>;
 } = projectId => {
   const { t } = useTranslation();
   const { addToast } = useToast();
@@ -29,5 +30,6 @@ export const useProjectActions: (projectId: Id) => {
     busy,
     update: change => save(() => service.update(projectId, change)),
     setCopyFiles: files => save(() => service.setCopyFiles(projectId, files)),
+    setHelpers: (helpers, gates) => save(() => service.setHelpers(projectId, helpers, gates)),
   };
 };

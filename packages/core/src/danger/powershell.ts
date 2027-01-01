@@ -1,4 +1,4 @@
-import { newCommand, Unreadable, type Command, type Link, type Part, type Step, type Word } from './script.ts';
+import { newCommand, Unreadable, WITHOUT_SLASH, type Command, type Link, type Part, type Step, type Word } from './script.ts';
 
 const SPACE = /[ \t\r\u00a0]/;
 const SINGLE = /['\u2018-\u201b]/;
@@ -6,6 +6,8 @@ const DOUBLE = /["\u201c-\u201e]/;
 const ASSIGNMENT = /(?:\[[\w.[\]]+\]\s*)?\$(?:\{([^}]+)\}|((?:\w+:)?\w+))[ \t]*(?:\+|\?\?)?=(?!=)[ \t]*/y;
 const LOOP = /\(\s*\$(\w+)\s+in\s/iy;
 const VARIABLE = /\$(?:\{([^}]*)\}|((?:(?:env|global|script|local|private|using|variable):)?(?:\w+|[$?^]))(?:::?)?)/iy;
+/** `.TrimEnd('\')`: the same folder. */
+const CUTS_SLASH = /\??\.trimend\(\s*(?:'[\\/]+'|"[\\/]+"|\[(?:system\.)?io\.path\]::(?:alt)?directoryseparatorchar)\s*\)/iy;
 const MEMBER = /\??\.(\w+)(\()?/y;
 const ESCAPES: Record<string, string> = { n: '\n', t: '\t', r: '\r', 0: '\0', '\n': '', '\r': '' };
 
@@ -205,6 +207,13 @@ class Reader {
   /** `.FullName`, `.Delete()`: the last one counts, but for those that say enough. */
   #members(part: Extract<Part, { kind: 'run' | 'variable' }>): void {
     for (let found = this.#match(MEMBER); found; found = this.#match(MEMBER)) {
+      const cut = this.#match(CUTS_SLASH);
+      if (cut) {
+        this.#at += cut[0].length;
+        if (part.member === undefined) part.member = WITHOUT_SLASH;
+        else if (!TELLING.test(part.member)) part.member = 'unknown';
+        continue;
+      }
       this.#at += found[0].length;
       const name = found[1]!.toLowerCase();
       if (part.member === undefined || !TELLING.test(part.member)) part.member = name;

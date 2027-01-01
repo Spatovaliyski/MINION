@@ -42,3 +42,22 @@ it('follows links on the disk', () => {
   expect(found('echo x > link/shop/new.txt')).toBeNull();
   expect(found('rm -rf link/gone/deeper')).toMatchObject({ isCertain: true, why: 'outside' });
 });
+
+it.runIf(path.sep === '\\')('knows the temporary folder of the owner', () => {
+  const temp = path.join(dir, 'home', 'AppData', 'Local', 'Temp');
+  mkdirSync(path.join(temp, 'a long name'), { recursive: true });
+  symlinkSync(path.join(dir, 'home', 'projects'), path.join(temp, 'link'), 'junction');
+  const dataDir = path.join(dir, 'data');
+  check = createDangerCheck({ platform: testPlatform(dataDir), dataDir }, path.join(dir, 'home'), temp);
+  const inTemp = slashes('home/AppData/Local/Temp');
+  expect(found(`rm -rf "${inTemp}/a long name"`)).toBeNull();
+  expect(found(`rm -rf '\\\\?\\${temp}\\gone'`)).toBeNull();
+  // Without short names on this drive there is no such folder, and it is free as well.
+  expect(found(`rm -rf "${inTemp}/ALONGN~1/x"`)).toBeNull();
+  expect(found(`cp a.txt "${inTemp}/"`)).toBeNull();
+  expect(found(`rm -rf "${inTemp}"`)).toMatchObject({ isCertain: true, why: 'outside' });
+  expect(found(`rm -rf "${inTemp}/link/shop"`)).toMatchObject({ isCertain: true, why: 'outside', target: expect.stringMatching(/home\/projects\/shop$/) });
+  // One that holds the home folder, as the real one does in this test.
+  check = createDangerCheck({ platform: testPlatform(dataDir), dataDir }, path.join(dir, 'home'), dir);
+  expect(found(`rm -rf "${inTemp}/x"`)).toMatchObject({ isCertain: true, why: 'outside' });
+});

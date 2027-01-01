@@ -57,7 +57,8 @@ interface Session {
   timers: NodeJS.Timeout[];
 }
 
-export type Receiver<N extends LinkMessageName = LinkMessageName> = (from: Id, message: LinkMessage<N>, bytes: Buffer | null) => void;
+/** Answers `forbidden` for what nobody asked for. */
+export type Receiver<N extends LinkMessageName = LinkMessageName> = (from: Id, message: LinkMessage<N>, bytes: Buffer | null) => 'forbidden' | void;
 
 export interface SessionParts {
   core: Pick<Core, 'store' | 'clock' | 'log'>;
@@ -106,6 +107,8 @@ export const createSessions = (parts: SessionParts): Sessions => {
   const arriving = new Set<Session>();
   const searches = new Map<Id, { tries: number; timer: NodeJS.Timeout | null }>();
   const receivers = new Map<LinkMessageName, Receiver>();
+  /** The number of the last piece of a job. Only in memory, because a pack has thousands of them and each write waits for the disk. */
+  const pieces = new Map<string, number>();
   let isRunning = false;
 
   const linked = (id: Id): MachineRecord | null => {
@@ -323,7 +326,8 @@ export const createSessions = (parts: SessionParts): Sessions => {
     }
     if (active.get(machineId) !== session) return channel.refuse('forbidden');
 
-    const verdict = judge(store.read, machineId, message);
+    const piecesOf = 'jobId' in message ? `${machineId}/${message.jobId}` : '';
+    const verdict = judge(store.read, machineId, message, pieces.get(piecesOf));
     if (verdict.is === 'forbidden') return channel.refuse('forbidden');
     if (verdict.is === 'ignored') return;
     if (verdict.is === 'gone') {
@@ -331,19 +335,24 @@ export const createSessions = (parts: SessionParts): Sessions => {
       return channel.send(linkMessage('job.gone', { jobId, epoch }));
     }
     if (message.t === 'job.offer') {
-      const why = refusalOf(linked(machineId)!.lending, message);
+      const why = refusalOf(linked(machineId)!.lending, message) ?? (store.read.projectCopies(machineId).some(({ projectId }) => projectId === message.projectId) ? null : 'project');
       if (why) return channel.send(linkMessage('job.refused', { jobId: message.jobId, epoch: message.epoch, seq: 1, why }));
     }
     if ((message.t === 'offer' || message.t === 'projects' || message.t === 'mains') && isTooMuch(session)) return channel.refuse('busy');
     // Before it is handled: after a crash it is better lost than done twice.
-    if (verdict.is === 'ok' && verdict.job && 'seq' in message) {
+    // The number in an `ack` is one of this side.
+    if (verdict.is === 'ok' && verdict.job && 'seq' in message && message.t !== 'ack') {
       const { id } = verdict.job;
       const { seq } = message;
-      store.tx(w => w.updateRemoteJob(machineId, id, { lastSeq: seq }));
+      if (message.t === 'pack.chunk' || message.t === 'prepare.file') pieces.set(piecesOf, seq);
+      else {
+        pieces.delete(piecesOf);
+        store.tx(w => w.updateRemoteJob(machineId, id, { lastSeq: seq }));
+      }
     }
     const receiver = receivers.get(message.t);
-    if (receiver) receiver(machineId, message, bytes);
-    else channel.refuse('unknown');
+    if (!receiver) return channel.refuse('unknown');
+    if (receiver(machineId, message, bytes) === 'forbidden') channel.refuse('forbidden');
   };
 
   return {

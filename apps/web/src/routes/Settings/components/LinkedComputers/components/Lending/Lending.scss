@@ -1,0 +1,45 @@
+@use 'styles/variables' as *;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+}
+
+.modes {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-lg;
+
+  // The ring would be cut off at the rounded edge.
+  label:has(input:focus-visible) {
+    outline: $focus-width solid $color-accent;
+    outline-offset: -$focus-width;
+  }
+}
+
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: $space-xs;
+  padding: 0;
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.hint {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}

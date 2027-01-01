@@ -50,6 +50,9 @@ export const useSignInNews = (accountId: Id): SignInNews | null => useLive(state
 /** Changes whenever something else may wait to be pushed in the project. See `usePush`. */
 export const usePushNews = (projectId: Id): number => useLive(state => state.pushNews[projectId] ?? 0);
 
+/** Changes whenever something about the linked computers may have. See `useLinkState`. */
+export const useLinkNews = (): number => useLive(state => state.linkNews);
+
 /** One project in full. Loaded while a component that asks for it is mounted. */
 export const useProject: (projectId: Id) => { project: ProjectData | null; error: ErrorCode | null } = projectId => {
   const store = React.useContext(LiveContext);

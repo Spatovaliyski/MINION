@@ -1,7 +1,7 @@
 import { optionsOf, parametersOf, switchesOf, type Call, type Judge } from './call.ts';
 import { judgeCode } from './code.ts';
 import { judgeGit } from './git.ts';
-import { DECODED, FETCHED, FOUND, isUnclear, OWN_PROCESS, STAR, UNKNOWN } from './script.ts';
+import { DECODED, FETCHED, fitsAll, FOUND, foundWith, isUnclear, OWN_PROCESS, STAR, UNKNOWN } from './script.ts';
 
 type Program = (call: Call, judge: Judge) => void;
 
@@ -187,8 +187,11 @@ export const foundBy = (args: readonly string[]): { roots: string[]; found: stri
   const first = args.findIndex(arg => /^-(?![LHPEXdsx]$|O\d?$)|^[(!]$/.test(arg));
   const roots = args.slice(0, first === -1 ? undefined : first).filter(arg => !arg.startsWith('-'));
   if (roots.length === 0) roots.push('.');
-  const isPicked = args.some(arg => FILTERS.test(arg));
-  return { roots, found: roots.map(root => (/[\uE010\uE011]/.test(root) ? root : `${root.replace(/(?<=.)[\\/]$/, '')}/${isPicked ? FOUND : STAR}`)) };
+  const filters = args.flatMap((arg, at) => (FILTERS.test(arg) ? [at] : []));
+  const isPicked = filters.length > 0;
+  // `-name '*'` leaves nothing out.
+  const sign = foundWith(filters.some(at => !/^-i?(?:name|path|wholename|regex)$/.test(args[at]!) || !fitsAll(args[at]!.endsWith('regex') ? args[at + 1]?.replace(/^\.(?=\*$)/, '') : args[at + 1])));
+  return { roots, found: roots.map(root => (/[\uE010\uE011]/.test(root) ? root : `${root.replace(/(?<=.)[\\/]$/, '')}/${isPicked ? sign : STAR}`)) };
 };
 
 const find: Program = (call, judge) => {
@@ -203,12 +206,20 @@ const find: Program = (call, judge) => {
   });
 };
 
+/** `fd . folder` finds everything in it. */
+export const foundByFd = (args: readonly string[]): string => {
+  const { has, rest } = optionsOf(args, { letters: 'tdEeSjco', names: ['type', 'max-depth', 'min-depth', 'exact-depth', 'exclude', 'extension', 'size', 'changed-within', 'changed-before', 'owner', 'threads', 'color'] });
+  const isPicked = ['e', 'extension', 'S', 'size', 'changed-within', 'changed-before'].some(name => has.has(name));
+  return foundWith(isPicked || (rest[0] !== undefined && !/[\\/]/.test(rest[0]) && !/^[.*^$\uE010]*$/.test(rest[0])));
+};
+
 const fd: Program = (call, judge) => {
   const at = call.args.findIndex(arg => /^(?:-[xX]|--exec|--exec-batch)$/.test(arg));
   const [name, ...rest] = at === -1 ? [] : call.args.slice(at + 1);
   if (name === undefined) return;
   const places = call.args.slice(0, at).filter(arg => /[\\/]/.test(arg));
-  for (const place of places.length > 0 ? places : ['.']) judge.call(name, rest.some(arg => arg.includes('{')) ? rest.map(arg => arg.replace(/\{[/.]*\}/g, `${place}/${FOUND}`)) : [...rest, `${place}/${FOUND}`], call);
+  const sign = foundByFd(call.args.slice(0, at));
+  for (const place of places.length > 0 ? places : ['.']) judge.call(name, rest.some(arg => arg.includes('{')) ? rest.map(arg => arg.replace(/\{[/.]*\}/g, `${place}/${sign}`)) : [...rest, `${place}/${sign}`], call);
 };
 
 /** A program that a package manager starts, such as `npx rimraf dist`. */
@@ -314,11 +325,16 @@ const addLink = (to: string | undefined, from: string | undefined, call: Call, j
   if (place !== null && leads !== null) call.state.links.set(place.toLowerCase(), leads);
 };
 
-const newItem: Program = (call, judge) => {
-  const { named, rest, has } = parametersOf(call);
+/** What `New-Item` makes, which is also what it hands on. */
+export const madeBy = (call: Call): string[] => {
+  const { named, rest } = parametersOf(call);
   const name = named.get('name')?.[0];
-  for (const folder of named.get('path') ?? rest[0] ?? (name === undefined ? [] : ['.'])) {
-    const path = name === undefined ? folder : `${folder}/${name}`;
+  return (named.get('path') ?? rest[0] ?? (name === undefined ? [] : ['.'])).map(folder => (name === undefined ? folder : `${folder}/${name}`));
+};
+
+const newItem: Program = (call, judge) => {
+  const { named, has } = parametersOf(call);
+  for (const path of madeBy(call)) {
     // With -Force a file that is there is emptied.
     if ([...has].some(each => 'force'.startsWith(each) && each.length > 1) && !/^dir/i.test(named.get('itemtype')?.[0] ?? '')) judge.overwrite(path, call);
     else judge.make(path, call);
@@ -422,7 +438,9 @@ const forfiles: Program = (call, judge) => {
   const after = (name: RegExp) => call.args.find((_, at) => name.test(call.args[at - 1] ?? ''));
   const folder = after(/^\/{1,2}p$/i) ?? '.';
   const text = after(/^\/{1,2}c$/i);
-  if (text !== undefined) judge.script(text.replace(/@(?:path|file|relpath|fname)/gi, `${folder}/${after(/^\/{1,2}[md]$/i) === undefined ? STAR : FOUND}`), 'cmd', call);
+  const name = after(/^\/{1,2}m$/i);
+  const isByDate = after(/^\/{1,2}d$/i) !== undefined;
+  if (text !== undefined) judge.script(text.replace(/@(?:path|file|relpath|fname)/gi, `${folder}/${name === undefined && !isByDate ? STAR : foundWith(isByDate || !fitsAll(name))}`), 'cmd', call);
 };
 
 const windowsRights: Program = (call, judge) => {
@@ -499,7 +517,8 @@ const removeItem: Program = (call, judge) => {
   // Only what fits is deleted.
   const isPicked = named.has('filter') || named.has('include');
   const given = paths.length > 0 ? paths : (call.input ?? []);
-  removeAll(isPicked ? given.map(path => (path.includes(STAR) ? path.replaceAll(STAR, FOUND) : `${path}/${FOUND}`)) : given, call, judge);
+  const sign = foundWith([...(named.get('filter') ?? []), ...(named.get('include') ?? [])].some(pattern => !fitsAll(pattern)));
+  removeAll(isPicked ? given.map(path => (path.includes(STAR) ? path.replaceAll(STAR, sign) : `${path}/${sign}`)) : given, call, judge);
 };
 
 const moveItem: Program = (call, judge) => {

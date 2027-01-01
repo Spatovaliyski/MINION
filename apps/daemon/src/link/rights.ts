@@ -14,9 +14,10 @@ const forbidden: Verdict = { is: 'forbidden' };
 
 /**
  * Whether a linked computer may say this now, by the records of this one. What it says about itself doesn't count, and a job or
- * a handover is always looked up together with the computer that the connection belongs to.
+ * a handover is always looked up together with the computer that the connection belongs to. `lastPiece`: the last number of this job
+ * that is not in the records yet.
  */
-export const judge = (read: Pick<Reader, 'remoteJob' | 'handover'>, from: Id, message: LinkMessage): Verdict => {
+export const judge = (read: Pick<Reader, 'remoteJob' | 'handover'>, from: Id, message: LinkMessage, lastPiece = 0): Verdict => {
   const handoverId = 'handoverId' in message ? message.handoverId : message.t === 'handover.release' ? message.release.handoverId : null;
   if (handoverId !== null && message.t !== 'handover.propose') {
     const handover = read.handover(handoverId);
@@ -30,7 +31,10 @@ export const judge = (read: Pick<Reader, 'remoteJob' | 'handover'>, from: Id, me
   // Answering this one with the same would go back and forth for ever.
   if (!job || job.endedAt !== null) return { is: message.t === 'job.gone' ? 'ignored' : 'gone' };
   if (!maySend(job.direction === 'out' ? 'helper' : 'main', message.t)) return forbidden;
-  if (message.epoch !== job.epoch || ('seq' in message && message.seq <= job.lastSeq)) return { is: 'ignored' };
+  if (message.epoch !== job.epoch) return { is: 'ignored' };
+  // It names a number of this side, and can come again.
+  if (message.t === 'ack') return message.seq <= job.sentSeq ? { is: 'ok', job } : forbidden;
+  if ('seq' in message && message.seq <= Math.max(job.lastSeq, lastPiece)) return { is: 'ignored' };
   return { is: 'ok', job };
 };
 

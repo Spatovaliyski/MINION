@@ -2,7 +2,7 @@ export default {
   title: 'Project settings',
   description: 'How {{name}} is run: merging, checks and access.',
   sections: 'On this page',
-  nav: { general: 'General', manual: 'Manual', merging: 'Merging', pushing: 'Pushing', checks: 'Checks', access: 'Access', tokens: 'Tokens', remove: 'Remove' },
+  nav: { general: 'General', manual: 'Manual', merging: 'Merging', pushing: 'Pushing', checks: 'Checks', helpers: 'Linked computers', access: 'Access', tokens: 'Tokens', remove: 'Remove' },
   save: 'Save',
   saved: 'Saved.',
   cancel: 'Cancel',

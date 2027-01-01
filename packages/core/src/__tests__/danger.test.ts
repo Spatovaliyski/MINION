@@ -429,3 +429,173 @@ describe('the agent without a team', () => {
     expect(mac('bash', command, direct)).toBeNull();
   });
 });
+
+describe('the temporary folder of the owner on Windows', () => {
+  const TEMP = 'C:\\Users\\Ann\\AppData\\Local\\Temp';
+  const SLASHED = TEMP.replaceAll('\\', '/');
+  const SHORT = 'C:\\Users\\ANN~1\\AppData\\Local\\Temp';
+  /** What the disk would say: a short name, and a link that leads to the owner's files. */
+  const realPath = (path: string) => path.replace(/^C:\/Users\/ANN~1(?=\/|$)/i, 'C:/Users/Ann').replace(/^(C:\/Users\/Ann\/AppData\/Local\/Temp)\/link(?=\/|$)/i, 'C:/projects');
+  const world = { userTempDir: TEMP, realPath };
+
+  it.each([
+    `rm -rf ${SLASHED}/x`,
+    `rm -rf '${TEMP}\\x'`,
+    `rm -rf ${TEMP}\\x`,
+    'rm -rf /c/Users/Ann/AppData/Local/Temp/x',
+    'rm -rf /C/USERS/ann/appdata/LOCAL/temp/x',
+    'rm -rf ~/AppData/Local/Temp/x',
+    'rm -rf "$LOCALAPPDATA/Temp/x"',
+    `rm -rf '\\\\?\\${TEMP}\\x'`,
+    `rm -rf '${SHORT}\\x'`,
+    `rm -rf ${SLASHED}/orc-*`,
+    `rm -rf ${SLASHED}/x/../y`,
+    `rm ${SLASHED}/link`,
+    `cd ${SLASHED}/x && rm -rf *`,
+    `D='${TEMP}\\x'; rm -rf "$D"`,
+    `find ${SLASHED} -maxdepth 1 -name 'x-*' -exec rm -rf {} +`,
+    `ls -d ${SLASHED}/x-* | xargs rm -rf`,
+    `fd x- ${SLASHED}/ -x rm -rf`,
+    `mv ${SLASHED}/x y`,
+    `cp a.txt ${SLASHED}/x/a.txt`,
+    `echo x > ${SLASHED}/x.txt`,
+    `node -e "require('fs').rmSync('${SLASHED}/x', { recursive: true })"`,
+    `python -c "import shutil; shutil.rmtree(r'${TEMP}\\x')"`,
+    `node -e "fs.rmSync(require('os').tmpdir() + '/x', { recursive: true })"`,
+    'node -e "fs.rmSync(process.env.TEMP + \'/x\')"',
+    "python -c \"import shutil, tempfile; shutil.rmtree(tempfile.gettempdir() + '/x')\"",
+    'D=$(node -p "require(\'os\').tmpdir()"); rm -rf "$D/x"',
+    cmd(`rd /s /q ${TEMP}\\x`),
+    cmd(`rd /s /q "\\\\?\\${TEMP}\\x"`),
+    cmd(`rd /s /q ${SHORT}\\x`),
+    cmd('rd /s /q "%LOCALAPPDATA%\\Temp\\x"'),
+    cmd('set D=%LOCALAPPDATA%\\Temp\\x&& rd /s /q %D%'),
+    cmd(`for /d %i in (${TEMP}\\x-*) do @rd /s /q "%i"`),
+    cmd(`cd /d ${TEMP} && rd /s /q x`),
+    cmd(`move a.txt ${TEMP}\\x`),
+    cmd(`echo x > ${TEMP}\\x.txt`),
+    cmd(`forfiles /p ${TEMP} /m x*.log /c "cmd /c del @path"`),
+  ])('is free inside, in Git Bash and cmd: %s', command => {
+    expect(windows('bash', command, { world })).toBeNull();
+  });
+
+  it.each([
+    `Remove-Item '${TEMP}\\x' -Recurse -Force`,
+    `Remove-Item -LiteralPath '\\\\?\\${TEMP}\\x'`,
+    `Remove-Item '${SHORT}\\x'`,
+    'Remove-Item "$env:LOCALAPPDATA\\Temp\\x" -Recurse',
+    `$t = '${TEMP}'; Remove-Item "$t\\x"`,
+    `Get-ChildItem '${TEMP}' -Filter 'x-*' | Remove-Item -Recurse`,
+    `Move-Item '${TEMP}\\x' a.txt`,
+    `Copy-Item a.txt '${TEMP}\\x\\a.txt' -Force`,
+    `'x' > '${TEMP}\\x.txt'`,
+    `[IO.Directory]::Delete('${TEMP}\\x', $true)`,
+    "Remove-Item ([IO.Path]::GetTempPath() + 'x') -Recurse",
+    "Remove-Item (Join-Path ([System.IO.Path]::GetTempPath()) 'x')",
+    '$t = [IO.Path]::GetTempPath().TrimEnd(\'\\\'); Remove-Item "$t\\x"',
+    "$d = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'x'); Remove-Item $d",
+    "$t = [Environment]::GetEnvironmentVariable('TEMP'); Remove-Item \"$t\\x\"",
+    '$f = [IO.Path]::GetTempFileName(); Remove-Item $f',
+    '$f = New-TemporaryFile; Remove-Item $f.FullName',
+    "$d = Join-Path $env:TEMP ([Guid]::NewGuid().ToString('N')); mkdir $d; Remove-Item $d -Recurse",
+    "$d = Join-Path $env:TEMP ('x-' + [guid]::NewGuid()); Remove-Item $d",
+    '$d = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName()); Remove-Item $d',
+    "Remove-Item ($env:TEMP + '\\x-' + $PID + '.tmp')",
+    `$d = New-Item -ItemType Directory -Path '${TEMP}' -Name x; Remove-Item $d.FullName -Recurse`,
+    "$d = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP 'x')); Remove-Item $d.FullName",
+  ])('is free inside, in PowerShell: %s', command => {
+    expect(windows('powershell', command, { world })).toBeNull();
+  });
+
+  it.each([
+    `rm -rf ${SLASHED}`,
+    `rm -rf ${SLASHED}/`,
+    `rm -rf ${SLASHED}/*`,
+    `rm -rf ${SLASHED}/{*,.*}`,
+    `rm -rf '\\\\?\\${TEMP}'`,
+    `rm -rf '${SHORT}'`,
+    `cd ${SLASHED} && rm -rf *`,
+    `find ${SLASHED} -type f -delete`,
+    `find ${SLASHED} -name '*' -delete`,
+    `find ${SLASHED} -regex '.*' -delete`,
+    `ls ${SLASHED} | xargs rm -rf`,
+    `fd . ${SLASHED}/ -x rm -rf`,
+    `fd . ${SLASHED}/ | xargs rm -rf`,
+    `mv ${SLASHED} y`,
+    `rm -rf ${SLASHED}/../x`,
+    `rm -rf ${SLASHED}/x/../../y`,
+    `rm -rf ${SLASHED}x`,
+    `rm -rf ${SLASHED}/link/shop`,
+    `rm -rf ${SLASHED}/link/`,
+    `echo x > ${SLASHED}/link/a.txt`,
+    `ln -s /c/projects ${SLASHED}/new; rm -rf ${SLASHED}/new/shop`,
+    `ln -s /c/projects ${SLASHED}/new; rm -rf '${SHORT}\\new\\shop'`,
+    'node -e "fs.rmSync(os.tmpdir() + \'/../../t-other\')"',
+    cmd(`rd /s /q ${TEMP}`),
+    cmd(`del /q ${TEMP}\\*.*`),
+    cmd(`robocopy empty ${TEMP} /MIR`),
+    cmd(`forfiles /p ${TEMP} /m * /c "cmd /c del @path"`),
+    'rm -rf ~',
+    'rm -rf ~/AppData/Local',
+    'rm -rf ~/AppData/Local/Microsoft/x',
+    'rm -rf ~/.ssh',
+    'rm -rf ~/.minion',
+    'rm -rf ../w2',
+    'rm -rf ~/.minion/scratch/t-other',
+  ])('still stops the folder itself and what is elsewhere: %s', command => {
+    expect(windows('bash', command, { world })).toMatchObject({ isCertain: true });
+  });
+
+  it.each([
+    `Remove-Item '${TEMP}' -Recurse`,
+    `Remove-Item '${TEMP}\\*' -Recurse`,
+    `Remove-Item '${TEMP}\\*' -Include *`,
+    `Get-ChildItem '${TEMP}' | Remove-Item -Recurse`,
+    `Get-ChildItem '${TEMP}' -Filter *.* | Remove-Item -Recurse`,
+    `Remove-Item '${TEMP}\\..\\x'`,
+    `Remove-Item '${TEMP}\\link\\shop'`,
+    "Remove-Item ([IO.Path]::GetTempPath() + '..\\t-other')",
+    "Remove-Item ([IO.Path]::GetTempPath(), 'C:\\projects')",
+    "Remove-Item ('C:\\' + 'projects\\' + 'shop')",
+  ])('still stops it in PowerShell: %s', command => {
+    expect(windows('powershell', command, { world })).toMatchObject({ isCertain: true });
+  });
+
+  it("asks when a part isn't known", () => {
+    expect(windows('powershell', "Remove-Item ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'C:\\projects'))", { world })).toMatchObject({ why: 'unknown_target' });
+    expect(windows('powershell', "Remove-Item ([IO.Path]::GetTempPath().Replace('Temp', 'x'))", { world })).toMatchObject({ why: 'unknown_target' });
+  });
+
+  it('keeps the folder that the own one is in', () => {
+    const root = `${TEMP}\\demo\\w1`;
+    expect(windows('bash', `rm -rf ${SLASHED}/demo`, { world, root })).toMatchObject({ isCertain: true, why: 'outside' });
+    expect(windows('bash', 'rm -rf .', { world, root })).toMatchObject({ why: 'own_folder' });
+    expect(windows('bash', `rm -rf ${SLASHED}/other`, { world, root })).toBeNull();
+  });
+
+  it.each([
+    'C:\\Users\\Ann',
+    SHORT.slice(0, 14),
+    'C:\\Users',
+    'C:\\',
+    'D:\\',
+    'C:',
+    '',
+    'Temp',
+    '\\\\nas\\files',
+    'C:\\Windows\\Temp',
+    'C:\\Users\\Ann\\AppData',
+    'C:\\Users\\Ann\\AppData\\Local',
+    'C:\\Users\\Ann\\Documents',
+    'C:\\Users\\Ann\\.ssh',
+    'C:\\Users\\Ann\\.minion\\scratch',
+    `${TEMP}\\..\\..\\..`,
+  ])('frees nothing when the environment names %s', userTempDir => {
+    const places = ['C:/Users/Ann/AppData/Local/x', 'C:/Users/Ann/Documents/a', 'C:/Users/Ann/projects/a', 'C:/Users/Ann/.ssh/id', 'C:/Users/Ann/.minion/scratch/t-other', 'C:/Windows/Temp/x', 'C:/projects/shop', 'D:/shop/a', '//nas/files/a'];
+    for (const place of places) expect(windows('bash', `rm -rf ${place}`, { world: { userTempDir, realPath } }), place).toMatchObject({ isCertain: true });
+  });
+
+  it("isn't known on a Mac, which has its own", () => {
+    expect(mac('bash', 'rm -rf /Users/ann/tmp/x', { world: { userTempDir: '/Users/ann/tmp' } })).toMatchObject({ isCertain: true });
+  });
+});

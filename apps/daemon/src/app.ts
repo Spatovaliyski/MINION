@@ -256,6 +256,8 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
       (overrides.link?.enabled ?? LINK_ENABLED)
         ? createLink({
             core,
+            git,
+            gates,
             port: linkPortFor(config.port),
             defaultPort: linkPortFor(DEFAULT_PORT),
             version: VERSION,
