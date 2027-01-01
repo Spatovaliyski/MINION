@@ -31,6 +31,13 @@ describe('dockItems', () => {
     expect(keys({ questions: [question({ audience: 'lead' })] })).toEqual([]);
   });
 
+  it('should leave out a command that the Manager decides about, also in the chat of its worker', () => {
+    const approvals = [approval({ taskId: 't1', lead: { did: 'asked', reason: null } })];
+    expect(keys({ approvals })).toEqual([]);
+    expect(keys({ approvals }, { address: 'task:t1', taskId: 't1', turnId: 'turn1' })).toEqual([]);
+    expect(keys({ approvals: [approval({ lead: { did: 'passed_on', reason: 'x' } })] })).toEqual(['approval:ap1']);
+  });
+
   it('should put a dangerous command before older requests', () => {
     const dangerous = approval({ id: 'bad', createdAt: T0 + 9, detail: { kind: 'command', command: 'rm -rf /', cwd: null, danger: { isCertain: true, why: 'system', target: '/' } } });
 

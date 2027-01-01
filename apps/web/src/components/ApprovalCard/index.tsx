@@ -179,6 +179,19 @@ function Target({ danger }: { danger: NonNullable<CommandDetail['danger']> }) {
   );
 }
 
+/** What the Manager did with it so far. */
+function LeadLine({ lead }: { lead: NonNullable<ApprovalView['lead']> }) {
+  const { t } = useTranslation();
+  // Once it is decided, the card is a single line.
+  if (lead.did === 'allowed' || lead.did === 'denied') return null;
+  return (
+    <p className={cssClasses.text}>
+      {t(`needs.manager.${lead.did}`)}
+      {lead.reason && ` ${lead.reason}`}
+    </p>
+  );
+}
+
 function Action({ approval, detail, place }: { approval: ApprovalView; detail: AgentDetail; place: Place }) {
   const { t } = useTranslation();
   const { busy, decide, remember } = useDecisions();
@@ -213,6 +226,7 @@ function Action({ approval, detail, place }: { approval: ApprovalView; detail: A
       place={place}
     >
       <div className={cssClasses.body}>
+        {approval.lead && <LeadLine lead={approval.lead} />}
         <Detail detail={detail} isWhole={canRemember || danger !== undefined} />
         {danger && (
           <>
@@ -362,7 +376,7 @@ function Push({ approval, detail, place }: { approval: ApprovalView; detail: Pus
 /** Something an agent may not do without the owner. Once decided it is a single line. */
 export function ApprovalCard({ approval, ...place }: ApprovalCard.Props) {
   const { t } = useTranslation();
-  const { detail, status, title } = approval;
+  const { detail, status, title, lead } = approval;
 
   if (status !== 'pending') {
     return (
@@ -370,6 +384,7 @@ export function ApprovalCard({ approval, ...place }: ApprovalCard.Props) {
         <ShieldAlert size={14} strokeWidth={1.75} aria-hidden />
         <span className={cssClasses.title}>{title}</span>
         <Badge tone={DECIDED_TONE[status]}>{t(`needs.decided.${status}`)}</Badge>
+        {lead && status !== 'expired' && <span className={cssClasses.reason}>{lead.did === status ? `${t('needs.decided_by.manager')}: ${lead.reason ?? ''}` : t('needs.decided_by.owner')}</span>}
       </div>
     );
   }

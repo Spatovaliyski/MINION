@@ -42,7 +42,7 @@ import { Checks } from './components/Checks';
 import { History } from './components/History';
 import { Overview } from './components/Overview';
 import { PushSwitch } from './components/PushSwitch';
-import { merge, taskHistory } from './history';
+import { decidedBy, merge, taskHistory } from './history';
 import cssClasses from './TaskPanel.scss';
 
 const TICK_MS = 30_000;
@@ -134,6 +134,7 @@ const useFollow = (data: ProjectData, task: TaskView, refetch: () => Promise<unk
     data.gateRuns.filter(run => run.taskId === id).map(run => [run.id, run.status]),
     data.sessions.filter(session => session.taskId === id).map(session => [session.id, session.runningTurn?.id, session.endedAt]),
     data.questions.filter(question => question.taskIds.includes(id)).map(question => question.id),
+    data.approvals.filter(approval => approval.taskId === id).map(approval => [approval.id, approval.lead?.did]),
     data.queuedMessages.filter(message => message.taskId === id).map(message => [message.id, message.body, message.pictures?.map(picture => picture.id)]),
   ]);
   const seen = React.useRef(version);
@@ -193,6 +194,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
   const holds = data.holds.filter(
     hold => (hold.taskId === task.id || hold.taskId === null) && (hold.kind === 'owner_paused' || hold.kind === 'owner_testing'),
   );
+  const byManager = detail.requests?.filter(request => decidedBy(request) === 'manager').length ?? 0;
   const need = ownerNeed(task, data);
   const status: TaskStatus = need ? 'needs_you' : taskStatus(task);
   const since = task.state === 'running' ? workingSince(task, data.sessions) : null;
@@ -271,6 +273,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
           );
         })}
         {place && <p className={cssClasses.line}>{lineText(place, t)}</p>}
+        {byManager > 0 && <p className={cssClasses.line}>{t('taskPanel.decided_by_manager', { count: byManager })}</p>}
         {task.state === 'review' && unchanged && <p className={cssClasses.line}>{t('taskPanel.unchanged_hint')}</p>}
         {task.state === 'review' && !unchanged && !isReport && hasGates && (
           <p className={cssClasses.line}>{checkLines(checksOf(data.project.config.gates, gateRuns, [task.headSha])).map(line => lineText(line, t)).join(' ')}</p>

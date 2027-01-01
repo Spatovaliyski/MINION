@@ -83,6 +83,26 @@ describe('TaskPanel', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('should count what the Manager decided, and say in the history who decided and why', async () => {
+    const lead = { did: 'denied', reason: 'Not needed here' } as const;
+    const decided = (id: string, o: object) => approval({ id, taskId: 't1', decidedAt: T0 + 9000, ...o });
+    await open(review, {}, {}, {
+      requests: [
+        decided('r1', { status: 'denied', lead, detail: { kind: 'command', command: 'rm -rf $A', cwd: null } }),
+        decided('r2', { status: 'allowed', lead: { did: 'passed_on', reason: 'Yours' } }),
+        decided('r3', { status: 'expired', lead: { did: 'asked', reason: null } }),
+        decided('r4', { decidedAt: null, lead: { did: 'asked', reason: null } }),
+      ],
+    });
+    expect(panel().getByText('taskPanel.decided_by_manager')).toBeTruthy();
+
+    await show('history');
+    expect(panel().getAllByText(/^taskPanel.history.request/).map(({ textContent }) => textContent)).toEqual(['manager_denied', 'owner_allowed', 'expired'].map(key => `taskPanel.history.request.${key}`));
+    expect(panel().getByText('rm -rf $A')).toBeTruthy();
+    expect(panel().getByText('Not needed here')).toBeTruthy();
+    expect(panel().getByText('taskPanel.history.passed_on')).toBeTruthy();
+  });
+
   it.each([
     [['test'], 'taskPanel.checks.all'],
     [['test', 'app'], 'taskPanel.checks.passed taskPanel.checks.missing taskPanel.checks.at_merge'],

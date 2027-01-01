@@ -131,13 +131,21 @@ const namingHelpers = <R extends { machineId?: Id }>(table: Table<R>): Table<R> 
   },
 });
 
-export const approvalsTable = namingHelpers(
+const approvalRows = namingHelpers(
   defineTable<ApprovalRecord>(
     'approvals',
-    ['id', 'projectId', 'turnId', 'taskId', 'title', 'detail', 'status', 'createdAt', 'decidedAt', 'machineId'],
-    { json: ['detail'] },
+    ['id', 'projectId', 'turnId', 'taskId', 'title', 'detail', 'status', 'createdAt', 'decidedAt', 'lead', 'machineId'],
+    { json: ['detail', 'lead'] },
   ),
 );
+export const approvalsTable: Table<ApprovalRecord> = {
+  ...approvalRows,
+  decode: row => {
+    const record = approvalRows.decode(row);
+    if (record.lead === null) delete record.lead;
+    return record;
+  },
+};
 
 export const pushesTable = defineTable<PushRecord>(
   'pushes',

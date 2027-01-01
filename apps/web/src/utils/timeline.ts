@@ -146,12 +146,16 @@ export const reduceTimeline = (data: TimelineData, event: StoredEvent, known: re
         return null;
       });
     }
-    case 'approval.created':
-      return isOurs ? append({ ...row, kind: 'approval', approval: event.payload.approval }) : data;
+    case 'approval.created': {
+      const { approval } = event.payload;
+      if (!isOurs) return data;
+      // It comes again when it goes on to the owner.
+      return patchItems(append({ ...row, kind: 'approval', approval }), item => (item.kind === 'approval' && item.approval.id === approval.id ? { ...item, approval } : null));
+    }
     case 'approval.resolved': {
-      const { approvalId, status } = event.payload;
+      const { approvalId, status, lead } = event.payload;
       return patchItems(data, item =>
-        item.kind === 'approval' && item.approval.id === approvalId ? { ...item, approval: { ...item.approval, status, decidedAt: event.at } } : null,
+        item.kind === 'approval' && item.approval.id === approvalId ? { ...item, approval: { ...item.approval, status, decidedAt: event.at, ...(lead && { lead }) } } : null,
       );
     }
     case 'question.created': {

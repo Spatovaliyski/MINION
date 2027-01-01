@@ -76,7 +76,8 @@ export type PushPolicy = z.infer<typeof pushPolicySchema>;
 /**
  * Who decides when a turn that writes wants more than its normal tools and folder.
  * ask: the owner. auto: the safety check of the provider's own program, which refuses what it finds risky
- * and leaves to the owner what it can't decide. full: nobody, and there is no sandbox either.
+ * and leaves to the owner what it can't decide. full: nobody, and there is no sandbox either. In every mode the check of
+ * commands stops what looks destructive. What it can't judge goes to the owner, and with full access to the Manager.
  */
 export const approvalModeSchema = z.enum(['ask', 'auto', 'full']);
 export type ApprovalMode = z.infer<typeof approvalModeSchema>;
@@ -237,6 +238,9 @@ export const askedKey = (questionId: Id): string => `asked:${questionId}`;
 
 /** `REVIEW_KEY` and an id: the key of a request to the Manager to review a task. */
 export const REVIEW_KEY = 'review:';
+
+/** `REQUEST_KEY` and the id of the approval: the key of what asks the Manager about a command. A worker stands still meanwhile, so it is read first. */
+export const REQUEST_KEY = 'request:';
 
 /**
  * lead: the Manager. worker: works on a task. adviser: the conversation with another role, without a task.

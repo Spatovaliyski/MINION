@@ -110,8 +110,18 @@ export default {
     log_empty: 'It printed nothing.',
     log_cut: 'Only the last {{number}} lines. The whole log stays on the PC.',
   },
+  decided_by_manager_one: 'The Manager decided about 1 command of this task. The history says which, and why.',
+  decided_by_manager_other: 'The Manager decided about {{count}} commands of this task. The history says which, and why.',
   history: {
     created: 'Task created',
+    request: {
+      manager_allowed: 'The Manager allowed a command once',
+      manager_denied: 'The Manager declined a command',
+      owner_allowed: 'You allowed a command once',
+      owner_denied: 'You declined a command',
+      expired: 'Nobody decided about a command before the agent stopped',
+    },
+    passed_on: 'Passed on by the Manager:',
     started: '{{account}} started a session',
     account_gone: 'An account that was removed',
     session: 'Open',

@@ -1,4 +1,4 @@
-import { LEAD_ROLE, roleOf, taskIdOf, type AccountView, type Id, type Role, type Sender } from '@orc/contracts';
+import { LEAD_ROLE, roleOf, taskIdOf, type AccountView, type ApprovalView, type Id, type Role, type Sender } from '@orc/contracts';
 import { PictureThumbnails } from 'components/PictureThumbnails';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -6,10 +6,25 @@ import { storedPictures } from 'utils/pictures';
 import { formatDateTime } from 'utils/dateFormat';
 import { paths } from 'utils/paths';
 import { roleNameOf } from 'utils/roleChats';
-import type { HistoryEntry } from '../../history';
+import { decidedBy, type HistoryEntry } from '../../history';
 import cssClasses from './History.scss';
 
 const senderKey = (sender: Sender): string => `taskPanel.history.from.${taskIdOf(sender) === null ? sender : 'task'}`;
+
+/** An agent wrote the command, and the Manager the reason. */
+function Request({ request }: { request: ApprovalView }) {
+  const { t } = useTranslation();
+  const { detail, status, lead } = request;
+  const by = decidedBy(request);
+  return (
+    <>
+      <p className={cssClasses.sender}>{t(`taskPanel.history.request.${by === null ? 'expired' : `${by}_${status === 'allowed' ? 'allowed' : 'denied'}`}`)}</p>
+      {detail.kind === 'command' && <code className={cssClasses.command}>{detail.command}</code>}
+      {lead?.did === 'passed_on' && <p>{t('taskPanel.history.passed_on')}</p>}
+      {lead?.reason && <p className={cssClasses.message}>{lead.reason}</p>}
+    </>
+  );
+}
 
 function Entry({ entry, projectId, accounts, roles }: { entry: HistoryEntry } & Omit<History.Props, 'entries'>) {
   const { t } = useTranslation();
@@ -37,6 +52,8 @@ function Entry({ entry, projectId, accounts, roles }: { entry: HistoryEntry } & 
         </>
       );
     }
+    case 'request':
+      return <Request request={entry.request} />;
     default:
       return <p>{t(`taskPanel.history.${entry.kind}`)}</p>;
   }

@@ -113,6 +113,12 @@ export default {
   reject_merge: 'Reject',
   merge_rejected: 'Not merged. Open the task to say what should be different, or to cancel it.',
   decided: { allowed: 'Allowed', denied: 'Denied', expired: 'Expired' },
+  decided_by: { manager: 'by the Manager', owner: 'by you' },
+  manager: {
+    asked: 'The Manager decides about this. You can answer it too, and the first answer counts.',
+    passed_on: 'The Manager leaves this to you:',
+    no_answer: 'The Manager did not answer, so you decide.',
+  },
   approval: { command: 'Run a command', file_change: 'Change files', tool: 'Use a tool', merge: 'Merge a task', push: 'Push to {{name}}' },
   in_folder: 'In {{folder}}',
   commit: 'Commit {{sha}}',

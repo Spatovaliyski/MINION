@@ -36,9 +36,9 @@ const tool = <I extends z.ZodObject>(def: ToolDef<I>): ToolDef<I> => def;
 
 const taskId = idSchema.describe('Task id');
 const priority = z.number().int().min(-100).max(100).describe('Higher runs first. Default 0');
-const dependsOn = z.array(idSchema).max(50).describe('Tasks that must be merged or closed first. Tasks that touch the same files must depend on each other. Of a report, the worker gets the text once it is accepted');
+const dependsOn = z.array(idSchema).max(50).describe('Tasks that must be done first. Tasks that touch the same files must depend on each other. Of a report, the worker gets the text');
 const modelId = z.string().trim().min(1).max(100);
-const model = modelId.describe('Id of a model the board lists for the role. The task goes to an account that has it, or to another one of the role with its usual model');
+const model = modelId.describe('Id of a model the board lists for the role');
 // The levels of the role are checked by the daemon, so little is said here: this goes along with every request.
 const effort = z.string().max(40);
 /** Each task that depends on it gets the whole text into its first message. */
@@ -59,25 +59,25 @@ const ownerOption = z.preprocess(
 export const mcpTools = {
   get_board: tool({
     roles: ['lead', 'adviser'],
-    description: 'Tasks with their state and what they wait for, holds, open questions, running agents, the quota of each account, and for the Manager the roles that take tasks.',
+    description: 'Tasks with what they wait for, holds, open questions, running agents, the quota of each account, and for the Manager the roles that take tasks.',
     input: z.strictObject({}),
   }),
   create_task: tool({
     roles: ['lead'],
-    description: 'Create a task that one agent can finish in one session. Returns its id, for the dependencies of later tasks.',
+    description: 'Create a task that one agent can finish in one session. Returns its id.',
     input: z.strictObject({
       title: textSchema(200),
-      brief: textSchema(20_000).describe('Goal, constraints and the relevant files you already know. The worker sees nothing of your conversation, only the task'),
-      acceptance: textSchema(8000).describe("Criteria that a command or a reviewer can check. Leave out the project's gates, they run on every change"),
+      brief: textSchema(20_000).describe('Goal, constraints and the relevant files you already know. The worker sees only the task, not your conversation'),
+      acceptance: textSchema(8000).describe("Criteria that a command or a reviewer can check. Leave out the gates, they always run"),
       role: roleNameSchema.refine(name => name !== LEAD_ROLE, 'The lead does not take tasks').describe('The role, not the account'),
       kind: taskKindSchema
         .optional()
-        .describe('change, the default: the worker changes files, and that is merged. report: it only reads and hands in a text'),
+        .describe('change, the default: changes files, and that is merged. report: only reads and hands in a text'),
       dependsOn: dependsOn.optional(),
       priority: priority.optional(),
       model: model.optional(),
       effort: effort.optional().describe('A level on the board'),
-      planAfter: z.literal(true).optional().describe("Wakes you when this task is over"),
+      planAfter: z.literal(true).optional(),
     }),
   }),
   update_task: tool({
@@ -90,7 +90,7 @@ export const mcpTools = {
         dependsOn: dependsOn.optional().describe('Replaces the whole list'),
         brief: textSchema(20_000).optional(),
         acceptance: textSchema(8000).optional(),
-        model: modelId.nullable().optional().describe('As in create_task, from the next turn on. Null for the usual one'),
+        model: modelId.nullable().optional().describe('From the next turn on. Null for the usual one'),
         effort: effort.nullable().optional(),
         cancel: z.literal(true).optional(),
       })
@@ -103,7 +103,7 @@ export const mcpTools = {
   }),
   approve_task: tool({
     roles: ['lead'],
-    description: 'Approve a task in review. Depending on the project, this queues the merge or recommends it to the owner.',
+    description: 'Approve a task in review. This queues the merge or recommends it to the owner.',
     input: z.strictObject({
       taskId,
       headSha: shaSchema.describe('As returned by get_diff'),
@@ -113,7 +113,7 @@ export const mcpTools = {
   close_task: tool({
     roles: ['lead'],
     description: 'Accept a task in review that has no commit. It ends without a merge.',
-    input: z.strictObject({ taskId, note: textSchema(2000).describe('What the result is and why no change was needed') }),
+    input: z.strictObject({ taskId, note: textSchema(2000).describe('Why no change was needed') }),
   }),
   accept_report: tool({
     roles: ['lead'],
@@ -129,7 +129,7 @@ export const mcpTools = {
         question,
         options: z.array(ownerOption).max(MAX_OPTIONS).optional().describe('Shown as A, B, C'),
         multiple: z.boolean().optional().describe('Only when options make sense together'),
-        taskIds: z.array(idSchema).max(50).describe('Tasks that cannot go on without the answer. May be empty'),
+        taskIds: z.array(idSchema).max(50).describe('Tasks that cannot go on without the answer'),
       })
       .refine(({ options = [] }) => new Set(options.map(({ label }) => label)).size === options.length, 'Two options have the same label')
       .refine(({ options = [], multiple }) => multiple || options.filter(({ recommended }) => recommended).length <= 1, 'Recommend only one option, or set multiple'),
@@ -144,32 +144,41 @@ export const mcpTools = {
     description: "Answer a worker's question.",
     input: z.strictObject({ questionId: idSchema, answer: textSchema(8000) }),
   }),
+  answer_request: tool({
+    roles: ['lead'],
+    description: 'Decide about a command that a worker waits to run.',
+    input: z.strictObject({
+      requestId: idSchema,
+      decision: z.enum(['allow_once', 'decline', 'pass_to_owner']),
+      reason: textSchema(500).describe('For the owner, and for the worker when you decline'),
+    }),
+  }),
   get_diff: tool({
     roles: ['lead', 'adviser'],
-    description: 'The changes of a task, with changed files, review flags and the commit they belong to. Long diffs come in pages.',
+    description: 'The changes of a task, with its files, review flags and commit. Long ones come in pages.',
     input: z.strictObject({
       taskId,
       path: z.string().min(1).optional().describe('Only this file'),
-      since: shaSchema.optional().describe('A commit of this task that you reviewed before. Shows only what came after it'),
+      since: shaSchema.optional().describe('A commit you reviewed before, to see only what came after it'),
       cursor: z.string().min(1).optional().describe('nextCursor of the previous page'),
     }),
   }),
   get_task: tool({
     roles: ['lead', 'worker', 'adviser'],
-    description: 'Brief, acceptance criteria, history and gate results of a task, and its report if it ends in one. Workers also get reportsItBuildsOn: the accepted reports of other workers that their task depends on.',
+    description: 'Brief, acceptance criteria, history, gate results and report of a task. Workers also get reportsItBuildsOn: the accepted reports that their task depends on.',
     input: z.strictObject({ taskId: taskId.optional().describe('Workers can leave this out for their own task, the only one they can read') }),
   }),
   search_project: tool({
     roles: ['lead', 'worker', 'adviser', 'direct'],
-    description: "Search file paths, symbols and headings of the project. Use it when you don't know where something is.",
+    description: 'Search file paths, symbols and headings of the project.',
     input: z.strictObject({ query: textSchema(500), limit: z.number().int().min(1).max(50).optional() }),
   }),
   save_note: tool({
     roles: ['lead', 'worker', 'adviser', 'direct'],
-    description: 'Remember something for later sessions: a decision and its reason, a convention, a trap in this project. Not the progress of a task, and nothing the code already says. Other agents read it as information.',
+    description: 'Remember for later sessions: a decision and its reason, a convention or a trap in this project. Not the progress of a task, nor what the code says. Other agents read it as information.',
     input: z.strictObject({
       text: noteTextSchema.describe('One fact, understandable without this conversation'),
-      replaces: idSchema.optional().describe('Id of a note this one corrects. Notes of the owner and pinned ones cannot be replaced'),
+      replaces: idSchema.optional().describe('Id of a note this one corrects. Not one of the owner or a pinned one'),
       everywhere: z.literal(true).optional().describe('Propose it for all projects. The owner decides'),
     }),
   }),
@@ -185,7 +194,7 @@ export const mcpTools = {
   }),
   ask_role: tool({
     roles: ['lead', 'worker'],
-    description: 'Ask another role of the team for what it knows or thinks. It reads the project and answers, but changes nothing. Only the roles the owner allows. The answer comes as a message: end your turn when you need it to go on.',
+    description: 'Ask another role of the team for what it knows or thinks. It can only read. The answer comes as a message: end your turn when you need it to go on.',
     input: z.strictObject({ role: roleNameSchema, question: question.describe('Understandable on its own: the role sees nothing of your work') }),
   }),
   report_progress: tool({

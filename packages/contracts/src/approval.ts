@@ -11,7 +11,10 @@ const command = z.object({
   cwd: z.string().nullable(),
   /** Left out when the text isn't all there is to it, such as a command that also asks to leave the sandbox. */
   shell: commandShellSchema.optional(),
-  /** What the check of commands found. Such a command waits for the owner in every mode, and no rule may answer for it. Left out: nothing. */
+  /**
+   * What the check of commands found. Such a command waits in every mode, and no rule may answer for it: for the owner, or
+   * as `LeadPart` says for the Manager. Left out: nothing.
+   */
   danger: dangerSchema.optional(),
 });
 
@@ -52,6 +55,21 @@ export const approvalDetailSchema = z.discriminatedUnion('kind', [
 export type ApprovalDetail = z.infer<typeof approvalDetailSchema>;
 export type ApprovalKind = ApprovalDetail['kind'];
 
+/**
+ * The Manager's part in a request that came to it first: a command of a turn with full access that the check could neither
+ * clear nor call dangerous. The owner can answer it all the time.
+ */
+export const leadPartSchema = z.object({
+  /**
+   * asked: it is the Manager's turn, and the owner isn't bothered with it. Still so when it is decided: somebody else was quicker.
+   * passed_on: it left the decision to the owner. no_answer: it can't work or took too long, so the owner has it now too.
+   */
+  did: z.enum(['asked', 'allowed', 'denied', 'passed_on', 'no_answer']),
+  /** In the Manager's words, with what it did. */
+  reason: z.string().nullable(),
+});
+export type LeadPart = z.infer<typeof leadPartSchema>;
+
 export const approvalViewSchema = z
   .object({
     id: idSchema,
@@ -63,6 +81,8 @@ export const approvalViewSchema = z
     status: approvalStatusSchema,
     createdAt: msSchema,
     decidedAt: msSchema.nullable(),
+    /** Left out: the Manager has no part in it. Unless it says `allowed` or `denied`, the owner decided what is decided. */
+    lead: leadPartSchema.optional(),
     /** The helper that asks. Left out: this computer. */
     machineId: idSchema.optional(),
   })
@@ -70,3 +90,6 @@ export const approvalViewSchema = z
     message: 'Merge approvals belong to a task, those of a push to neither task nor turn, all others to a turn',
   });
 export type ApprovalView = z.infer<typeof approvalViewSchema>;
+
+/** It waits for the Manager, so the owner has nothing to do yet. */
+export const isWithLead = ({ status, lead }: Pick<ApprovalView, 'status' | 'lead'>): boolean => status === 'pending' && lead?.did === 'asked';

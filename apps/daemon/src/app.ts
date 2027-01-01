@@ -281,7 +281,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     const server = await createServer({
       ...serverParts,
       door: 'pc',
-      mcp: app => void app.register(mcpRoute, { team: createTeam(core, tasks, notes, brain, pushing, resources.limits) }),
+      mcp: app => void app.register(mcpRoute, { team: createTeam(core, tasks, notes, brain, pushing, approvals, resources.limits) }),
     });
     undo.push(() => server.close());
     // Before it: closing waits for the requests that are still answered.
@@ -315,7 +315,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     merging.start();
     brain.start();
     dispatcher.start();
-    undo.push(dispatcher.stop, watchQuota(core), watchGoals(core));
+    undo.push(dispatcher.stop, watchQuota(core), watchGoals(core), approvals.watch());
     storage.start();
     undo.push(storage.stop);
 

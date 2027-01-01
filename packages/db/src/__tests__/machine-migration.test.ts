@@ -60,7 +60,7 @@ describe('the update for linked computers', () => {
       tasks: { machine_id: null, run_epoch: 0, from_helper: 0 },
       turns: { machine_id: null },
       gate_runs: { machine_id: null },
-      approvals: { machine_id: null },
+      approvals: { machine_id: null, lead: null },
       notes: {},
     };
     expect(TABLES.map(table => rowsOf(path, table))).toEqual(old.map((rows, index) => rows.map(row => ({ ...row, ...added[TABLES[index]!] }))));

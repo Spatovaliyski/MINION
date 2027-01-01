@@ -75,6 +75,12 @@ export const UPLOAD_TIMEOUT_MS = 3 * 60_000;
 
 /** Five workers finishing together should cost one lead turn. Owner messages skip the wait. */
 export const MESSAGE_BATCH_MS = 10 * SECOND;
+/** Commands that several workers ask about at once cost one turn too, but each of them stands still meanwhile. */
+export const REQUEST_BATCH_MS = 2 * SECOND;
+/** Then a command that the Manager was asked about goes to the owner as well. Nothing is ever allowed by waiting. */
+export const LEAD_DECIDES_MS = 5 * MINUTE;
+/** Of a command that the Manager decides about. It has to see all of it, and a longer one would cost too much: that goes to the owner. */
+export const MAX_LEAD_COMMAND = 4000;
 /** Gate failure, merge failure and lead change requests each use one. The next goes to the owner. */
 export const MAX_CORRECTIVE_PASSES = 2;
 /** One retry for a crash. A second failure in a row is rarely chance. */
@@ -92,7 +98,7 @@ export const MAX_START_FAILURES = 3;
 export const TURN_SILENCE_MS = 15 * MINUTE;
 /** Counted since the last owner message, task state change or resume, so ordinary chat never triggers it. */
 export const MAX_LEAD_TURNS_IN_A_ROW = 3;
-/** Turns of the Manager that only read what a role answered it. It was told to wait for those, so they have a limit of their own. */
+/** Turns of the Manager that only read what a role answered it, or what a worker wants to run. Others caused those, so they have a limit of their own. */
 export const MAX_ROLE_ANSWERS_IN_A_ROW = 10;
 /** A starting point, not a measurement. It stops a runaway loop from emptying an account overnight. */
 export const DEFAULT_TURNS_PER_HOUR = 30;

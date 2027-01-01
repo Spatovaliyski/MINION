@@ -15,7 +15,7 @@ const ICONS: Record<ApprovalMode, LucideIcon> = { ask: Hand, auto: ShieldCheck, 
 
 /**
  * Who decides when an agent wants to do something beyond its normal tools and folder: the owner, the agent's
- * own safety check, or nobody. Counts for the whole project. Only full access asks once more.
+ * own safety check, or nobody, apart from commands that MINION stops. Counts for the whole project. Only full access asks once more.
  */
 export function ApprovalMenu({ project, isFolding = false }: ApprovalMenu.Props) {
   const { t } = useTranslation();
@@ -80,6 +80,7 @@ export function ApprovalMenu({ project, isFolding = false }: ApprovalMenu.Props)
       >
         <p>{t('approvals.confirm.warning')}</p>
         <p>{t('approvals.confirm.check')}</p>
+        <p>{t('approvals.confirm.manager')}</p>
         <p>{t('approvals.confirm.limits')}</p>
       </Dialog>
     </>

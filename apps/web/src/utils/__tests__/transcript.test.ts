@@ -81,6 +81,8 @@ describe('currentStep', () => {
     [[tool(1, { status: 'running' }), textItem(2, { final: false })], { kind: 'writing' }],
     [[tool(1, { status: 'running', turnId: 'other' })], { kind: 'thinking' }],
     [[asked({}), tool(2, { status: 'running' })], { kind: 'approval' }],
+    [[asked({ lead: { did: 'asked', reason: null } })], { kind: 'manager' }],
+    [[asked({ lead: { did: 'passed_on', reason: null } })], { kind: 'approval' }],
     [[asked({ status: 'allowed' })], { kind: 'thinking' }],
     [[asked({ turnId: 'other' })], { kind: 'thinking' }],
   ] as [TimelineItem[], unknown][])('should read the step from what was reported last (%#)', (items, expected) => {

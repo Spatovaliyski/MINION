@@ -24,7 +24,7 @@ describe('isMcpRequest', () => {
 
 describe('team tools', () => {
   it('gives each role the tools from the spec', () => {
-    const lead = ['get_board', 'create_task', 'update_task', 'request_changes', 'approve_task', 'close_task', 'accept_report', 'ask_owner', 'answer_worker', 'get_diff', 'request_push'];
+    const lead = ['get_board', 'create_task', 'update_task', 'request_changes', 'approve_task', 'close_task', 'accept_report', 'ask_owner', 'answer_worker', 'answer_request', 'get_diff', 'request_push'];
     const worker = ['ask_lead', 'report_progress', 'submit_result', 'save_handoff'];
     const both = ['get_task', 'search_project', 'save_note', 'search_notes'];
     expect(toolNames.filter(name => mayCall('lead', name)).sort()).toEqual([...lead, 'ask_role', ...both].sort());

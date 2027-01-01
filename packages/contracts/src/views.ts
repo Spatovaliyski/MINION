@@ -304,6 +304,8 @@ export const taskDetailSchema = z.object({
   sessions: z.array(sessionViewSchema),
   questions: z.array(questionViewSchema),
   messages: z.array(messageViewSchema),
+  /** The last requests of its agent that went to the Manager first, oldest first. Left out when there are none. */
+  requests: z.array(approvalViewSchema).optional(),
   /** Those of the task itself. Left out when there are none. */
   pictures: z.array(pictureViewSchema).optional(),
 });
