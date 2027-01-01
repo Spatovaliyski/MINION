@@ -1,4 +1,4 @@
-import type { AgentAddress, ApprovalView, Id, Ms, QuestionView, TaskView } from '@orc/contracts';
+import { isWithLead, type AgentAddress, type ApprovalView, type Id, type Ms, type QuestionView, type TaskView } from '@orc/contracts';
 import { isDangerous } from './attention';
 import type { OverviewData } from './liveViews';
 import { ownerNeed, type OwnerNeed } from './ownerNeed';
@@ -35,7 +35,7 @@ export const urgencyOf = (item: DockItem): number => {
 
 /** `chat`: null for the Manager's, where the owner looks for all of the project. */
 export const dockItems = (views: Pick<OverviewData, 'approvals' | 'questions' | 'tasks' | 'holds'>, chat: AgentChat | null): DockItem[] => {
-  const isHere = (approval: ApprovalView) => chat === null || (isOfAgent(approval) && (chat.taskId !== null ? approval.taskId === chat.taskId : approval.taskId === null && approval.turnId === chat.turnId));
+  const isHere = (approval: ApprovalView) => !isWithLead(approval) && (chat === null || (isOfAgent(approval) && (chat.taskId !== null ? approval.taskId === chat.taskId : approval.taskId === null && approval.turnId === chat.turnId)));
   const items: DockItem[] = [
     ...views.approvals.filter(isHere).map(approval => ({ key: approvalKey(approval), at: approval.createdAt, kind: 'approval' as const, approval })),
     ...views.questions

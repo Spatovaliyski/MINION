@@ -1,4 +1,4 @@
-import type { AgentAddress, ApprovalView, Id, MessageBadge, MessageView, Ms, QuestionView, TimelineItem } from '@orc/contracts';
+import { isWithLead, type AgentAddress, type ApprovalView, type Id, type MessageBadge, type MessageView, type Ms, type QuestionView, type TimelineItem } from '@orc/contracts';
 import { timelineKey } from './timeline';
 
 export type ToolStep = Extract<TimelineItem, { kind: 'tool' }>;
@@ -108,12 +108,13 @@ export const toRows = (items: readonly TimelineItem[], sessionId: Id, runningTur
   return rows;
 };
 
-export type CurrentStep = { kind: 'tool'; name: string; summary: string } | { kind: 'approval' } | { kind: 'writing' } | { kind: 'thinking' };
+export type CurrentStep = { kind: 'tool'; name: string; summary: string } | { kind: 'approval' | 'manager' } | { kind: 'writing' } | { kind: 'thinking' };
 
 /** What a running turn is doing, from the last thing it reported. Never a guess at progress. */
 export const currentStep = (items: readonly TimelineItem[], turnId: Id): CurrentStep => {
-  // Whatever else it reported, the turn stands still until the owner has decided.
-  if (items.some(item => item.kind === 'approval' && item.approval.turnId === turnId && item.approval.status === 'pending')) return { kind: 'approval' };
+  // Whatever else it reported, the turn stands still until somebody has decided.
+  const open = items.flatMap(item => (item.kind === 'approval' && item.approval.turnId === turnId && item.approval.status === 'pending' ? [item.approval] : []));
+  if (open.length > 0) return { kind: open.every(isWithLead) ? 'manager' : 'approval' };
   const last = items.findLast(item => (item.kind === 'tool' || item.kind === 'text') && item.turnId === turnId);
   if (last?.kind === 'text' && !last.final) return { kind: 'writing' };
   if (last?.kind === 'tool' && last.status === 'running') return { kind: 'tool', name: last.name, summary: last.summary };

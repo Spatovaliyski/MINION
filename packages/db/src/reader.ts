@@ -103,6 +103,8 @@ const TURNS = `SELECT ${turnsTable.select('r')} FROM turns r`;
 const QUESTIONS = `SELECT ${questionsTable.select('q')} FROM questions q`;
 const HOLDS = `SELECT ${holdsTable.select('h')} FROM holds h`;
 const APPROVALS = `SELECT ${approvalsTable.select('a')} FROM approvals a`;
+/** Of one task, in its history. */
+const MAX_REQUESTS = 100;
 const GATE_RUNS = `SELECT ${gateRunsTable.select('g')} FROM gate_runs g`;
 const COMMAND_RULES = `SELECT ${commandRulesTable.select('r')} FROM command_rules r`;
 const NOTES = `SELECT ${notesTable.select('n')} FROM notes n`;
@@ -345,6 +347,7 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
         if (!task) return null;
         const params = { id, address: `task:${id}` };
         const pictures = many(picturesTable.decode, `${PICTURES} WHERE p.task_id = @id ORDER BY p.rowid`, params);
+        const requests = many(approvalsTable.decode, `${APPROVALS} WHERE a.task_id = @id AND (a.lead IS NOT NULL OR a.owner_until IS NOT NULL) ORDER BY a.created_at DESC, a.rowid DESC LIMIT ${MAX_REQUESTS}`, params).reverse();
         return {
           ...(pictures.length > 0 && { pictures: pictures.map(picture => ({ id: picture.id, type: picture.type, bytes: picture.bytes })) }),
           task: taskViewOf(task),
@@ -372,6 +375,7 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
             `${MESSAGES} WHERE m.task_id = @id OR m.recipient = @address OR m.sender = @address ORDER BY m.created_at, m.rowid`,
             params,
           ).map(messageViewOf),
+          ...(requests.length > 0 && { requests }),
         };
       }),
 

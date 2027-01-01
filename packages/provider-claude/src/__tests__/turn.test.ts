@@ -488,6 +488,8 @@ describe('approvals', () => {
       ]);
       await watched.run(more, async () => 'allow');
       expect(watched.seen('answer')[1].behavior).toBe('allow');
+      await watched.run(more, async () => ({ refused: 'The Manager declined it and wrote:\n> Name the folder' }));
+      expect(watched.seen('answer')[2]).toMatchObject({ behavior: 'deny', message: 'This command did not run. The Manager declined it and wrote:\n> Name the folder' });
     });
 
     it('is found again when the hook was left out', async () => {

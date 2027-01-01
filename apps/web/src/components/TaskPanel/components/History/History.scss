@@ -46,7 +46,14 @@
   font-weight: $weight-medium;
 }
 
+.command {
+  color: $color-ink;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+}
+
 // Plain text with its own line breaks. The conversation has the rest of a long one.
+.command,
 .message {
   display: -webkit-box;
   overflow: hidden;

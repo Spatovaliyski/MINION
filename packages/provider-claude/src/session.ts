@@ -147,6 +147,7 @@ export const turnOptions = (launch: TurnLaunch): Options => {
         signal: ended,
       }).catch(() => 'deny' as const);
       if (answer === 'allow' && !ended.aborted) return { behavior: 'allow' };
+      if (typeof answer === 'object') return { behavior: 'deny', message: `This command did not run. ${answer.refused}` };
       return { behavior: 'deny', message: danger ? stoppedText(danger) : 'Denied by the owner.' };
     },
   };

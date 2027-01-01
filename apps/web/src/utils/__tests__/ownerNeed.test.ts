@@ -20,6 +20,12 @@ describe('ownerNeed', () => {
     expect(ownerNeed(row, views)?.kind).toBe(kind);
   });
 
+  it('should be nothing while the Manager decides about a command', () => {
+    const running = task({ state: 'running' });
+    expect(ownerNeed(running, { ...nothing, approvals: [approval({ taskId: 't1', lead: { did: 'asked', reason: null } })] })).toBeNull();
+    expect(ownerNeed(running, { ...nothing, approvals: [approval({ taskId: 't1', lead: { did: 'no_answer', reason: null } })] })?.kind).toBe('approval');
+  });
+
   it('should be to close what a role that reports to the owner finished without a change', () => {
     const finished = task({ state: 'review', reportsToOwner: true });
     expect(ownerNeed(finished, nothing)).toEqual({ kind: 'close' });

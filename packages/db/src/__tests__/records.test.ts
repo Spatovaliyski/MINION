@@ -782,6 +782,9 @@ describe('answers of roles to the Manager', () => {
     read({ ...answer, idempotencyKey: 'answer:q2' }, { sender: 'task:t1', wakes: true });
     read();
     expect(counts()).toEqual([2, 1]);
+    // What it only decides for a worker counts like an answer.
+    read({ idempotencyKey: 'request:a1', sender: 'system' });
+    expect(counts()).toEqual([2, 2]);
     store.tx(w => w.createMessage(newMessage('owner')));
     expect(counts()).toEqual([0, 0]);
   });

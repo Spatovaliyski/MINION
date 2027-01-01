@@ -63,7 +63,7 @@ describe('leadPauseReason', () => {
     expect(leadPauseReason(3)).toMatch(/^The Manager ran 3 turns in a row/);
     expect(leadPauseReason(3, 'Designer')).toMatch(/^Designer ran 3 turns in a row/);
     expect(leadPauseReason(2, 'The Manager', 9)).toBeNull();
-    expect(leadPauseReason(0, 'The Manager', 10)).toMatch(/^The Manager read 10 answers of other roles in a row/);
+    expect(leadPauseReason(0, 'The Manager', 10)).toMatch(/^The Manager read 10 answers of other roles and requests of workers in a row/);
   });
 });
 

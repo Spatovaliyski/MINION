@@ -1,4 +1,4 @@
-import { MESSAGE_BATCH_MS, type MessageRecord, type Ms } from '@orc/contracts';
+import { MESSAGE_BATCH_MS, REQUEST_BATCH_MS, REQUEST_KEY, type MessageRecord, type Ms } from '@orc/contracts';
 
 /**
  * `wakeAt` exists twice: here for one list of messages, and in packages/db as part of a query
@@ -7,12 +7,14 @@ import { MESSAGE_BATCH_MS, type MessageRecord, type Ms } from '@orc/contracts';
  */
 export interface WakeCase {
   name: string;
-  messages: Pick<MessageRecord, 'sender' | 'wakes' | 'createdAt'>[];
+  messages: (Pick<MessageRecord, 'sender' | 'wakes' | 'createdAt'> & Partial<Pick<MessageRecord, 'idempotencyKey'>>)[];
   notBefore: Ms | null;
   wakeAt: Ms | null;
 }
 
 const from = (sender: MessageRecord['sender'], createdAt: Ms, wakes = true) => ({ sender, createdAt, wakes });
+
+const request = (id: string, createdAt: Ms) => ({ ...from('system', createdAt), idempotencyKey: `${REQUEST_KEY}${id}` });
 
 export const wakeCases: WakeCase[] = [
   { name: 'nothing', messages: [], notBefore: null, wakeAt: null },
@@ -29,5 +31,8 @@ export const wakeCases: WakeCase[] = [
   { name: 'a message from the very first moment', messages: [from('owner', 0)], notBefore: null, wakeAt: 0 },
   { name: 'back-off holds back the owner too', messages: [from('owner', 3000)], notBefore: 50_000, wakeAt: 50_000 },
   { name: 'back-off and batch do not add up', messages: [from('system', 3000)], notBefore: 9000, wakeAt: 3000 + MESSAGE_BATCH_MS },
+  { name: 'a request of a worker before other news', messages: [from('system', 1000), request('a', 1500), request('b', 3000)], notBefore: null, wakeAt: 1500 + REQUEST_BATCH_MS },
+  { name: 'a request does not delay the others', messages: [from('system', 1000), request('a', 60_000)], notBefore: null, wakeAt: 1000 + MESSAGE_BATCH_MS },
+  { name: 'back-off holds back a request too', messages: [request('a', 3000)], notBefore: 50_000, wakeAt: 50_000 },
   { name: 'a back-off that is over changes nothing', messages: [from('owner', 3000)], notBefore: 2000, wakeAt: 3000 },
 ];

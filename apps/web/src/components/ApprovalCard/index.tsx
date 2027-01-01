@@ -18,6 +18,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { checksOf, openLines } from 'utils/checkResults';
+import { formatTime } from 'utils/dateFormat';
 import { SHOW_CHANGES } from 'utils/paths';
 import { choiceOf } from 'utils/push';
 import { roleNameOf } from 'utils/roleChats';
@@ -164,6 +165,7 @@ function Dangerous({ approval, detail, danger, place }: { approval: ApprovalView
         <Detail detail={detail} isWhole />
         <Target danger={danger} />
         <p className={cssClasses.note}>{t('needs.danger.hint')}</p>
+        <Until at={approval.ownerUntil} />
       </div>
     </Frame>
   );
@@ -177,6 +179,25 @@ function Target({ danger }: { danger: NonNullable<CommandDetail['danger']> }) {
       {t('needs.danger.target')} <code>{danger.target}</code>
     </p>
   );
+}
+
+/** What the Manager did with it so far. */
+function LeadLine({ lead }: { lead: NonNullable<ApprovalView['lead']> }) {
+  const { t } = useTranslation();
+  // Once it is decided, the card is a single line.
+  if (lead.did === 'allowed' || lead.did === 'denied') return null;
+  return (
+    <p className={cssClasses.text}>
+      {t(`needs.manager.${lead.did}`)}
+      {lead.reason && ` ${lead.reason}`}
+    </p>
+  );
+}
+
+/** Until when the owner can answer, for an agent that doesn't wait for ever. */
+function Until({ at }: { at: number | undefined }) {
+  const { t } = useTranslation();
+  return at === undefined ? null : <p>{t('needs.answer_until', { time: formatTime(at) })}</p>;
 }
 
 function Action({ approval, detail, place }: { approval: ApprovalView; detail: AgentDetail; place: Place }) {
@@ -213,6 +234,8 @@ function Action({ approval, detail, place }: { approval: ApprovalView; detail: A
       place={place}
     >
       <div className={cssClasses.body}>
+        {approval.lead && <LeadLine lead={approval.lead} />}
+        <Until at={approval.ownerUntil} />
         <Detail detail={detail} isWhole={canRemember || danger !== undefined} />
         {danger && (
           <>
@@ -362,7 +385,8 @@ function Push({ approval, detail, place }: { approval: ApprovalView; detail: Pus
 /** Something an agent may not do without the owner. Once decided it is a single line. */
 export function ApprovalCard({ approval, ...place }: ApprovalCard.Props) {
   const { t } = useTranslation();
-  const { detail, status, title } = approval;
+  const { detail, status, title, lead, unanswered } = approval;
+  const byLead = lead?.did === status;
 
   if (status !== 'pending') {
     return (
@@ -370,6 +394,9 @@ export function ApprovalCard({ approval, ...place }: ApprovalCard.Props) {
         <ShieldAlert size={14} strokeWidth={1.75} aria-hidden />
         <span className={cssClasses.title}>{title}</span>
         <Badge tone={DECIDED_TONE[status]}>{t(`needs.decided.${status}`)}</Badge>
+        {(lead || unanswered) && status !== 'expired' && (
+          <span className={cssClasses.reason}>{byLead ? `${t('needs.decided_by.manager')}: ${lead?.reason ?? ''}` : t(`needs.decided_by.${unanswered ? 'nobody' : 'owner'}`)}</span>
+        )}
       </div>
     );
   }

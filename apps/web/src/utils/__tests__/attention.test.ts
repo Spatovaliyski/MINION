@@ -13,6 +13,13 @@ describe('attentionList', () => {
     expect(attentionList(overview({ approvals: [unclear, dangerous] }), null).map(({ kind }) => kind)).toEqual(['danger', 'approval']);
   });
 
+  it('should leave out a command while the Manager decides about it, and have it once that is over', () => {
+    const asked = (did: 'asked' | 'passed_on' | 'no_answer') => approval({ lead: { did, reason: null } });
+
+    expect(keys({ approvals: [asked('asked')] })).toEqual([]);
+    for (const did of ['passed_on', 'no_answer'] as const) expect(keys({ approvals: [asked(did)] })).toEqual(['approval:ap1']);
+  });
+
   it('should be empty when nothing waits for the owner', () => {
     expect(keys({ tasks: [task(), task({ id: 't2', state: 'running' })] })).toEqual([]);
   });

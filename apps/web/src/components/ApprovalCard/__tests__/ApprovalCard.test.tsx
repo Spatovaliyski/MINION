@@ -65,6 +65,36 @@ describe('ApprovalCard', () => {
     expect(decide).toHaveBeenCalledWith(pending, decision);
   });
 
+  it.each([
+    [{ did: 'asked', reason: null }, 'needs.manager.asked'],
+    [{ did: 'passed_on', reason: 'I can not tell' }, 'needs.manager.passed_on I can not tell'],
+    [{ did: 'no_answer', reason: null }, 'needs.manager.no_answer'],
+  ] as const)('should say what the Manager did with it, and let the owner answer: %j', (lead, text) => {
+    render(<ApprovalCard approval={approval({ lead })} />);
+
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'needs.allow' })).toBeTruthy();
+  });
+
+  it.each([true, false])('should say until when the owner can answer, if it does not wait for ever (dangerous: %s)', isCertain => {
+    const detail = { kind: 'command' as const, command: 'rm -rf $X', cwd: null, danger: { isCertain, why: 'unknown_target' as const, target: null } };
+    const { rerender } = render(<ApprovalCard approval={approval({ detail, ownerUntil: 5 })} />);
+    expect(screen.getByText(/^needs.answer_until/)).toBeTruthy();
+
+    rerender(<ApprovalCard approval={approval({ detail })} />);
+    expect(screen.queryByText(/^needs.answer_until/)).toBeNull();
+    rerender(<ApprovalCard approval={approval({ detail, status: 'denied', unanswered: true, ownerUntil: 5 })} />);
+    expect(screen.getByText('needs.decided_by.nobody')).toBeTruthy();
+  });
+
+  it('should say who decided, and why', () => {
+    const { rerender } = render(<ApprovalCard approval={approval({ status: 'denied', lead: { did: 'denied', reason: 'Not needed' } })} />);
+    expect(screen.getByText('needs.decided_by.manager: Not needed')).toBeTruthy();
+
+    rerender(<ApprovalCard approval={approval({ status: 'allowed', lead: { did: 'asked', reason: null } })} />);
+    expect(screen.getByText('needs.decided_by.owner')).toBeTruthy();
+  });
+
   it('should offer to always allow a command after Allow and Deny, and say what that means', () => {
     const pending = rememberable();
     render(<ApprovalCard approval={pending} />);

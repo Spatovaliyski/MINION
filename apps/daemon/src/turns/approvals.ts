@@ -2,10 +2,13 @@ import {
   MAX_DANGEROUS_PER_TURN,
   mayUse,
   OrcError,
+  type ApprovalAnswer,
   type ApprovalDetail,
+  type ApprovalRecord,
   type ApprovalRequest,
   type ApprovalStatus,
   type Id,
+  type LeadPart,
   type Ms,
   type RememberedCommand,
   type TurnAccess,
@@ -17,8 +20,7 @@ import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import { redact, redactDeep } from '../redact.ts';
 import { ruleFor } from './commands.ts';
-
-type Answer = 'allow' | 'deny';
+import { createLeadRequests, ownerTime, refusedText, type LeadRequests } from './leadRequests.ts';
 
 export interface AskingTurn {
   turnId: Id;
@@ -37,8 +39,10 @@ interface Waiting {
   projectId: Id;
   /** From the request itself: in the stored one a secret is blacked out. Null when it can't be remembered. */
   rule: RememberedCommand | null;
-  answer(answer: Answer): void;
+  answer(answer: ApprovalAnswer): void;
 }
+
+const DECIDED = { allow_once: { status: 'allowed', note: 'It runs now, this once.' }, decline: { status: 'denied', note: 'Its worker reads your reason and goes on without it.' } } as const;
 
 const MAX_SHOWN = 200;
 
@@ -52,24 +56,33 @@ const isSame = (a: RememberedCommand, b: RememberedCommand): boolean => a.shell 
 
 export interface Approvals {
   /** Never rejects, see `Approve`. */
-  request(turn: AskingTurn, request: ApprovalRequest): Promise<Answer>;
+  request(turn: AskingTurn, request: ApprovalRequest): Promise<ApprovalAnswer>;
   /** Inside the transaction that ends the turn: a request without its turn can't be answered any more. */
   expireTurn(w: Writer, turnId: Id, at: Ms): void;
+  /** The Manager of this project answers a request of one of its workers. Call `after` once that is stored. */
+  decideAsLead(w: Writer, projectId: Id, id: Id, answer: { decision: 'allow_once' | 'decline' | 'pass_to_owner'; reason: string }, at: Ms): { result: Record<string, unknown>; after?: () => void };
+  unreadByLead: LeadRequests['unread'];
+  /** Ends what a worker with full access has waited for long enough. Returns what stops it. */
+  watch(): () => void;
   handlers: Handlers;
 }
 
-/** Carries permission requests from a running turn to the owner and the answer back. */
-export const createApprovals = ({ store, clock, newId, log }: Core): Approvals => {
+/** Carries permission requests from a running turn to the owner or the Manager, and the answer back. */
+export const createApprovals = (core: Core): Approvals => {
+  const { store, clock, newId, log } = core;
+  const leads = createLeadRequests(core);
   const waiting = new Map<Id, Waiting>();
   /** Dangerous requests of a running turn that the owner hasn't allowed. */
   const dangerous = new Map<Id, Set<Id>>();
 
   /** False when somebody decided earlier. The first decision stands. */
-  const resolve = (w: Writer, id: Id, status: Exclude<ApprovalStatus, 'pending'>, at: Ms): boolean => {
-    if (!w.resolveApproval(id, status, at)) return false;
-    const { turnId, projectId } = need(w.approval(id), 'approval');
+  const resolve = (w: Writer, id: Id, status: Exclude<ApprovalStatus, 'pending'>, at: Ms, how: Partial<Pick<ApprovalRecord, 'lead' | 'unanswered'>> = {}): boolean => {
+    if (!w.resolveApproval(id, status, at, how)) return false;
+    const approval = need(w.approval(id), 'approval');
+    const { turnId, projectId } = approval;
+    if (approval.lead) leads.settled(w, approval, at);
     const session = turnId === null ? null : w.session(need(w.turn(turnId), 'turn').sessionId);
-    w.emit({ type: 'approval.resolved', payload: { approvalId: id, status }, projectId, sessionId: session?.id ?? null, at });
+    w.emit({ type: 'approval.resolved', payload: { approvalId: id, status, ...how }, projectId, sessionId: session?.id ?? null, at });
     return true;
   };
 
@@ -107,6 +120,7 @@ export const createApprovals = ({ store, clock, newId, log }: Core): Approvals =
         const shown: ApprovalDetail = detail.kind === 'command' ? { ...detail, canRemember: rule !== null } : detail;
         const at = clock();
         store.tx(w => {
+          const lead = leads.partFor(w, { access: turn.access, taskId: turn.taskId, projectId }, detail);
           w.createApproval({
             id,
             projectId,
@@ -116,14 +130,17 @@ export const createApprovals = ({ store, clock, newId, log }: Core): Approvals =
             // The owner sees what will really run, except for a secret in it.
             detail: redactDeep(shown),
             createdAt: at,
+            ...(lead ? { lead } : ownerTime(turn.access, turn.taskId, at)),
           });
-          emitIn(w, turn.session, at, 'approval.created', { approval: need(w.approval(id), 'approval') });
+          const approval = need(w.approval(id), 'approval');
+          emitIn(w, turn.session, at, 'approval.created', { approval });
+          leads.created(w, turn.access, approval, at);
         });
       } catch (error) {
         log('error', 'Could not handle a permission request, so it was denied', describeError(error));
         return 'deny';
       }
-      const answer = await new Promise<Answer>(done => {
+      const answer = await new Promise<ApprovalAnswer>(done => {
         waiting.set(id, { projectId, rule, answer: done });
         over.addEventListener('abort', () => done('deny'), { once: true });
       });
@@ -136,6 +153,24 @@ export const createApprovals = ({ store, clock, newId, log }: Core): Approvals =
       dangerous.delete(turnId);
       for (const { id } of w.pendingApprovals({ turnId })) resolve(w, id, 'expired', at);
     },
+    decideAsLead: (w, projectId, id, { decision, reason }, at) => {
+      const approval = leads.needDecidable(w, projectId, id);
+      if (decision === 'pass_to_owner') {
+        leads.leave(w, approval, { did: 'passed_on', reason }, at);
+        return { result: { requestId: id, note: 'The owner decides now. Without an answer in 5 minutes it is declined.' } };
+      }
+      const asked = waiting.get(id);
+      const { status, note } = DECIDED[decision];
+      if (!asked || !resolve(w, id, status, at, { lead: { did: status, reason } })) throw new OrcError('conflict', 'Its worker no longer waits for this');
+      return { result: { requestId: id, note }, after: () => asked.answer(decision === 'allow_once' ? 'allow' : { refused: refusedText(reason) }) };
+    },
+    unreadByLead: leads.unread,
+    watch: () =>
+      leads.watch((w, { id }, text, at) => {
+        const asked = waiting.get(id);
+        if (!resolve(w, id, asked ? 'denied' : 'expired', at, asked ? { unanswered: true } : {})) return () => {};
+        return () => asked?.answer({ refused: text });
+      }),
     handlers: {
       decideApproval: ({ params: { id }, body: { decision, remember } }, visitor) => {
         if (remember && !mayUse('local', visitor.device, visitor.arrivedAt)) throw new OrcError('forbidden', 'Only on the PC can you allow a command for good');

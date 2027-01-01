@@ -11,6 +11,16 @@ const answers = (questions: Board['questions']): FakeStep[] =>
     { type: 'mcp', tool: 'answer_worker', input: { questionId: id, answer: 'Keep it short and friendly. One line per fact, no exclamation marks.' } },
   ]);
 
+/** Of the daemon: its own line in a request about a command. What an agent wrote stands one quote deeper. */
+const REQUEST = /^> Decide this first, with answer_request\. Request id: (\S+)$/gm;
+
+/** Before it looks at anything else: a worker stands still for each. */
+const requests = ({ request }: FakeContext): FakeStep[] =>
+  [...request.prompt.matchAll(REQUEST)].flatMap(([, requestId]): FakeStep[] => [
+    say('A worker wants to clear the folder of its own build. That belongs to its task, so I allow it this once.'),
+    { type: 'mcp', tool: 'answer_request', input: { requestId, decision: 'allow_once', reason: 'It only clears what its own build made, and the task needs a fresh one.' } },
+  ]);
+
 /** A line that was added and is marked as unfinished. */
 const unfinished = (patch: string): string | null => /^\+(?!\+\+).*\bTODO:?\s*(.*)$/m.exec(patch)?.[1]?.trim() ?? null;
 
@@ -187,6 +197,7 @@ export const managerScript: FakeScript = {
   match: { role: 'lead' },
   steps: [
     think(1500),
+    { type: 'next', steps: requests },
     { type: 'mcp', tool: 'get_board', input: {}, saveAs: 'board', required: true },
     {
       type: 'next',

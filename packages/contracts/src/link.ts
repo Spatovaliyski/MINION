@@ -206,7 +206,8 @@ export type PairingProblem = z.infer<typeof pairingProblemSchema>;
 
 const ended = [
   z.object({ state: z.literal('paired'), machineId: idSchema }),
-  z.object({ state: z.literal('failed'), problem: pairingProblemSchema }),
+  /** `versions`: of `version`, when the other one could still say which it has. */
+  z.object({ state: z.literal('failed'), problem: pairingProblemSchema, versions: z.object({ here: z.string(), there: z.string() }).optional() }),
 ] as const;
 const other = { name: machineNameSchema, version: z.string(), expiresAt: msSchema };
 
