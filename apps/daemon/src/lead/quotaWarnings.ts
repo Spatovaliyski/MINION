@@ -1,7 +1,7 @@
 import { clockTime } from '@orc/core';
 import { quotaLevel, readingApplies, type Id, type Ms, type QuotaReading, type Reader } from '@orc/contracts';
 import type { Core } from '../core.ts';
-import { need } from '../emit.ts';
+import { need, startsHere } from '../emit.ts';
 import { describeError } from '../log.ts';
 import { post } from '../tasks/post.ts';
 import { isOver } from '../tasks/steps.ts';
@@ -23,7 +23,7 @@ const isFilling = (reading: QuotaReading, now: Ms): boolean =>
 const concerned = (read: Reader, accountId: Id): Id[] =>
   read
     .projects()
-    .filter(({ id }) => read.roles(id).some(role => role.bindings.some(binding => binding.accountId === accountId)) && read.tasks({ projectId: id }).some(task => !isOver(task)))
+    .filter(({ id }) => startsHere(read, id) && read.roles(id).some(role => role.bindings.some(binding => binding.accountId === accountId)) && read.tasks({ projectId: id }).some(task => !isOver(task)))
     .map(({ id }) => id);
 
 /** Tells Managers once per window that an account is filling up. They read it with their next turn: the app moves the work itself. */

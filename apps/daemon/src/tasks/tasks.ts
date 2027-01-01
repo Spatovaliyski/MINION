@@ -4,10 +4,11 @@ import { taskChangedMessage } from '@orc/core';
 import { asideOf, type Git } from '@orc/git';
 import type { Brain } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
-import { emitProject, need, needProject } from '../emit.ts';
+import { emitProject, need, needMainProject, needProject } from '../emit.ts';
 import type { Handler, Handlers } from '../http/routes.ts';
 import type { Notes } from '../memory/notes.ts';
 import type { Pictures } from '../pictures/pictures.ts';
+import { onlyHere } from '../places.ts';
 import type { Merging } from '../merging/merging.ts';
 import type { Pushing } from '../pushing/pushing.ts';
 import type { Review } from '../merging/review.ts';
@@ -107,7 +108,7 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     brain,
     windDown,
     readConfig,
-    workspace: createWorkspace(core, git),
+    workspaceOn: onlyHere(createWorkspace(core, git)),
     runChecks: merging.check,
     review,
   });
@@ -214,12 +215,12 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
   /** Gives the folder back. What is still in it goes to the branch first, and the branch stays. */
   const discard = async (id: Id): Promise<void> => {
     const task = needTask(store.read, id);
+    const project: ProjectRecord = needMainProject(store.read, task.projectId);
     // A cancelled one still has its session until its agent has stopped and its work is stored.
     const isStopping = task.state === 'cancelled' && store.read.openTaskSession(id) !== null;
     if (['running', 'verifying', 'merging'].includes(task.state) || isStopping || discarding.has(id)) throw new OrcError('busy', 'This task is being worked on. Stop it first');
     const { worktree } = task;
     if (worktree === null) return;
-    const project: ProjectRecord = needProject(store.read, task.projectId);
     // Nothing may start in the folder while it goes away.
     discarding.add(id);
     try {
@@ -249,9 +250,9 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
   return {
     lane: {
       ...workers.lane,
-      start: (id, accountId) => {
+      start: (id, accountId, machineId) => {
         // The next pass comes with the event that the folder is gone.
-        if (!discarding.has(id)) workers.lane.start(id, accountId);
+        if (!discarding.has(id)) workers.lane.start(id, accountId, machineId);
       },
     },
     create,
@@ -292,7 +293,14 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     review,
     closing,
     windDown,
-    decideApproval: review.decide,
+    decideApproval: turnApproval => {
+      const decide = review.decide(turnApproval);
+      // Of every kind: a merge, a push, and what an agent asks for.
+      return (request, visitor) => {
+        needMainProject(store.read, need(store.read.approval(request.params.id), 'approval').projectId);
+        return decide(request, visitor);
+      };
+    },
     start: () => {
       holds.start();
       workers.recover();
@@ -307,7 +315,7 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
       ...holds.handlers,
       ...questions.handlers,
       createTask: ({ params: { id: projectId }, body: { kind, priority, dependsOn, model, leadReviews, pictures: uploads, ...body } }, { arrivedAt }) => {
-        needProject(store.read, projectId);
+        needMainProject(store.read, projectId);
         requireStricter(store.read, projectId, leadReviews, arrivedAt);
         const kept = pictures.keep(uploads);
         try {
@@ -324,13 +332,15 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
         return need(store.read.taskDetail(id), 'task');
       },
       updateTask: ({ params: { id }, body }, { arrivedAt }) => {
-        requireStricter(store.read, needTask(store.read, id).projectId, body.leadReviews, arrivedAt);
+        const { projectId } = needTask(store.read, id);
+        needMainProject(store.read, projectId);
+        requireStricter(store.read, projectId, body.leadReviews, arrivedAt);
         store.tx(w => update(w, id, body, 'owner', clock()));
         return view(id);
       },
       taskDiff: ({ params: { id }, query }) => diff(needTask(store.read, id), query),
       taskAction: async ({ params: { id }, body }) => {
-        needTask(store.read, id);
+        needMainProject(store.read, needTask(store.read, id).projectId);
         switch (body.action) {
           case 'approve_merge':
             store.tx(w => review.approve(w, id, body.headSha, clock(), body.push));

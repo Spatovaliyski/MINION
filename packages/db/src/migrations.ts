@@ -749,6 +749,8 @@ CREATE TABLE pushes (
 ) STRICT;
 `;
 
+const NOTE_COLUMNS = ['rowid', 'id', 'project_id', 'text', 'author', 'pinned', 'approved', 'created_at', 'updated_at'].join(', ');
+
 /** Tasks that are merged on top of each other and checked together. All three are set or none. */
 const MERGE_STACKS = `
 ALTER TABLE tasks ADD COLUMN stack_sha TEXT;
@@ -770,6 +772,199 @@ UPDATE accounts SET models = (
       FROM json_each(m.value, '$.efforts') e)))
     ELSE m.value END) ORDER BY m.key)
   FROM json_each(accounts.models) m);
+`;
+
+/**
+ * Other computers that run MINION: who is linked and what each lends the other, work that is done there, and the handover of a
+ * project to another main. Everything there is so far belongs to this computer, which the defaults say.
+ *
+ * `machine_id` is always the other computer, and NULL is this one. A row of `machines` is never deleted, so it can always be named.
+ * The ids of projects and tasks that come from another main mean nothing here and refer to no row.
+ */
+const LINKED_MACHINES = `
+CREATE TABLE machines (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  pin TEXT NOT NULL UNIQUE,
+  public_key TEXT NOT NULL,
+  addresses TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(addresses)),
+  system TEXT NOT NULL CHECK (system IN (${list('windows', 'macos', 'linux')})),
+  version TEXT NOT NULL,
+  -- What this computer does for it. Nothing, unless its owner says so.
+  lend_mode TEXT NOT NULL DEFAULT 'off' CHECK (lend_mode IN (${list('off', 'checks', 'custom')})),
+  lend_reports INTEGER NOT NULL DEFAULT 0 CHECK (lend_reports IN (0,1)),
+  lend_roles TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(lend_roles)),
+  lend_slots INTEGER NOT NULL DEFAULT 1 CHECK (lend_slots >= 1),
+  lend_full INTEGER NOT NULL DEFAULT 0 CHECK (lend_full IN (0,1)),
+  lend_foreign INTEGER NOT NULL DEFAULT 0 CHECK (lend_foreign IN (0,1)),
+  lend_accounts TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(lend_accounts)),
+  -- What it does for this one, as it says itself.
+  offer TEXT CHECK (json_valid(offer)),
+  paired_at INTEGER NOT NULL,
+  last_seen_at INTEGER,
+  revoked_at INTEGER,
+  revoked_why TEXT CHECK (revoked_why IN (${list('unlinked', 'key_copied')})),
+  CHECK ((revoked_at IS NULL) = (revoked_why IS NULL)),
+  -- Nothing is lent to a computer that is no longer linked.
+  CHECK (revoked_at IS NULL OR lend_mode = 'off')
+) STRICT;
+
+CREATE TABLE machine_accounts (
+  machine_id TEXT NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+  account_key TEXT NOT NULL,
+  provider TEXT NOT NULL CHECK (provider IN (${list('claude', 'codex')})),
+  auth TEXT NOT NULL CHECK (auth IN (${list('subscription', 'api_key')})),
+  signed_in INTEGER NOT NULL CHECK (signed_in IN (0,1)),
+  can_write INTEGER NOT NULL CHECK (can_write IN (0,1)),
+  sandbox TEXT NOT NULL CHECK (sandbox IN (${list('ready', 'needs_setup', 'not_applicable')})),
+  limited_until INTEGER,
+  models TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(models)),
+  readings TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(readings)),
+  PRIMARY KEY (machine_id, account_key)
+) STRICT;
+
+-- The helpers of a project.
+CREATE TABLE project_machines (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  machine_id TEXT NOT NULL REFERENCES machines(id),
+  send_ignored INTEGER NOT NULL DEFAULT 0 CHECK (send_ignored IN (0,1)),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, machine_id)
+) STRICT;
+CREATE INDEX ix_project_machines_machine ON project_machines(machine_id);
+
+-- What a helper has to delete, until it says that it has. Without a task: the whole project.
+CREATE TABLE machine_forgets (
+  machine_id TEXT NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL,
+  task_id TEXT,
+  epoch INTEGER NOT NULL CHECK (epoch >= 0),
+  why TEXT CHECK (why IN (${list('unshared', 'removed', 'moved')})),
+  created_at INTEGER NOT NULL,
+  CHECK ((task_id IS NULL) = (why IS NOT NULL))
+) STRICT;
+CREATE UNIQUE INDEX ux_machine_forgets ON machine_forgets(machine_id, project_id, coalesce(task_id, ''));
+
+-- Projects of other mains. The same one can come from two of them, and then there are two copies.
+CREATE TABLE project_copies (
+  machine_id TEXT NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  main_epoch INTEGER NOT NULL CHECK (main_epoch >= 1),
+  roles TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(roles)),
+  last_used_at INTEGER,
+  PRIMARY KEY (machine_id, project_id)
+) STRICT;
+
+CREATE TABLE lent_sessions (
+  machine_id TEXT NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  provider_ref TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (machine_id, session_id)
+) STRICT;
+
+-- One run on a helper. in: this computer is the helper.
+CREATE TABLE remote_jobs (
+  machine_id TEXT NOT NULL REFERENCES machines(id),
+  id TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('out','in')),
+  project_id TEXT NOT NULL,
+  task_id TEXT,
+  turn_id TEXT,
+  kind TEXT NOT NULL CHECK (kind IN (${list('check', 'report', 'change')})),
+  epoch INTEGER NOT NULL CHECK (epoch >= 1),
+  state TEXT NOT NULL DEFAULT 'offered' CHECK (state IN (${list('offered', 'running', 'done', 'lost', 'cancelled')})),
+  last_seq INTEGER NOT NULL DEFAULT 0 CHECK (last_seq >= 0),
+  sent_seq INTEGER NOT NULL DEFAULT 0 CHECK (sent_seq >= 0),
+  lease_until INTEGER,
+  created_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  PRIMARY KEY (machine_id, id),
+  CHECK ((state IN ('offered','running')) = (ended_at IS NULL)),
+  CHECK (task_id IS NOT NULL OR (direction = 'in' AND kind = 'check'))
+) STRICT;
+CREATE INDEX ix_remote_jobs_open ON remote_jobs(direction, project_id) WHERE ended_at IS NULL;
+-- No task is ever worked on by two helpers at once.
+CREATE UNIQUE INDEX ux_one_remote_worker ON remote_jobs(task_id) WHERE direction = 'out' AND kind <> 'check' AND ended_at IS NULL;
+
+CREATE TABLE handovers (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  project_name TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('out','in')),
+  machine_id TEXT NOT NULL REFERENCES machines(id),
+  state TEXT NOT NULL DEFAULT 'proposed' CHECK (state IN (${list('proposed', 'accepted', 'draining', 'copying', 'prepared', 'released', 'done', 'cancelled')})),
+  problem TEXT CHECK (problem IN (${list('expired', 'refused', 'stopped', 'disconnected', 'unlinked', 'version', 'folder', 'disk', 'data', 'failed')})),
+  epoch INTEGER NOT NULL CHECK (epoch >= 2),
+  root_path TEXT,
+  digest TEXT,
+  review TEXT CHECK (json_valid(review)),
+  confirmed_at INTEGER,
+  expires_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CHECK (problem IS NULL OR state = 'cancelled'),
+  CHECK (confirmed_at IS NULL OR (direction = 'in' AND state = 'done'))
+) STRICT;
+CREATE INDEX ix_handovers_project ON handovers(project_id);
+CREATE UNIQUE INDEX ux_one_open_handover ON handovers(project_id) WHERE state NOT IN ('done','cancelled');
+
+-- Who gave a project to whom, signed. With the keys, because a computer can get another one. Two can claim the same epoch.
+CREATE TABLE handover_releases (
+  project_id TEXT NOT NULL,
+  epoch INTEGER NOT NULL CHECK (epoch >= 2),
+  handover_id TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  signature TEXT NOT NULL,
+  old_key TEXT,
+  new_pin TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, epoch, handover_id)
+) STRICT;
+
+ALTER TABLE projects ADD COLUMN main_machine_id TEXT REFERENCES machines(id);
+ALTER TABLE projects ADD COLUMN main_state TEXT NOT NULL DEFAULT 'here'
+  CHECK (main_state IN (${list('here', 'moving', 'arrived', 'elsewhere', 'conflict')}) AND (main_state = 'here') = (main_machine_id IS NULL));
+ALTER TABLE projects ADD COLUMN main_epoch INTEGER NOT NULL DEFAULT 1 CHECK (main_epoch >= 1);
+-- NULL = the usual ones
+ALTER TABLE projects ADD COLUMN helper_gates TEXT CHECK (json_valid(helper_gates));
+
+ALTER TABLE tasks ADD COLUMN machine_id TEXT REFERENCES machines(id);
+ALTER TABLE tasks ADD COLUMN run_epoch INTEGER NOT NULL DEFAULT 0 CHECK (run_epoch >= 0);
+ALTER TABLE tasks ADD COLUMN from_helper INTEGER NOT NULL DEFAULT 0 CHECK (from_helper IN (0,1));
+CREATE INDEX ix_tasks_machine ON tasks(machine_id) WHERE machine_id IS NOT NULL;
+CREATE TABLE task_makers (
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  machine_id TEXT NOT NULL REFERENCES machines(id),
+  PRIMARY KEY (task_id, machine_id)
+) STRICT;
+
+ALTER TABLE turns ADD COLUMN machine_id TEXT REFERENCES machines(id);
+ALTER TABLE gate_runs ADD COLUMN machine_id TEXT REFERENCES machines(id);
+-- A merge and a push are asked for by this computer alone.
+ALTER TABLE approvals ADD COLUMN machine_id TEXT REFERENCES machines(id) CHECK (machine_id IS NULL OR turn_id IS NOT NULL);
+
+-- What an agent on a helper noted waits for the owner, also in its own project. The CHECK didn't know that.
+CREATE TABLE notes_new (
+  id TEXT PRIMARY KEY,
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  author TEXT NOT NULL,
+  pinned INTEGER NOT NULL CHECK (pinned IN (0,1)),
+  approved INTEGER NOT NULL CHECK (approved IN (0,1)),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  -- IS, not =: a missing author would make the comparison NULL, which passes a CHECK.
+  CHECK (approved = 1 OR (author ->> '$.by' IS 'agent' AND (project_id IS NULL OR author ->> '$.machineId' IS NOT NULL)))
+) STRICT;
+INSERT INTO notes_new (${NOTE_COLUMNS}) SELECT ${NOTE_COLUMNS} FROM notes ORDER BY rowid;
+DROP TABLE notes;
+ALTER TABLE notes_new RENAME TO notes;
+CREATE INDEX ix_notes_project ON notes(project_id);
 `;
 
 export const migrations: readonly Migration[] = [
@@ -794,6 +989,7 @@ export const migrations: readonly Migration[] = [
   { version: 19, name: 'pushes', sql: PUSHES },
   { version: 20, name: 'merge stacks', sql: MERGE_STACKS },
   { version: 21, name: 'turn setup', sql: TURN_SETUP },
+  { version: 22, name: 'linked machines', sql: LINKED_MACHINES },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

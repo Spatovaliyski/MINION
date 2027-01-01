@@ -10,8 +10,11 @@ import {
   type EventMap,
   type EventType,
   type GateRunRecord,
+  type ForgetRecord,
   type HoldRecord,
   type Id,
+  type MachineAccountRecord,
+  type MachineRecord,
   type MessageRecord,
   type ProcessRecord,
   type ProjectRecord,
@@ -43,20 +46,28 @@ import {
   decodeProject,
   decodeSession,
   decodeTask,
+  decodeMachine,
   devicesTable,
   gateRunsTable,
   gateRunViewOf,
+  handoversTable,
   holdsTable,
   holdViewOf,
+  lentSessionsTable,
+  machineAccountsTable,
+  machinesTable,
   MESSAGE_SELECT as MESSAGES,
   picturesTable,
   messageViewOf,
   notesTable,
   PROJECT_SELECT,
+  projectCopiesTable,
   projectRecordOf,
   projectViewOf,
   questionsTable,
   questionViewOf,
+  releasesTable,
+  remoteJobsTable,
   seenPicturesTable,
   SESSION_SELECT,
   sessionRecordOf,
@@ -97,6 +108,9 @@ const COMMAND_RULES = `SELECT ${commandRulesTable.select('r')} FROM command_rule
 const NOTES = `SELECT ${notesTable.select('n')} FROM notes n`;
 const DEVICES = `SELECT ${devicesTable.select('d')} FROM devices d`;
 const PICTURES = `SELECT ${picturesTable.select('p')} FROM pictures p`;
+const MACHINES = `SELECT ${machinesTable.select('m')} FROM machines m`;
+const REMOTE_JOBS = `SELECT ${remoteJobsTable.select('j')} FROM remote_jobs j`;
+const HANDOVERS = `SELECT ${handoversTable.select('h')} FROM handovers h`;
 
 /** For a subquery on the project `p`. A task of a role that reports to the owner is none of the Manager's goal. */
 export const OPEN_TASKS_OF_LEAD = `SELECT 1 FROM tasks t LEFT JOIN roles r ON r.project_id = t.project_id AND r.name = t.role
@@ -230,6 +244,20 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
       )} ORDER BY a.created_at, a.rowid`,
       { projectId, turnId, taskId },
     );
+
+  // The last decision counts: a no takes back an earlier yes to the same commit.
+  const mergeApproval = (taskId: Id, headSha: string): ApprovalRecord | null =>
+    one(
+      approvalsTable.decode,
+      `${APPROVALS} WHERE a.status = 'allowed' AND a.id = (
+         SELECT id FROM approvals WHERE task_id = @taskId AND head_sha = @headSha AND kind = 'merge' AND status IN ('allowed','denied')
+         ORDER BY decided_at DESC, rowid DESC LIMIT 1)`,
+      { taskId, headSha },
+    );
+
+  const machines = (): MachineRecord[] => many(decodeMachine, `${MACHINES} ORDER BY m.revoked_at IS NOT NULL, m.paired_at, m.rowid`);
+  const machineAccounts = (machineId: Id): MachineAccountRecord[] =>
+    many(machineAccountsTable.decode, `SELECT ${machineAccountsTable.select('a')} FROM machine_accounts a WHERE a.machine_id = @machineId ORDER BY a.rowid`, { machineId });
 
   const openQuestions = ({ projectId, audience, sessionId }: Parameters<Reader['openQuestions']>[0]): QuestionRecord[] =>
     many(
@@ -443,16 +471,7 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
 
     approval: id => one(approvalsTable.decode, `${APPROVALS} WHERE a.id = @id`, { id }),
     pendingApprovals,
-    // The last decision counts: a no takes back an earlier yes to the same commit.
-    mergeApproval: (taskId, headSha) =>
-      one(
-        approvalsTable.decode,
-        `${APPROVALS} WHERE a.status = 'allowed' AND a.id = (
-           SELECT id FROM approvals WHERE task_id = @taskId AND head_sha = @headSha AND kind = 'merge' AND status IN ('allowed','denied')
-           ORDER BY decided_at DESC, rowid DESC LIMIT 1)`,
-        { taskId, headSha },
-      ),
-
+    mergeApproval,
     pushWish: (taskId, headSha) => {
       // The last decision counts here too.
       const wish = sql.value<string | null>(
@@ -476,6 +495,8 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
         folder,
         command,
       }) !== undefined,
+
+    commandRule: id => one(commandRulesTable.decode, `${COMMAND_RULES} WHERE r.id = @id`, { id }),
 
     gateRun: id => one(gateRunsTable.decode, `${GATE_RUNS} WHERE g.id = @id`, { id }),
     gateRuns: ({ taskId, sha, phase, configHash }): GateRunRecord[] =>
@@ -537,6 +558,59 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
     deviceByTokenHash: tokenHash =>
       one(devicesTable.decode, `${DEVICES} WHERE d.token_hash = @tokenHash AND d.revoked_at IS NULL`, { tokenHash }),
 
+    machine: id => one(decodeMachine, `${MACHINES} WHERE m.id = @id`, { id }),
+    machineByPin: pin => one(decodeMachine, `${MACHINES} WHERE m.pin = @pin AND m.revoked_at IS NULL`, { pin }),
+    machines,
+    machineAccounts,
+    projectHelpers: projectId => projectRow(projectId)?.helpers ?? [],
+    sharedProjects: machineId =>
+      sql
+        .all<{ id: Id }>('SELECT project_id AS id FROM project_machines WHERE machine_id = @machineId ORDER BY rowid', { machineId })
+        .map(row => row.id),
+    forgets: machineId =>
+      sql.all<ForgetRecord>(
+        `SELECT machine_id AS machineId, project_id AS projectId, task_id AS taskId, epoch, why, created_at AS createdAt
+         FROM machine_forgets WHERE machine_id = @machineId ORDER BY created_at, rowid`,
+        { machineId },
+      ),
+    remoteJob: (machineId, id) => one(remoteJobsTable.decode, `${REMOTE_JOBS} WHERE j.machine_id = @machineId AND j.id = @id`, { machineId, id }),
+    openRemoteJobs: ({ machineId, direction, projectId, taskId } = {}) =>
+      many(
+        remoteJobsTable.decode,
+        `${REMOTE_JOBS} ${where(
+          'j.ended_at IS NULL',
+          machineId !== undefined && 'j.machine_id = @machineId',
+          direction !== undefined && 'j.direction = @direction',
+          projectId !== undefined && 'j.project_id = @projectId',
+          taskId !== undefined && 'j.task_id = @taskId',
+        )} ORDER BY j.created_at, j.rowid`,
+        { machineId, direction, projectId, taskId },
+      ),
+    projectCopies: machineId =>
+      many(
+        projectCopiesTable.decode,
+        `SELECT ${projectCopiesTable.select('c')} FROM project_copies c ${where(machineId !== undefined && 'c.machine_id = @machineId')} ORDER BY c.rowid`,
+        { machineId },
+      ),
+    lentSession: (machineId, sessionId) =>
+      one(lentSessionsTable.decode, `SELECT ${lentSessionsTable.select('s')} FROM lent_sessions s WHERE s.machine_id = @machineId AND s.session_id = @sessionId`, {
+        machineId,
+        sessionId,
+      }),
+    handover: id => one(handoversTable.decode, `${HANDOVERS} WHERE h.id = @id`, { id }),
+    handovers: ({ projectId, machineId, open } = {}) =>
+      many(
+        handoversTable.decode,
+        `${HANDOVERS} ${where(
+          projectId !== undefined && 'h.project_id = @projectId',
+          machineId !== undefined && 'h.machine_id = @machineId',
+          open !== undefined && `h.state ${open ? 'NOT IN' : 'IN'} ('done','cancelled')`,
+        )} ORDER BY h.created_at DESC, h.rowid DESC`,
+        { projectId, machineId },
+      ),
+    releases: projectId =>
+      many(releasesTable.decode, `SELECT ${releasesTable.select('r')} FROM handover_releases r WHERE r.project_id = @projectId ORDER BY r.epoch, r.rowid`, { projectId }),
+
     events: (after, limit) =>
       sql
         .all<EventRow>(
@@ -572,7 +646,10 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
             accounts,
             readings,
             blocks,
-            projects: () => projectRows().map(projectRecordOf),
+            projects: projectRows,
+            machines,
+            machineAccounts,
+            isApproved: (taskId, headSha) => mergeApproval(taskId, headSha) !== null,
             readyTasks: () => taskRows({ states: ['ready'] }),
             activeHolds: at => activeHolds({}, at),
           },

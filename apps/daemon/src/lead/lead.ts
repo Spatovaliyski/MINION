@@ -2,7 +2,7 @@ import { buildInstructions, buildPrompt, leadPauseReason, overloadBackoff, syste
 import { agentRoleOf, askedKey, DIRECT_ROLE, isAnswerKey, isEditable, isOwnersRole, LEAD_ROLE, MAX_ERROR_RETRIES, MAX_LEAD_TURNS_IN_A_ROW, MAX_PICTURES_BYTES, OrcError, REVIEW_KEY, roleAddress, roleChatId, roleChatOf, roleOf, taskIdOf, type Handoff, type Id, type MachineLimits, type MessageRecord, type Ms, type ProjectRecord, type ProjectView, type Reader, type Role, type RouteRequest, type SessionRecord, type Writer } from '@orc/contracts';
 import type { Brain, Known } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
-import { emitIn, emitSession, need, needProject } from '../emit.ts';
+import { emitIn, emitSession, need, needMainProject, needProject } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import type { Notes } from '../memory/notes.ts';
@@ -417,7 +417,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
     },
   });
   const needChat = (chat: Chat): Chat => {
-    needProject(store.read, chat.projectId);
+    needMainProject(store.read, chat.projectId);
     need(store.read.role(chat.projectId, chat.role), 'role');
     return chat;
   };
@@ -443,7 +443,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
 
   /** Throws unless the owner may still change this message. */
   const needEditable = (read: Reader, projectId: Id, id: Id): MessageRecord => {
-    needProject(read, projectId);
+    needMainProject(read, projectId);
     const message = need(read.message(id), 'message');
     if (message.projectId !== projectId) throw new OrcError('not_found', 'This project has no such message');
     if (message.sender !== 'owner') throw new OrcError('rule_broken', 'Only your own messages can be changed');
@@ -476,7 +476,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
     },
     handlers: {
       sendMessage: ({ params: { id: projectId }, body: { idempotencyKey, to, body, pictures: uploads, mode, goOn } }) => {
-        needProject(store.read, projectId);
+        needMainProject(store.read, projectId);
         const taskId = taskIdOf(to);
         const chat = taskId === null ? needChat({ projectId, role: roleOf(to) ?? LEAD_ROLE }) : null;
         if (chat && !need(store.read.role(projectId, chat.role), 'role').active) throw new OrcError('conflict', 'This role is switched off. Switch it on to write to it');
@@ -530,6 +530,8 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
       newRoleSession: ({ params: { id, name } }) => startAnew({ projectId: id, role: name }),
       interruptSession: ({ params }) => {
         const session = needSession(params.id);
+        // An agent that is at work can always be stopped.
+        if (!store.read.runningTurn(session.id)) needMainProject(store.read, session.projectId);
         if (session.taskId !== null) return { interrupted: tasks.pause(session) };
         if (!store.read.runningTurn(session.id)) return { interrupted: false };
         // First the pause: after a crash in between, the agent must not start again.
@@ -549,6 +551,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
         store.read.timeline(needSession(params.id).id, { limit, ...(before !== undefined && { before }) }),
       updateSession: ({ params, body: { title, archived } }) => {
         const session = needSession(params.id);
+        needMainProject(store.read, session.projectId);
         store.tx(w => {
           const at = clock();
           if (archived && session.endedAt === null) {

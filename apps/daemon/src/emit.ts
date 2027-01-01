@@ -1,4 +1,4 @@
-import { DIRECT_ROLE, OrcError, type EventMap, type EventType, type Id, type Ms, type Reader, type Writer } from '@orc/contracts';
+import { DIRECT_ROLE, OrcError, type EventMap, type EventType, type Id, type MainState, type Ms, type Reader, type Writer } from '@orc/contracts';
 
 // Views are read inside the transaction, after the change, so an event can't disagree with the database.
 
@@ -12,6 +12,30 @@ export const needProject = (read: Reader, id: Id) => {
   const project = need(read.project(id), 'project');
   if (project.archivedAt !== null) throw new OrcError('not_found', 'This project does not exist');
   return project;
+};
+
+/** Why this computer may not change a project. */
+const NOT_MAIN: Partial<Record<MainState, string>> = {
+  arrived: 'This project came from another computer. Confirm first that it may run here',
+  elsewhere: 'Another computer decides about this project. Here it can only be read',
+  conflict: 'Two computers claim this project. Choose first which one it belongs to',
+};
+
+/** For everything that changes a project or does something in its name. */
+export const needMainProject = (read: Reader, id: Id) => {
+  const project = needProject(read, id);
+  const refusal = NOT_MAIN[project.mainState];
+  if (refusal !== undefined) throw new OrcError('rule_broken', refusal);
+  return project;
+};
+
+/**
+ * For what happens by itself, such as a timer: nobody would read an error. While the project moves to another main nothing new
+ * starts either, though its owner can still change it.
+ */
+export const startsHere = (read: Reader, id: Id): boolean => {
+  const project = read.project(id);
+  return project !== null && project.archivedAt === null && project.mainState === 'here';
 };
 
 export const emitProject = (w: Writer, projectId: Id, at: Ms, type: 'project.created' | 'project.updated' = 'project.updated'): void => {

@@ -1,6 +1,6 @@
 import { AUTO_EFFORT, AUTO_MODEL, DIRECT_ROLE, isOwnersRole, LEAD_ROLE, OrcError, type Id, type Ms, type Role, type RoleInput, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
-import { emitProject, emitRoles, need, needProject } from '../emit.ts';
+import { emitProject, emitRoles, need, needMainProject, needProject } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import type { Lead } from '../lead/lead.ts';
 import { post } from '../tasks/post.ts';
@@ -30,7 +30,7 @@ export const makeDirect = (w: Writer, projectId: Id, at: Ms): void => {
 /** Which account does the work of a project, and with which instructions. */
 export const createRoles = ({ store, clock, newId }: Core, chats: Pick<Lead, 'roleChanged' | 'roleDeleted'>, tasks: Pick<Tasks, 'teamChanged'>): Handlers => {
   const change = (projectId: Id, name: string, write: (w: Writer) => void): void => {
-    needProject(store.read, projectId);
+    needMainProject(store.read, projectId);
     store.tx(w => {
       const at = clock();
       const before = isOwnersRole(w.role(projectId, name));

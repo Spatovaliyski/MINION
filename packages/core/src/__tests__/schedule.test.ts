@@ -14,6 +14,8 @@ import {
   waitReasonSchema,
   type AccountState,
   type Candidate,
+  type HelperState,
+  type Offer,
   type QuotaReading,
   type ScheduleResult,
   type SchedulerInput,
@@ -537,6 +539,116 @@ describe('caps', () => {
 
 const accountIds = ['a', 'b', 'c', 'd'];
 const projectIds = ['p1', 'p2', 'p3'];
+/** As many helpers as named, each with what it lends. All have account `a`. */
+const helper = (name: string, offer: Partial<Offer> = {}, accounts: HelperState['accounts'] = new Map([['a', account({ maxParallel: 99 })]])): HelperState => ({
+  name,
+  offer: { mode: 'custom', reports: true, roles: ['coder', 'tester'], slots: 2, full: false, foreign: false, free: 2, lendsToOthers: false, ...offer },
+  accounts,
+});
+const lent = (helpers: Record<string, HelperState>, patch: Partial<SchedulerInput> = {}): Partial<SchedulerInput> => ({
+  accounts: new Map([['a', account({ maxParallel: 99 })]]),
+  projects: new Map([['p1', { turnsLeft: 99, capResetsAt: null, workersRunning: 0, helpers: Object.keys(helpers) }]]),
+  slots: { lead: { total: 1, inUse: 0, advisers: 0 }, worker: { total: 1, inUse: 0 } },
+  machines: new Map(Object.entries(helpers)),
+  ...patch,
+});
+const change = (id: string, patch: Partial<Candidate> = {}): Candidate => task(id, { kind: 'change', role: 'coder', ...patch });
+const report = (id: string, patch: Partial<Candidate> = {}): Candidate => task(id, { kind: 'report', role: 'researcher', access: 'read', ...patch });
+/** Where each runs. */
+const places = (results: ScheduleResult[]): (string | WaitCode[])[] => results.map(result => (result.kind === 'run' ? (result.machineId ?? 'here') : result.reasons.map(r => r.code)));
+const FULL = { lead: { total: 1, inUse: 0, advisers: 0 }, worker: { total: 1, inUse: 1 } };
+
+describe('helpers', () => {
+  it('fills the slots of this computer first and then those of every helper, each with its kinds of work', () => {
+    const helpers = {
+      mac: helper('Mac', { reports: false, roles: ['coder'], free: 2 }),
+      mini: helper('Mini', { reports: true, roles: [], free: 3 }),
+      old: helper('Old', { reports: false, roles: ['tester'], free: 1 }),
+      checks: helper('Checks', { mode: 'checks', free: 5 }),
+    };
+    const many = (make: typeof change, name: string, count: number, patch: Partial<Candidate> = {}) => Array.from({ length: count }, (_, i) => make(`${name}${i}`, { createdAt: i + 1, ...patch }));
+    const candidates = [task('first', { createdAt: 0, kind: 'change', role: 'coder' }), ...many(change, 'c', 3), ...many(report, 'r', 4), ...many(change, 't', 2, { role: 'tester' }), ...many(change, 'd', 1, { role: 'designer' })];
+    const results = run(candidates, lent(helpers));
+    expect(places(results)).toEqual(['here', 'mac', 'mac', ['slots'], 'mini', 'mini', 'mini', ['slots'], 'old', ['slots'], ['slots']]);
+    expect(results[0]).not.toHaveProperty('machineId');
+    expect(results[1]).toEqual({ kind: 'run', lane: 'worker', id: 'c0', accountId: 'a', machineId: 'mac' });
+  });
+
+  it('gives work to the helper with the most room', () => {
+    const helpers = { x: helper('X', { free: 1 }), y: helper('Y', { free: 3 }), z: helper('Z', { free: 2 }) };
+    expect(places(run([0, 1, 2, 3, 4, 5, 6].map(i => report(`r${i}`, { createdAt: i })), lent(helpers, { slots: FULL })))).toEqual(['y', 'y', 'z', 'x', 'y', 'z', ['slots']]);
+  });
+
+  it('keeps an account to its number of turns on all computers together', () => {
+    const accounts = new Map([['a', account({ maxParallel: 2, running: 1 })]]);
+    const input = lent({ mac: helper('Mac', {}, accounts) }, { accounts, slots: FULL });
+    expect(places(run([report('r1'), report('r2')], input))).toEqual(['mac', ['account_busy']]);
+  });
+
+  it.each([
+    ['only for work it was asked for', report('t'), { reports: false }, {}],
+    ['not for a project without a sandbox', change('t', { fullAccess: true }), {}, {}],
+    ['not for a project that is not shared', report('t'), {}, { projects: usage({ p1: 0 }) }],
+    ['not for a task whose folder is here', task('t'), {}, {}],
+    ['not for a task with a conversation here', report('t', { boundAccountId: 'a' }), {}, {}],
+    ['never for a Manager', lead({ kind: 'report' }), {}, { slots: { ...FULL, lead: { total: 1, inUse: 1, advisers: 0 } } }],
+  ] as const)('is there %s', (_, candidate, offer, patch) => {
+    expect(places([only(candidate, lent({ mac: helper('Mac', offer) }, { slots: FULL, ...patch }))])).toEqual([['slots']]);
+  });
+
+  it('takes an agent without a sandbox only when that is lent too', () => {
+    const input = lent({ mac: helper('Mac'), full: helper('Full', { full: true, free: 1 }) }, { slots: FULL });
+    expect(places([only(change('t', { fullAccess: true }), input)])).toEqual(['full']);
+  });
+
+  it('still uses helpers while this computer is short of disk or memory', () => {
+    const low = { code: 'resources' as const, text: 'Low disk', until: null };
+    expect(places(run([report('r'), lead()], lent({ mac: helper('Mac') }, { resourceBlock: low })))).toEqual(['mac', ['resources']]);
+  });
+
+  it('continues a task where its conversation is, and says what is in the way there', () => {
+    const there = change('t', { machineId: 'mac', makers: ['mac'], boundAccountId: 'a' });
+    const waits = (helpers: Record<string, HelperState>) => {
+      const result = only(there, lent(helpers));
+      return result.kind === 'wait' ? result.reasons : result.machineId;
+    };
+    const idle = { mini: helper('Mini', { foreign: true }) };
+    expect(waits({ mac: helper('Mac', { free: 1 }), ...idle })).toBe('mac');
+    expect(waits(idle)).toMatchObject([{ code: 'machine_offline', machineId: 'mac' }]);
+    expect(waits({ mac: helper('Mac', { mode: 'checks' }), ...idle })).toMatchObject([{ code: 'machine_offline', machineId: 'mac', text: "Mac doesn't take this work now" }]);
+    expect(waits({ mac: helper('Mac', { free: 0 }), ...idle })).toMatchObject([{ code: 'slots', machineId: 'mac', text: 'Mac is busy' }]);
+    for (const accounts of [new Map(), new Map([['a', account({ signedIn: false })]])]) {
+      expect(waits({ mac: helper('Mac', {}, accounts), ...idle })).toEqual([{ code: 'machine_account', text: 'No account of this role is signed in on Mac', until: null, machineId: 'mac' }]);
+    }
+    expect(waits({ mac: helper('Mac', {}, new Map([['a', account({ limitedUntil: now + MINUTE })]])) })).toMatchObject([{ code: 'limit', machineId: 'mac', accountId: 'a' }]);
+  });
+
+  it('never runs unapproved commits of a helper here, and on another helper only with its leave', () => {
+    const lost = change('t', { makers: ['gone'] });
+    const mac = helper('Mac');
+    expect(only(lost, lent({ mac }))).toMatchObject({ kind: 'wait', reasons: [{ code: 'machine_lost', machineId: 'gone' }], until: null });
+    expect(only(lost)).toMatchObject({ kind: 'wait', reasons: [{ code: 'machine_lost' }] });
+    expect(places([only(lost, lent({ mac, mini: helper('Mini', { foreign: true, free: 1 }) }))])).toEqual(['mini']);
+    expect(places([only(change('t', { makers: ['mac'] }), lent({ mac }))])).toEqual(['mac']);
+    expect(places([only(change('t', { makers: ['mac', 'gone'] }), lent({ mac }))])).toEqual([['machine_lost']]);
+    // Once the owner has taken it over, it is like any other.
+    expect(places([only(change('t'), lent({ mac }))])).toEqual(['here']);
+  });
+
+  it('looks again when the first computer may be free, and shows what is in the way here', () => {
+    const limited = (minutes: number) => new Map([['a', account({ limitedUntil: now + minutes * MINUTE })]]);
+    const result = only(report('r'), lent({ mac: helper('Mac', {}, limited(5)) }, { accounts: limited(20) }));
+    expect(result).toMatchObject({ kind: 'wait', reasons: [{ code: 'limit', until: now + 20 * MINUTE }], until: now + 5 * MINUTE });
+  });
+
+  it('starts nothing at all in a project that moves to another main', () => {
+    const block = { code: 'handover' as const, text: 'Moving', until: null };
+    const projects = new Map([['p1', { turnsLeft: 9, capResetsAt: null, workersRunning: 0, helpers: ['mac'], block }]]);
+    const results = run([lead(), report('r'), task('t', { isOff: true }), task('other', { projectId: 'p2' })], lent({ mac: helper('Mac') }, { projects: new Map([...projects, ...usage({ p2: 0 })]) }));
+    expect(places(results)).toEqual([['handover'], ['handover'], ['handover'], 'here']);
+  });
+});
+
 const near = fc.integer({ min: -60, max: 60 }).map(minutes => now + minutes * MINUTE);
 const maybe = <T>(value: fc.Arbitrary<T>) => fc.option(value, { freq: 1 });
 const rarely = fc.integer({ min: 0, max: 9 }).map(n => n === 0);
@@ -749,5 +861,99 @@ describe('schedule, for any input', () => {
         expect(input).toEqual(before);
       }),
     );
+  });
+
+  const machineIds = ['m1', 'm2', 'm3', 'm4'];
+  const anyOffer: fc.Arbitrary<Offer> = fc.record({
+    mode: fc.constantFrom('off' as const, 'checks' as const, 'custom' as const, 'custom' as const, 'custom' as const),
+    reports: fc.boolean(),
+    roles: fc.subarray(['coder', 'tester']),
+    slots: fc.constant(8),
+    full: fc.boolean(),
+    foreign: fc.boolean(),
+    free: fc.nat(3),
+    lendsToOthers: fc.boolean(),
+  });
+  const anyHelpers = fc
+    .subarray(machineIds, { minLength: 2 })
+    .chain(ids =>
+      fc
+        .array(fc.record({ name: fc.constant('Mac'), offer: anyOffer, accounts: fc.subarray(accountIds).chain(known => fc.array(anyAccount, { minLength: known.length, maxLength: known.length }).map(list => new Map(known.map((id, i) => [id, list[i] as AccountState])))) }), {
+          minLength: ids.length,
+          maxLength: ids.length,
+        })
+        .map(list => new Map(ids.map((id, i) => [id, list[i] as HelperState]))),
+    );
+  /** What a task says about itself once helpers are there. */
+  const anyPlace = fc.record({
+    kind: fc.constantFrom('report' as const, 'change' as const, undefined),
+    role: fc.constantFrom('coder', 'tester'),
+    machineId: fc.option(fc.constantFrom(...machineIds), { nil: undefined, freq: 1 }),
+    makers: fc.option(fc.subarray(machineIds), { nil: undefined, freq: 1 }),
+  });
+
+  it('decides the same with helpers that may do nothing as with none', async () => {
+    await fc.assert(
+      fc.property(anyInput, anyHelpers, (input, helpers) => {
+        const idle = new Map([...helpers].map(([id, each]) => [id, { ...each, offer: { ...each.offer, mode: 'checks' as const } }]));
+        const projects = new Map([...input.projects].map(([id, project]) => [id, { ...project, helpers: machineIds }]));
+        const candidates = input.candidates.map(candidate => ({ ...candidate, kind: 'change' as const, role: 'coder' }));
+        const alone = schedule(input);
+        expect(schedule({ ...input, candidates, projects, machines: idle })).toEqual(alone);
+        // Lent, but the project isn't shared.
+        expect(schedule({ ...input, candidates, machines: helpers })).toEqual(alone);
+        expect(alone.some(result => 'machineId' in result)).toBe(false);
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  it('runs work only on a computer that may have it, and never beyond its slots', async () => {
+    let there = 0;
+    await fc.assert(
+      fc.property(anyInput, anyHelpers, fc.array(anyPlace, { minLength: 14, maxLength: 14 }), fc.subarray(machineIds, { minLength: 3 }), (raw, helpers, about, shared) => {
+        // The number of turns is set here, for an account as a whole.
+        const machines = new Map(
+          [...helpers].map(([id, each]) => [id, { ...each, accounts: new Map([...each.accounts].map(([key, a]) => [key, { ...a, maxParallel: raw.accounts.get(key)!.maxParallel }])) }]),
+        );
+        const candidates = raw.candidates.map((candidate, i): Candidate => {
+          const { kind, role, machineId, makers } = about[i] ?? {};
+          return { ...candidate, ...(candidate.lane === 'worker' && { ...(kind && { kind }), ...(role && { role }), ...(machineId && { machineId }), ...(makers && { makers }) }) };
+        });
+        const input = { ...raw, candidates, machines, projects: new Map([...raw.projects].map(([id, project]) => [id, { ...project, helpers: shared }])) };
+        const used = new Map<string, number>();
+        const accounts = new Map<string, number>();
+        let here = 0;
+        for (const [i, result] of schedule(input).entries()) {
+          const c = candidates[i] as Candidate;
+          if (result.kind === 'wait') {
+            expect(result.reasons.length).toBeGreaterThan(0);
+            for (const reason of result.reasons) waitReasonSchema.parse(reason);
+            continue;
+          }
+          expect(unhindered(c)).toBe(true);
+          if (c.lane === 'worker') accounts.set(result.accountId, (accounts.get(result.accountId) ?? 0) + 1);
+          const binding = c.bindings.find(b => b.accountId === result.accountId);
+          if (result.machineId === undefined) {
+            expect([c.machineId, c.makers?.length ?? 0]).toEqual([undefined, 0]);
+            if (c.lane === 'worker') here++;
+            continue;
+          }
+          there++;
+          const { offer, accounts: known } = machines.get(result.machineId)!;
+          used.set(result.machineId, (used.get(result.machineId) ?? 0) + 1);
+          expect([c.lane, offer.mode, shared.includes(result.machineId), c.machineId ?? result.machineId]).toEqual(['worker', 'custom', true, result.machineId]);
+          expect(c.kind === 'report' ? offer.reports : offer.roles.includes(c.role!)).toBe(true);
+          expect(offer.foreign || (c.makers ?? []).every(maker => maker === result.machineId)).toBe(true);
+          expect(offer.full || !c.fullAccess || c.access === 'read').toBe(true);
+          expect(binding && accepts(c, binding.model, known.get(result.accountId)!, 0)).toBe(true);
+        }
+        for (const [id, count] of used) expect(count).toBeLessThanOrEqual(machines.get(id)!.offer.free);
+        for (const [id, count] of accounts) expect(raw.accounts.get(id)!.running + count).toBeLessThanOrEqual(raw.accounts.get(id)!.maxParallel);
+        if (here > 0) expect(here).toBeLessThanOrEqual(raw.slots.worker.total - raw.slots.worker.inUse);
+      }),
+      { numRuns: 2000 },
+    );
+    expect(there).toBeGreaterThan(30);
   });
 });

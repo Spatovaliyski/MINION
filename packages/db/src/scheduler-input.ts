@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import {
+  accountKeyText,
   AUTO_MODEL,
   DIRECT_ROLE,
   LEAD_ROLE,
@@ -6,23 +8,27 @@ import {
   modelFor,
   roleChatId,
   roleOf,
+  shownMachineNames,
   type AccountRecord,
   type AccountState,
   type Candidate,
+  type HelperState,
   type HoldRecord,
   type Id,
   type Inbox,
+  type MachineAccountRecord,
   type MachineLimits,
+  type MachineRecord,
   type Ms,
-  type ProjectRecord,
   type QuotaReading,
   type RoleBinding,
   type SchedulerInput,
   type Settings,
   type TaskState,
+  type WaitReason,
 } from '@orc/contracts';
 import { jsonList, type Sql } from './sql.ts';
-import type { TaskRow } from './tables.ts';
+import type { ProjectRow, TaskRow } from './tables.ts';
 
 const HOUR: Ms = 3_600_000;
 
@@ -86,21 +92,40 @@ export const readWorkers = (sql: Sql): Map<Id, number> =>
      SELECT account_id AS accountId, count(*) AS running FROM busy GROUP BY account_id`,
   );
 
-/** Worker slots in use. A project that was removed is in it too, while its last agents are still being stopped. */
-const readWorkerSlots = (sql: Sql): Map<Id, number> =>
-  new Map(
-    sql
-      .all<{ projectId: Id; used: number }>(
-        `SELECT project_id AS projectId, count(*) AS used FROM (
-           SELECT project_id, id FROM tasks WHERE state = 'running'
-           -- A cancelled task still uses its slot until its turn has stopped.
-           UNION SELECT s.project_id, s.task_id FROM turns r JOIN sessions s ON s.id = r.session_id
-             WHERE r.state = 'running' AND s.task_id IS NOT NULL
-           UNION ALL SELECT t.project_id, g.id FROM gate_runs g JOIN tasks t ON t.id = g.task_id WHERE g.status = 'running')
-         GROUP BY project_id`,
-      )
-      .map(row => [row.projectId, row.used]),
+/**
+ * Worker slots in use, by project and by computer: null is this one. A project that was removed is in it too, while its
+ * last agents are still being stopped.
+ */
+const readWorkerSlots = (sql: Sql): { projects: Map<Id, number>; machines: Map<Id | null, number> } => {
+  const rows = sql.all<{ projectId: Id; machineId: Id | null; used: number }>(
+    `SELECT project_id AS projectId, machine_id AS machineId, count(*) AS used FROM (
+       SELECT project_id, id, machine_id FROM tasks WHERE state = 'running'
+       -- A cancelled task still uses its slot until its turn has stopped.
+       UNION SELECT s.project_id, s.task_id, r.machine_id FROM turns r JOIN sessions s ON s.id = r.session_id
+         WHERE r.state = 'running' AND s.task_id IS NOT NULL
+       UNION ALL SELECT t.project_id, g.id, g.machine_id FROM gate_runs g JOIN tasks t ON t.id = g.task_id WHERE g.status = 'running')
+     GROUP BY project_id, machine_id`,
   );
+  const sumBy = <K>(keyOf: (row: (typeof rows)[number]) => K): Map<K, number> =>
+    new Map([...groupBy(rows, keyOf)].map(([key, group]) => [key, group.reduce((sum, { used }) => sum + used, 0)]));
+  return { projects: sumBy(row => row.projectId), machines: sumBy(row => row.machineId) };
+};
+
+/** Nothing of such a project starts on its own. One that another computer decides about isn't looked at in the first place. */
+const blockOf = ({ mainState, mainMachineId }: ProjectRow, names: ReadonlyMap<Id, string>): WaitReason | null => {
+  const machine = { until: null, ...(mainMachineId !== null && { machineId: mainMachineId }) };
+  const name = (mainMachineId !== null && names.get(mainMachineId)) || 'another computer';
+  switch (mainState) {
+    case 'moving':
+      return { code: 'handover', text: `This project is moving to ${name}`, ...machine };
+    case 'arrived':
+      return { code: 'handover', text: `This project came from ${name} and waits for your confirmation`, ...machine };
+    case 'conflict':
+      return { code: 'main_conflict', text: `This computer and ${name} both claim this project. Choose one`, ...machine };
+    default:
+      return null;
+  }
+};
 
 const monthStart = (now: Ms, offset: number): Ms => {
   const date = new Date(now);
@@ -112,7 +137,11 @@ export interface SchedulerSources {
   accounts(): AccountRecord[];
   readings(): Map<Id, QuotaReading[]>;
   blocks(): Map<Id, AccountState['blocked']>;
-  projects(): ProjectRecord[];
+  projects(): ProjectRow[];
+  machines(): MachineRecord[];
+  machineAccounts(machineId: Id): MachineAccountRecord[];
+  /** The owner has allowed a merge of this commit. */
+  isApproved(taskId: Id, headSha: string): boolean;
   readyTasks(): TaskRow[];
   activeHolds(now: Ms): HoldRecord[];
 }
@@ -163,6 +192,34 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
     ]),
   );
 
+  const linked = sources.machines();
+  const names = shownMachineNames(linked.toSorted((a, b) => a.pairedAt - b.pairedAt));
+  const machines = new Map<Id, HelperState>();
+  for (const { id, revokedAt } of linked) {
+    const offer = machine.helpers?.get(id);
+    if (!offer || revokedAt !== null) continue;
+    const there = new Map(sources.machineAccounts(id).map(account => [account.accountKey, account]));
+    const usable = new Map<Id, AccountState>();
+    for (const account of accountRows) {
+      const text = accountKeyText(account);
+      const same = text === null ? undefined : there.get(createHash('sha256').update(text).digest('hex'));
+      const here = accounts.get(account.id);
+      if (!same || !here) continue;
+      usable.set(account.id, {
+        ...here,
+        signedIn: same.signedIn,
+        canWrite: same.canWrite,
+        // What failed to start here says nothing about a program that is installed there.
+        blocked: [],
+        readings: [...here.readings, ...same.readings.map(reading => ({ ...reading, source: 'helper' }))],
+        limitedUntil: same.limitedUntil === null ? here.limitedUntil : Math.max(same.limitedUntil, here.limitedUntil ?? 0),
+      });
+    }
+    // It may not have said yet that it has begun what it was given last.
+    const free = Math.max(0, Math.min(offer.free, offer.slots - (workerSlots.machines.get(id) ?? 0)));
+    machines.set(id, { name: names.get(id) ?? id, offer: { ...offer, free }, accounts: usable });
+  }
+
   // The cap stops agents that wake each other. Every turn of the agent that works without the team was asked
   // for by the owner, so it neither counts nor is stopped.
   const recentTurns = groupBy(
@@ -193,12 +250,15 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
       const over = Math.max(0, used - project.maxTurnsPerHour);
       // With turns left this is when the next one comes back, for when this round uses them up.
       const next = recent[over];
+      const block = blockOf(project, names);
       return [
         project.id,
         {
           turnsLeft: Math.max(0, project.maxTurnsPerHour - used),
           capResetsAt: next ? next.startedAt + HOUR : null,
-          workersRunning: workerSlots.get(project.id) ?? 0,
+          workersRunning: workerSlots.projects.get(project.id) ?? 0,
+          ...(project.helpers.length > 0 && { helpers: project.helpers.map(({ machineId }) => machineId) }),
+          ...(block && { block }),
         },
       ];
     }),
@@ -268,7 +328,7 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
     const project = projects.get(inbox.projectId);
     const adviser = roleOf(inbox.recipient);
     const role = adviser ?? (inbox.recipient === 'lead' ? LEAD_ROLE : null);
-    if (role === null || inbox.wakeAt === null || inbox.oldestWaking === null || !project) continue;
+    if (role === null || inbox.wakeAt === null || inbox.oldestWaking === null || !project || project.mainState === 'elsewhere') continue;
     const key = roleKey({ projectId: project.id, role });
     const chat = chats.get(key);
     // A role that was deleted can't answer any more.
@@ -295,14 +355,20 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
     });
   }
   for (const task of tasks) {
+    const project = projects.get(task.projectId);
+    if (project?.mainState === 'elsewhere') continue;
     const role = roles.get(roleKey(task));
+    const makers = task.fromHelper && !(task.headSha !== null && sources.isApproved(task.id, task.headSha)) ? task.makers : [];
+    const isThere = task.machineId !== null || makers.length > 0;
+    // A folder that is here may have changes nobody has committed, so its task stays with it.
+    const canGo = isThere || (project !== undefined && project.helpers.length > 0 && (task.kind === 'report' || task.worktree === null));
     candidates.push({
       lane: 'worker',
       id: task.id,
       projectId: task.projectId,
       // As its turn will run, so an account that can't write yet can still do it.
       access: task.kind === 'report' ? 'read' : (role?.access ?? 'write'),
-      fullAccess: projects.get(task.projectId)?.approvalMode === 'full',
+      fullAccess: project?.approvalMode === 'full',
       priority: task.priority,
       createdAt: task.createdAt,
       notBefore: task.notBefore !== null && task.notBefore > now ? { at: task.notBefore, why: 'backoff' } : null,
@@ -317,6 +383,9 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
         expiresAt,
       })),
       unmergedDeps: (deps.get(task.id) ?? []).map(({ id, title, state }) => ({ id, title, state })),
+      ...(canGo && { kind: task.kind, role: task.role }),
+      ...(task.machineId !== null && { machineId: task.machineId }),
+      ...(makers.length > 0 && { makers }),
     });
   }
 
@@ -325,13 +394,16 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
      FROM turns r JOIN sessions s ON s.id = r.session_id WHERE r.state = 'running' AND s.task_id IS NULL`,
     { direct: DIRECT_ROLE },
   );
-  const workersRunning = [...workerSlots.values()].reduce((sum, used) => sum + used, 0);
+  // What this computer does for another main uses its slots like its own work.
+  const lent = sql.value<number>("SELECT count(*) FROM remote_jobs WHERE direction = 'in' AND state = 'running'") ?? 0;
+  const workersRunning = (workerSlots.machines.get(null) ?? 0) + lent;
 
   return {
     candidates,
     accounts,
     projects: caps,
     slots: { lead: { total: machine.leadSlots, inUse: talking?.all ?? 0, advisers: talking?.advisers ?? 0 }, worker: { total: machine.workerSlots, inUse: workersRunning } },
+    ...(machines.size > 0 && { machines }),
     resourceBlock: machine.resourceBlock,
     sessionAffinityMs: sources.settings().general.sessionAffinityMinutes * 60_000,
     now,

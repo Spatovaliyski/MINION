@@ -7,6 +7,7 @@ import {
   windowCovers,
   type AccountState,
   type Candidate,
+  type HelperState,
   type HoldKind,
   type Id,
   type Ms,
@@ -113,8 +114,10 @@ const decisive = (blocks: readonly Block[]): WaitReason[] => {
   return [rest.reduce((a, b) => ((b.until ?? Infinity) > (a.until ?? Infinity) ? b : a), first)];
 };
 
+/** `accounts`: those of the computer that the work would run on. */
 const chooseAccount = (
   candidate: Candidate,
+  accounts: SchedulerInput['accounts'],
   workers: ReadonlyMap<Id, number>,
   input: SchedulerInput,
 ): { accountId: Id } | { reasons: WaitReason[] } => {
@@ -122,7 +125,7 @@ const chooseAccount = (
     .sort((a, b) => a.rank - b.rank)
     .flatMap(binding => {
       const { accountId } = binding;
-      const account = input.accounts.get(accountId);
+      const account = accounts.get(accountId);
       return account
         ? [{ accountId, blocks: accountBlocks(candidate, binding, account, workers.get(accountId) ?? account.running, input) }]
         : [];
@@ -139,6 +142,41 @@ const chooseAccount = (
   const free = options.find(option => option.blocks.length === 0);
   return free ? { accountId: free.accountId } : { reasons: options.flatMap(option => decisive(option.blocks)) };
 };
+
+/** What a helper lends, as far as this task needs it. */
+const lendsFor = ({ kind, role, access, fullAccess }: Candidate, { mode, reports, roles, full }: HelperState['offer']): boolean =>
+  mode === 'custom' && (kind === 'report' ? reports : kind === 'change' && role !== undefined && roles.includes(role)) && (full || !fullAccess || access !== 'write');
+
+/** Commits nobody has approved are programs of whoever made them: they run with their makers, and elsewhere only where the owner of that computer said so. */
+const takesCommits = ({ makers = [] }: Candidate, id: Id, { foreign }: HelperState['offer']): boolean => foreign || makers.every(maker => maker === id);
+
+/** An account that is signed in here may not be there, so what is missing names the computer. */
+const reasonsThere = (reasons: WaitReason[], machineId: Id, { name }: HelperState): WaitReason[] => {
+  const usable = reasons.filter(({ code }) => code !== 'signed_out' && code !== 'no_binding');
+  if (usable.length > 0) return usable.map(reason => ({ ...reason, machineId }));
+  return [{ code: 'machine_account', text: `No account of this role is signed in on ${name}`, until: null, machineId }];
+};
+
+/** Of a task that can't run here, when no helper that is there may have it. */
+const nowhere = ({ machineId, makers = [] }: Candidate, machines: SchedulerInput['machines']): WaitReason => {
+  if (machineId !== undefined) {
+    const helper = machines?.get(machineId);
+    return { code: 'machine_offline', text: helper ? `${helper.name} doesn't take this work now` : 'The computer that has this task is not connected', until: null, machineId };
+  }
+  const text = 'Made on another computer and not approved yet. Waits for a computer that may go on with it';
+  return { code: 'machine_lost', text, until: null, ...(makers[0] !== undefined && { machineId: makers[0] }) };
+};
+
+/** Somewhere a candidate could run: here, or on the helper `machineId`. */
+interface Place {
+  machineId?: Id;
+  accounts: SchedulerInput['accounts'];
+  /** What stops everything there. */
+  stop: WaitReason[];
+  isFull: boolean;
+  fullText: string;
+  explain(reasons: WaitReason[]): WaitReason[];
+}
 
 const quoteTitles = (deps: Candidate['unmergedDeps']): string => {
   const shown = deps.slice(0, 3).map(dep => `"${dep.title}"`);
@@ -226,10 +264,11 @@ const takeFairest = (queues: Candidate[][], slotsUsed: ReadonlyMap<Id, number>, 
   return best?.shift();
 };
 
-const toResult = ({ lane, id }: Candidate, decision: WaitReason[] | Id, now: Ms): ScheduleResult =>
-  typeof decision === 'string'
-    ? { kind: 'run', lane, id, accountId: decision }
-    : { kind: 'wait', lane, id, reasons: decision, until: earliest(decision, now) };
+/** `until`: the earliest of everywhere it could run, so it can be sooner than what the shown reasons say. */
+type Decision = { accountId: Id; machineId?: Id } | { reasons: WaitReason[]; until: Ms | null };
+
+const toResult = ({ lane, id }: Candidate, decision: Decision): ScheduleResult =>
+  'reasons' in decision ? { kind: 'wait', lane, id, ...decision } : { kind: 'run', lane, id, ...decision };
 
 /**
  * Results come in the order of the candidates. Throws when a candidate's project is missing from
@@ -247,6 +286,8 @@ export const schedule: Schedule = input => {
     role: adviserSlots(lead.total) - lead.advisers,
     worker: worker.total - worker.inUse,
   };
+  /** Of each helper. Also goes down with each worker this pass starts there. */
+  const freeThere = new Map([...(input.machines ?? [])].map(([id, { offer }]) => [id, offer.free]));
   /**
    * A conversation with a role borrows a slot of the Managers, so it needs one of both kinds. An agent that
    * works without a team has the place of the Manager.
@@ -256,16 +297,55 @@ export const schedule: Schedule = input => {
   /** Per project, how many turns this pass had started when it got its last worker slot. */
   const servedAt = new Map<Id, number>();
 
-  const decide = (candidate: Candidate): WaitReason[] | Id => {
+  /**
+   * The helpers that may run this task, the one with the most room first. A task with a conversation or a folder on one
+   * computer stays with it: nobody else has what it did there.
+   */
+  const helpersFor = (candidate: Candidate): [Id, HelperState][] => {
+    const { kind, machineId, makers = [], boundAccountId, projectId } = candidate;
+    if (candidate.lane !== 'worker' || kind === undefined) return [];
+    // A conversation here is lost elsewhere. Commits that may not run here leave no choice.
+    if (machineId === undefined && makers.length === 0 && boundAccountId !== null) return [];
+    const shared = input.projects.get(projectId)?.helpers ?? [];
+    return [...(input.machines ?? [])]
+      .filter(
+        ([id, { offer }]) => (machineId === undefined || machineId === id) && shared.includes(id) && lendsFor(candidate, offer) && takesCommits(candidate, id, offer),
+      )
+      .sort(([a], [b]) => (freeThere.get(b) ?? 0) - (freeThere.get(a) ?? 0) || (a < b ? -1 : a > b ? 1 : 0));
+  };
+
+  /** This computer comes first. The helpers fill up what it has no room for. */
+  const placesOf = (candidate: Candidate): Place[] => {
+    const { lane, machineId, makers = [] } = candidate;
+    const here: Place = {
+      accounts: input.accounts,
+      stop: input.resourceBlock ? [input.resourceBlock] : [],
+      isFull: lanesOf(lane).some(name => free[name] <= 0),
+      fullText: slotsText(lane, lead.advisers),
+      explain: reasons => reasons,
+    };
+    const there = helpersFor(candidate).map(([id, helper]): Place => ({
+      machineId: id,
+      accounts: helper.accounts,
+      stop: [],
+      isFull: (freeThere.get(id) ?? 0) <= 0,
+      fullText: `${helper.name} is busy`,
+      explain: reasons => reasonsThere(reasons, id, helper),
+    }));
+    return machineId === undefined && makers.length === 0 ? [here, ...there] : there;
+  };
+
+  const decide = (candidate: Candidate): Decision => {
     const { lane, projectId } = candidate;
     const project = input.projects.get(projectId);
     if (!project) throw new Error(`Project ${projectId} is missing from the scheduler input`);
+    const wait = (reasons: WaitReason[], everywhere = reasons): Decision => ({ reasons, until: earliest(everywhere, now) });
+    if (project.block) return wait([project.block]);
 
     const own = ownReasons(candidate, now);
-    if (own.length > 0) return own;
+    if (own.length > 0) return wait(own);
 
     const shared: WaitReason[] = [];
-    if (input.resourceBlock) shared.push(input.resourceBlock);
     // The cap is against agents that wake each other, and only the owner wakes this one.
     const isCapped = lane !== 'direct';
     const turns = turnsLeft.get(projectId) ?? 0;
@@ -274,27 +354,37 @@ export const schedule: Schedule = input => {
       const when = again === null ? '' : `, next turn ${clockTime(again, now)}`;
       shared.push({ code: 'turn_cap', text: `This project has used its turns for this hour${when}`, until: again });
     }
-    const choice = chooseAccount(candidate, workers, input);
-    if ('reasons' in choice) return [...shared, ...choice.reasons];
-
     // One lead turn per project and one turn per task, even if the caller lists one twice.
     const key = lane === 'lead' ? `lead:${projectId}` : candidate.id;
-    if (lanesOf(lane).some(name => free[name] <= 0) || started.has(key)) shared.push({ code: 'slots', text: slotsText(lane, lead.advisers), until: null });
-    if (shared.length > 0) return shared;
+    const isTwice = started.has(key);
+    const waits: WaitReason[][] = [];
+    for (const { machineId, accounts, stop, isFull, fullText, explain } of placesOf(candidate)) {
+      const there = machineId !== undefined && { machineId };
+      const reasons = [...stop, ...shared];
+      const choice = chooseAccount(candidate, accounts, workers, input);
+      if ('reasons' in choice) reasons.push(...explain(choice.reasons));
+      else if (isFull || isTwice) reasons.push({ code: 'slots', text: fullText, until: null, ...there });
+      if ('reasons' in choice || reasons.length > 0) {
+        waits.push(reasons);
+        continue;
+      }
 
-    started.add(key);
-    for (const name of lanesOf(lane)) free[name]--;
-    if (isCapped) turnsLeft.set(projectId, turns - 1);
-    if (lane === 'worker') {
-      workers.set(choice.accountId, (workers.get(choice.accountId) ?? 0) + 1);
-      slotsUsed.set(projectId, (slotsUsed.get(projectId) ?? 0) + 1);
-      servedAt.set(projectId, started.size);
+      started.add(key);
+      if (machineId === undefined) for (const name of lanesOf(lane)) free[name]--;
+      else freeThere.set(machineId, (freeThere.get(machineId) ?? 0) - 1);
+      if (isCapped) turnsLeft.set(projectId, turns - 1);
+      if (lane === 'worker') {
+        workers.set(choice.accountId, (workers.get(choice.accountId) ?? 0) + 1);
+        slotsUsed.set(projectId, (slotsUsed.get(projectId) ?? 0) + 1);
+        servedAt.set(projectId, started.size);
+      }
+      return { ...choice, ...there };
     }
-    return choice.accountId;
+    return waits[0] ? wait(waits[0], waits.flat()) : wait([...shared, nowhere(candidate, input.machines)]);
   };
 
   const results = new Map<Candidate, ScheduleResult>();
-  const settle = (candidate: Candidate): void => void results.set(candidate, toResult(candidate, decide(candidate), now));
+  const settle = (candidate: Candidate): void => void results.set(candidate, toResult(candidate, decide(candidate)));
   // A copy of each, so that one listed twice still gets two answers.
   const candidates = input.candidates.map(candidate => ({ ...candidate }));
   const inOrder = [...candidates].sort(byPriorityAndAge);

@@ -11,8 +11,11 @@ const RETRY_MS = 5000;
 
 /** One kind of work. Stage 4 adds the worker's. */
 export interface Lane {
-  /** Starts it, or decides against it and changes what the scheduler sees, such as by pausing the lead. */
-  start(id: Id, accountId: Id): void;
+  /**
+   * Starts it, or decides against it and changes what the scheduler sees, such as by pausing the lead.
+   * `machineId`: the computer that runs it. Null for this one, as always without a task.
+   */
+  start(id: Id, accountId: Id, machineId: Id | null): void;
   wait(result: Extract<ScheduleResult, { kind: 'wait' }>): void;
 }
 
@@ -48,7 +51,7 @@ export const createDispatcher = (core: Core, limits: () => MachineLimits, lanes:
         }
         try {
           // The scheduler has counted this one already, so the others of this pass stay valid.
-          lane.start(result.id, result.accountId);
+          lane.start(result.id, result.accountId, result.machineId ?? null);
         } catch (error) {
           log('error', 'An agent could not be started', { lane: result.lane, id: result.id, ...describeError(error) });
           next = Math.min(next, RETRY_MS);

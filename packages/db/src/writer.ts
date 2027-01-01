@@ -2,10 +2,12 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   agentRoleOf,
   bindingClash,
+  DEFAULT_LENDING,
   DEFAULT_MAX_PARALLEL,
   DEFAULT_TURNS_PER_HOUR,
   DIRECT_ROLE,
   eventSchemas,
+  HANDOVER_NEXT,
   answerKey,
   askedKey,
   isAnswerKey,
@@ -21,7 +23,9 @@ import {
   TEAM_TEMPLATE,
   type AccountRecord,
   type Id,
+  type MachineRecord,
   type Reader,
+  type RemoteJobRecord,
   type RoleInput,
   type SessionRecord,
   type StoredEvent,
@@ -42,13 +46,20 @@ import {
   approvalsTable,
   devicesTable,
   gateRunsTable,
+  handoversTable,
   holdsTable,
+  lentSessionsTable,
+  machineAccountsTable,
+  machineRowOf,
+  machinesTable,
   messagesTable,
   notesTable,
   picturesTable,
   projectsTable,
   pushesTable,
   questionsTable,
+  releasesTable,
+  remoteJobsTable,
   seenPicturesTable,
   sessionsTable,
   tasksTable,
@@ -56,7 +67,7 @@ import {
 } from './tables.ts';
 import { rowKeyOf } from './timeline.ts';
 
-/** Proposals of agents that wait for the owner. Apart from MAX_NOTES, so they can't use up the owner's room. */
+/** Proposals of agents that wait for the owner, for all projects or for one. Apart from MAX_NOTES, so they can't use up the owner's room. */
 const MAX_PROPOSALS = 50;
 
 /** What a Writer has on top of a Reader. */
@@ -74,7 +85,7 @@ const WAITING_STATES: ReadonlySet<TaskState> = new Set<TaskState>(['ready', 'ver
 /** Always the same text for the same reasons, whatever order the caller's keys have. */
 const waitJson = (reasons: WaitReason[]): string =>
   JSON.stringify(
-    reasons.map(({ code, text, until, accountId, holdId, taskIds }) => ({ code, text, until, accountId, holdId, taskIds })),
+    reasons.map(({ code, text, until, accountId, holdId, machineId, taskIds }) => ({ code, text, until, accountId, holdId, machineId, taskIds })),
   );
 
 /** `onEvent` gets every stored event; the store publishes them after the commit. */
@@ -84,8 +95,8 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     if (count >= MAX_NOTES) throw new OrcError('rule_broken', `There are already ${MAX_NOTES} notes. Replace or delete one first`);
   };
 
-  const refuseFullProposals = (): void => {
-    const count = sql.value<number>('SELECT count(*) FROM notes WHERE approved = 0') ?? 0;
+  const refuseFullProposals = (projectId: Id | null): void => {
+    const count = sql.value<number>('SELECT count(*) FROM notes WHERE project_id IS @projectId AND approved = 0', { projectId }) ?? 0;
     if (count >= MAX_PROPOSALS) throw new OrcError('rule_broken', `There are already ${MAX_PROPOSALS} proposals waiting for the owner`);
   };
 
@@ -207,6 +218,27 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     sql.run('INSERT INTO role_chats (project_id, role) VALUES (@projectId, @role) ON CONFLICT DO NOTHING', { projectId, role });
   };
 
+  /** For what a computer only has while it is linked: a late message must not bring it back. */
+  const linkedMachine = (id: Id): MachineRecord => {
+    const machine = need(read.machine(id), 'computer', id);
+    if (machine.revokedAt !== null) throw new OrcError('rule_broken', `"${machine.name}" is no longer linked`);
+    return machine;
+  };
+  const addForget: Mutations['addForget'] = ({ machineId, projectId, taskId, epoch, why, createdAt }) => {
+    linkedMachine(machineId);
+    sql.run(
+      `INSERT INTO machine_forgets (machine_id, project_id, task_id, epoch, why, created_at) VALUES (@machineId, @projectId, @taskId, @epoch, @why, @createdAt)
+       ON CONFLICT (machine_id, project_id, coalesce(task_id, '')) DO UPDATE SET epoch = excluded.epoch, why = excluded.why, created_at = excluded.created_at
+         WHERE excluded.epoch >= epoch`,
+      { machineId, projectId, taskId, epoch, why, createdAt },
+    );
+  };
+  const openJob = (machineId: Id, id: Id): RemoteJobRecord => {
+    const job = need(read.remoteJob(machineId, id), 'job', id);
+    if (job.endedAt !== null) throw new OrcError('conflict', 'This job has already ended');
+    return job;
+  };
+
   return {
     // Projects --------------------------------------------------------------
     createProject: project => {
@@ -227,6 +259,9 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     },
     archiveProject: (id, at) => {
       if (!projectsTable.update(sql, id, { archivedAt: at })) throw missing('project', id);
+      const { mainEpoch } = need(read.project(id), 'project', id);
+      for (const { machineId } of read.projectHelpers(id)) addForget({ machineId, projectId: id, taskId: null, epoch: mainEpoch, why: 'removed', createdAt: at });
+      sql.run('DELETE FROM project_machines WHERE project_id = @id', { id });
       // The index is made from the repository, so it can be made again. Notes can't, and wait with the tasks.
       sql.run('DELETE FROM brain_files WHERE project_id = @id', { id });
       sql.run('DELETE FROM brain_status WHERE project_id = @id', { id });
@@ -236,6 +271,31 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       sql.run('UPDATE approvals SET push_wish = NULL WHERE project_id = @id AND push_wish IS NOT NULL', { id });
       sql.run("UPDATE approvals SET status = 'expired', decided_at = @at WHERE project_id = @id AND kind = 'push' AND status = 'pending'", { id, at });
       sql.run('UPDATE tasks SET may_push = 0 WHERE project_id = @id AND may_push = 1', { id });
+    },
+    setProjectMain: (id, { state, machineId, epoch }) => {
+      const project = need(read.project(id), 'project', id);
+      if (epoch < project.mainEpoch) throw new OrcError('rule_broken', 'Another computer has decided about this project since then');
+      projectsTable.update(sql, id, { mainState: state, mainMachineId: machineId, mainEpoch: epoch });
+    },
+    setProjectHelpers: (projectId, helpers, at) => {
+      activeProject(projectId);
+      const { mainState, mainEpoch } = need(read.project(projectId), 'project', projectId);
+      if (mainState !== 'here') throw new OrcError('rule_broken', 'Only the computer that decides about a project can share it');
+      const wanted = new Set(helpers.map(({ machineId }) => linkedMachine(machineId).id));
+      for (const { machineId } of read.projectHelpers(projectId)) {
+        if (wanted.has(machineId)) continue;
+        sql.run('DELETE FROM project_machines WHERE project_id = @projectId AND machine_id = @machineId', { projectId, machineId });
+        addForget({ machineId, projectId, taskId: null, epoch: mainEpoch, why: 'unshared', createdAt: at });
+      }
+      for (const { machineId, sendIgnoredFiles } of helpers) {
+        sql.run(
+          `INSERT INTO project_machines (project_id, machine_id, send_ignored, created_at) VALUES (@projectId, @machineId, @sends, @at)
+           ON CONFLICT (project_id, machine_id) DO UPDATE SET send_ignored = excluded.send_ignored`,
+          { projectId, machineId, sends: sendIgnoredFiles ? 1 : 0, at },
+        );
+        // Shared again before it was gone there: then it stays.
+        sql.run('DELETE FROM machine_forgets WHERE machine_id = @machineId AND project_id = @projectId AND task_id IS NULL', { projectId, machineId });
+      }
     },
     setLeadWait: (projectId, reasons) => {
       const wait = waitJson(reasons);
@@ -410,6 +470,10 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       });
       if (state !== from) restartTurnCounts(task.projectId);
     },
+    addTaskMaker: (id, machineId, at) => {
+      if (!tasksTable.update(sql, id, { fromHelper: true, updatedAt: at })) throw missing('task', id);
+      sql.run('INSERT INTO task_makers (task_id, machine_id) VALUES (@id, @machineId) ON CONFLICT DO NOTHING', { id, machineId });
+    },
     setTaskWait: (id, reasons, until) => {
       const task = need(read.task(id), 'task', id);
       if (reasons.length > 0 && !WAITING_STATES.has(task.state)) throw new OrcError('conflict', `A task that is ${task.state} doesn't wait`);
@@ -428,7 +492,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     clearSessionTokens: () => {
       sql.run('UPDATE sessions SET token_hash = NULL WHERE token_hash IS NOT NULL');
     },
-    startTurn: ({ id, sessionId, prompt, setup, startedAt, messageIds }) => {
+    startTurn: ({ id, sessionId, prompt, setup, startedAt, messageIds, machineId }) => {
       const session = need(read.session(sessionId), 'session', sessionId);
       if (session.endedAt !== null) throw new OrcError('conflict', 'This session has ended');
       // The unique index covers one session. An earlier one may have been ended while its agent is
@@ -439,7 +503,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
         { projectId: session.projectId, taskId: session.taskId, role: session.role, sessionId },
       );
       if (other !== undefined) throw new OrcError('conflict', 'A turn of an earlier session for the same work is still running');
-      turnsTable.insert(sql, { id, sessionId, prompt, ...(setup && { setup }), startedAt, state: 'running' });
+      turnsTable.insert(sql, { id, sessionId, prompt, ...(setup && { setup }), ...(machineId && { machineId }), startedAt, state: 'running' });
       for (const messageId of new Set(messageIds)) {
         const marked = sql.run(
           'UPDATE messages SET delivered_turn = @id, attempts = attempts + 1 WHERE id = @messageId AND delivered_turn IS NULL',
@@ -523,7 +587,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       sql
         .all<{ id: Id }>(
           `UPDATE projects AS p SET done_goal_id = goal_id
-           WHERE p.archived_at IS NULL AND p.goal_id IS NOT NULL AND p.done_goal_id IS NOT p.goal_id
+           WHERE p.archived_at IS NULL AND p.main_state = 'here' AND p.goal_id IS NOT NULL AND p.done_goal_id IS NOT p.goal_id
              AND EXISTS (SELECT 1 FROM tasks t WHERE t.project_id = p.id AND t.goal_id = p.goal_id AND t.state IN ('merged','accepted','closed'))
              AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.project_id = p.id AND t.goal_id = p.goal_id AND t.state NOT IN ('merged','accepted','closed','cancelled'))
              -- The Manager may still plan more, or ask something.
@@ -604,11 +668,12 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     createNote: note => {
       if (note.projectId !== null) activeProject(note.projectId);
       if (note.approved) refuseFullNotes(note.projectId);
-      else refuseFullProposals();
+      else refuseFullProposals(note.projectId);
       notesTable.insert(sql, note);
     },
     updateNote: (id, { text, pinned, approved }, at) => {
-      if (approved && !need(read.note(id), 'note', id).approved) refuseFullNotes(null);
+      const note = need(read.note(id), 'note', id);
+      if (approved && !note.approved) refuseFullNotes(note.projectId);
       if (!notesTable.update(sql, id, { text, pinned, approved, updatedAt: at })) throw missing('note', id);
     },
     deleteNote: id => {
@@ -673,6 +738,115 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     revokeDevice: (id, at) => {
       if (need(read.device(id), 'device', id).revokedAt !== null) return false;
       return devicesTable.update(sql, id, { revokedAt: at });
+    },
+
+    // Other computers -------------------------------------------------------
+    pairMachine: machine => {
+      const earlier = read.machine(machine.id);
+      if (!earlier) return machinesTable.insert(sql, machineRowOf({ ...machine, lending: DEFAULT_LENDING }));
+      if (earlier.revokedAt === null) throw new OrcError('conflict', 'This computer is already linked');
+      // The id is made from the key, so another key under it can only be a mistake.
+      if (earlier.pin !== machine.pin) throw new OrcError('conflict', 'Another computer already has this id');
+      machinesTable.update(sql, machine.id, machineRowOf({ ...machine, lending: DEFAULT_LENDING, offer: null, lastSeenAt: null, revokedAt: null, revokedWhy: null }));
+    },
+    updateMachine: (id, patch) => {
+      linkedMachine(id);
+      machinesTable.update(sql, id, machineRowOf(patch));
+    },
+    revokeMachine: (id, why, at) => {
+      if (need(read.machine(id), 'computer', id).revokedAt !== null) return false;
+      machinesTable.update(sql, id, machineRowOf({ lending: DEFAULT_LENDING, offer: null, revokedAt: at, revokedWhy: why }));
+      sql.run(
+        `UPDATE remote_jobs SET state = iif(direction = 'out', 'lost', 'cancelled'), lease_until = NULL, ended_at = @at WHERE machine_id = @id AND ended_at IS NULL`,
+        { id, at },
+      );
+      // Its copies and conversations here stay listed until they are deleted from the disk.
+      for (const table of ['project_machines', 'machine_accounts', 'machine_forgets']) sql.run(`DELETE FROM ${table} WHERE machine_id = @id`, { id });
+      return true;
+    },
+    saveMachineAccounts: (machineId, accounts) => {
+      linkedMachine(machineId);
+      sql.run('DELETE FROM machine_accounts WHERE machine_id = @machineId', { machineId });
+      for (const account of accounts) machineAccountsTable.insert(sql, { ...account, machineId });
+    },
+    addForget,
+    confirmForget: ({ machineId, projectId, taskId, epoch }) => {
+      sql.run('DELETE FROM machine_forgets WHERE machine_id = @machineId AND project_id = @projectId AND task_id IS @taskId AND epoch <= @epoch', {
+        machineId,
+        projectId,
+        taskId,
+        epoch,
+      });
+    },
+
+    createRemoteJob: job => {
+      linkedMachine(job.machineId);
+      remoteJobsTable.insert(sql, job);
+    },
+    updateRemoteJob: (machineId, id, patch) => {
+      const job = openJob(machineId, id);
+      if ((patch.lastSeq ?? job.lastSeq) < job.lastSeq || (patch.sentSeq ?? job.sentSeq) < job.sentSeq) {
+        throw new OrcError('conflict', 'This job is already further');
+      }
+      const { state, turnId, lastSeq, sentSeq, leaseUntil } = { ...job, ...patch };
+      sql.run(
+        `UPDATE remote_jobs SET state = @state, turn_id = @turnId, last_seq = @lastSeq, sent_seq = @sentSeq, lease_until = @leaseUntil
+         WHERE machine_id = @machineId AND id = @id`,
+        { machineId, id, state, turnId, lastSeq, sentSeq, leaseUntil },
+      );
+    },
+    endRemoteJob: (machineId, id, state, at) => {
+      need(read.remoteJob(machineId, id), 'job', id);
+      return (
+        sql.run('UPDATE remote_jobs SET state = @state, lease_until = NULL, ended_at = @at WHERE machine_id = @machineId AND id = @id AND ended_at IS NULL', {
+          machineId,
+          id,
+          state,
+          at,
+        }) > 0
+      );
+    },
+
+    saveProjectCopy: ({ machineId, projectId, name, mainEpoch, roles, lastUsedAt }) => {
+      linkedMachine(machineId);
+      sql.run(
+        `INSERT INTO project_copies (machine_id, project_id, name, main_epoch, roles, last_used_at) VALUES (@machineId, @projectId, @name, @mainEpoch, @roles, @lastUsedAt)
+         ON CONFLICT (machine_id, project_id) DO UPDATE SET name = excluded.name, main_epoch = excluded.main_epoch, roles = excluded.roles, last_used_at = excluded.last_used_at`,
+        { machineId, projectId, name, mainEpoch, roles: JSON.stringify(roles), lastUsedAt },
+      );
+    },
+    deleteProjectCopy: (machineId, projectId) => {
+      sql.run('DELETE FROM lent_sessions WHERE machine_id = @machineId AND project_id = @projectId', { machineId, projectId });
+      sql.run('DELETE FROM project_copies WHERE machine_id = @machineId AND project_id = @projectId', { machineId, projectId });
+    },
+    saveLentSession: session => {
+      linkedMachine(session.machineId);
+      sql.run('DELETE FROM lent_sessions WHERE machine_id = @machineId AND session_id = @sessionId', { machineId: session.machineId, sessionId: session.sessionId });
+      lentSessionsTable.insert(sql, session);
+    },
+    deleteLentSessions: ({ machineId, projectId, taskId }) => {
+      sql.run(`DELETE FROM lent_sessions WHERE machine_id = @machineId AND project_id = @projectId ${taskId === undefined ? '' : 'AND task_id = @taskId'}`, {
+        machineId,
+        projectId,
+        taskId,
+      });
+    },
+
+    createHandover: handover => {
+      linkedMachine(handover.machineId);
+      handoversTable.insert(sql, { ...handover, updatedAt: handover.createdAt });
+    },
+    updateHandover: (id, patch, at) => {
+      const { state } = need(read.handover(id), 'handover', id);
+      if (patch.state !== undefined && !HANDOVER_NEXT[state].includes(patch.state)) {
+        throw new OrcError('illegal_transition', `A handover that is ${state} can't become ${patch.state}`);
+      }
+      handoversTable.update(sql, id, patch, { updatedAt: at });
+    },
+    saveRelease: release => {
+      const { projectId, epoch, handoverId } = release;
+      const known = sql.value('SELECT 1 FROM handover_releases WHERE project_id = @projectId AND epoch = @epoch AND handover_id = @handoverId', { projectId, epoch, handoverId });
+      if (known === undefined) releasesTable.insert(sql, release);
     },
 
     // Events ----------------------------------------------------------------

@@ -7,7 +7,7 @@ import { createRanges, tasksOfCommits, type GraphCommit } from '@orc/core';
 import type { Git, PushResult } from '@orc/git';
 import { MAX_PUSH_COMMITS, OrcError, type ApprovalRecord, type Id, type Ms, type ProjectRecord, type PushChoice, type PushFailure, type PushList, type PushRecord, type PushSetupProblem, type PushView, type PushWhy, type Reader, type Sha, type TaskRecord, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
-import { need, needProject } from '../emit.ts';
+import { need, needMainProject, needProject, startsHere } from '../emit.ts';
 import type { Handler, Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import { redact } from '../redact.ts';
@@ -147,7 +147,7 @@ export const createPushing = ({ store, clock, newId, log }: Core, git: Pick<Git,
     /** Another merge may have landed meanwhile. That one is looked at next. */
     const finish = (job: (w: Writer, at: Ms) => void): void =>
       store.tx(w => {
-        if (w.push(projectId).due !== due || w.project(projectId)?.archivedAt !== null) return;
+        if (w.push(projectId).due !== due || !startsHere(w, projectId)) return;
         w.savePush(projectId, { due: null });
         job(w, clock());
       });
@@ -262,7 +262,7 @@ export const createPushing = ({ store, clock, newId, log }: Core, git: Pick<Git,
     while (!signal.aborted) {
       const project = read.project(projectId);
       const push = read.push(projectId);
-      if (!project || project.archivedAt !== null || !isReady(push, clock())) return;
+      if (!project || !startsHere(read, projectId) || !isReady(push, clock())) return;
       if (push.state === 'wanted') await attempt(project, push, signal);
       else await evaluate(project, push.due as Id);
     }
@@ -273,7 +273,7 @@ export const createPushing = ({ store, clock, newId, log }: Core, git: Pick<Git,
     if (!on) return;
     const now = clock();
     for (const { id } of read.projects()) {
-      if (running.has(id) || (restUntil.get(id) ?? 0) > now || !isReady(read.push(id), now)) continue;
+      if (running.has(id) || !startsHere(read, id) || (restUntil.get(id) ?? 0) > now || !isReady(read.push(id), now)) continue;
       restUntil.delete(id);
       const stop = new AbortController();
       const done = work(id, AbortSignal.any([stop.signal, closing.signal]))
@@ -355,6 +355,7 @@ export const createPushing = ({ store, clock, newId, log }: Core, git: Pick<Git,
     },
     allow: async (taskId, allowed) => {
       const task = needTask(read, taskId);
+      needMainProject(read, task.projectId);
       if (allowed && task.kind === 'report') throw new OrcError('rule_broken', 'This task ends in a report, so there is nothing to push');
       const waits = !allowed || task.state !== 'merged' ? null : await survey(needProject(read, task.projectId));
       store.tx(w => {
@@ -374,7 +375,7 @@ export const createPushing = ({ store, clock, newId, log }: Core, git: Pick<Git,
         return next(request, visitor);
       }
       if (body.remember || body.push) throw new OrcError('rule_broken', 'A push is allowed once, and only as it was shown');
-      needProject(read, projectId);
+      needMainProject(read, projectId);
       if (approval.status !== 'pending') throw new OrcError('expired', 'This request can no longer be answered');
       if (body.headSha !== detail.headSha) throw new OrcError('stale', 'This request is about other commits than those you saw', { headSha: detail.headSha });
       store.tx(w => {
@@ -393,7 +394,7 @@ export const createPushing = ({ store, clock, newId, log }: Core, git: Pick<Git,
     handlers: {
       getPush: ({ params: { id } }) => view(id),
       push: ({ params: { id }, body }) => {
-        needProject(read, id);
+        needMainProject(read, id);
         store.tx(w => {
           const push = w.push(id);
           // Pressed twice, or on two devices.
@@ -408,6 +409,8 @@ export const createPushing = ({ store, clock, newId, log }: Core, git: Pick<Git,
       unsubscribe = store.subscribe(events => {
         for (const event of events) {
           if (event.type === 'project.updated' && event.payload.project.pushPolicy === 'ask') dropAuto(event.payload.project.id);
+          // What another computer decides about now must not go online from here.
+          if (event.type === 'project.updated' && ['arrived', 'elsewhere', 'conflict'].includes(event.payload.project.main?.state ?? 'here')) running.get(event.payload.project.id)?.stop.abort();
           if (event.type === 'project.removed') running.get(event.payload.projectId)?.stop.abort();
         }
         if (events.some(({ type }) => type === 'merge.finished' || type === 'push.changed')) kick();

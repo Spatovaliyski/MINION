@@ -1,6 +1,6 @@
 import { answerKey, askedKey, contactsOf, letteredOptions, OrcError, taskAddress, taskIdOf, type AgentAddress, type Id, type MessageView, type Ms, type QuestionAnswer, type QuestionOption, type QuestionRecord, type QuestionView, type Sender, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
-import { need, needProject } from '../emit.ts';
+import { need, needMainProject } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { openHold, releaseHold } from './holds.ts';
 import { post } from './post.ts';
@@ -122,7 +122,7 @@ export const createQuestions = ({ store, clock, newId }: Core): Questions => {
     },
     handlers: {
       answerQuestion: ({ params: { id }, body }) => {
-        needProject(store.read, need(store.read.question(id), 'question').projectId);
+        needMainProject(store.read, need(store.read.question(id), 'question').projectId);
         return store.tx(w => {
           const question = need(w.question(id), 'question');
           // The first answer counts, so whoever comes later is told that before anything about their own.
