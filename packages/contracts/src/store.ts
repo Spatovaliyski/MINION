@@ -26,7 +26,7 @@ import type {
 import type { DeviceKind } from './access.ts';
 import type { BrainStatus } from './brain.ts';
 import type { Note } from './memory.ts';
-import type { ApprovalDetail } from './approval.ts';
+import type { ApprovalDetail, LeadPart } from './approval.ts';
 import type { CommandRule, RememberedCommand } from './commands.ts';
 import type { EventMap, EventType, StoredEvent } from './events.ts';
 import type { ReviewFlag } from './gates.ts';
@@ -276,6 +276,12 @@ export interface ApprovalRecord {
   status: ApprovalStatus;
   createdAt: Ms;
   decidedAt: Ms | null;
+  /** Left out: the Manager has no part in it. */
+  lead?: LeadPart;
+  /** When it is declined by itself. Left out: never, or the Manager has it still. */
+  ownerUntil?: Ms;
+  /** Only with `denied`: nobody answered until then. */
+  unanswered?: true;
   /** The helper whose agent asks. Left out: here. */
   machineId?: Id;
 }
@@ -527,7 +533,7 @@ export type SessionPatch = Partial<
 export type NewMessage = Omit<MessageRecord, 'deliveredTurn' | 'attempts'>;
 export type NewQuestion = Omit<QuestionRecord, 'answer' | 'answeredAt' | 'askedRole' | 'context' | 'multiple'> & Partial<Pick<QuestionRecord, 'askedRole' | 'context' | 'multiple'>>;
 export type NewHold = Omit<HoldRecord, 'releasedAt'>;
-export type NewApproval = Omit<ApprovalRecord, 'status' | 'decidedAt'>;
+export type NewApproval = Omit<ApprovalRecord, 'status' | 'decidedAt' | 'unanswered'>;
 export type NewGateRun = Omit<GateRunRecord, 'status' | 'exitCode' | 'endedAt'>;
 export type NewDevice = Omit<DeviceRecord, 'lastSeenAt' | 'revokedAt'>;
 
@@ -868,7 +874,9 @@ export interface Writer extends Reader {
 
   createApproval(approval: NewApproval): void;
   /** False when it is no longer pending. The first decision stands. */
-  resolveApproval(id: Id, status: Exclude<ApprovalStatus, 'pending'>, at: Ms): boolean;
+  resolveApproval(id: Id, status: Exclude<ApprovalStatus, 'pending'>, at: Ms, how?: Partial<Pick<ApprovalRecord, 'lead' | 'unanswered'>>): boolean;
+  /** The Manager leaves an open request to the owner, who has until `ownerUntil`. */
+  leaveApproval(id: Id, lead: LeadPart & { did: 'passed_on' | 'no_answer' }, ownerUntil: Ms): void;
   /** For an allowed merge approval. Null: the wish was fulfilled or replaced by a request of its own. */
   setPushWish(approvalId: Id, choice: PushChoice | null): void;
   savePush(projectId: Id, patch: Partial<Omit<PushRecord, 'projectId'>>): void;

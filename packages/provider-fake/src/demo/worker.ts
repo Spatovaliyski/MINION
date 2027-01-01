@@ -74,7 +74,16 @@ const content = async ({ file, subject, isSecondPass, context }: Work): Promise<
   ];
 };
 
-const page = async ({ file, isSecondPass }: Work): Promise<FakeStep[]> => {
+/** Nobody can tell from its text what it would delete. Only asked about, and never run. */
+const clearBuild: FakeStep = {
+  type: 'approval',
+  title: 'Clear the last build',
+  detail: { kind: 'command', command: 'rm -rf "$BUILD_DIR"', cwd: null, shell: 'bash' },
+  allowed: [say('The old build is gone. I can go on.')],
+  denied: [say('I go on without clearing the old build.')],
+};
+
+const page = async ({ file, isSecondPass, context }: Work): Promise<FakeStep[]> => {
   // The first version leaves out something that matters, so that a review has something to find.
   const escape = isSecondPass
     ? "const escape = text => String(text).replace(/[&<>\"']/g, sign => `&#${sign.codePointAt(0)};`);"
@@ -92,6 +101,8 @@ export const renderPage = ({ title, lines }) => {
     isSecondPass ? look('Read', file) : look('Glob', 'src/**/*'),
     think(3000),
     { type: 'write', path: file, content: code },
+    // With full access the Manager decides about it. In the other modes the demo has enough to ask already.
+    ...(context.request.access === 'full' && !isSecondPass ? [clearBuild] : []),
     look('Bash', `node --check ${file}`),
     ...submit(file, isSecondPass ? 'The text is escaped now, and the TODO is gone.' : 'The page renders a heading and a list, and says so when there is nothing to show.'),
   ];

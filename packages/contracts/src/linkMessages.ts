@@ -181,6 +181,11 @@ export const linkMessages = {
       system: machineSystemSchema,
       /** Where it can be reached now. */
       addresses: z.array(linkAddressSchema).max(20),
+      /**
+       * Made anew at each start, and told only to linked computers. Two connections with one key are the same computer on two
+       * ways when this is equal. When it isn't and both are alive, somebody has copied the key.
+       */
+      instance: z.string().regex(/^[0-9a-f]{32}$/),
     }),
   }),
   error: message({

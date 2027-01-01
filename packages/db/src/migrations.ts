@@ -967,6 +967,24 @@ ALTER TABLE notes_new RENAME TO notes;
 CREATE INDEX ix_notes_project ON notes(project_id);
 `;
 
+/**
+ * What the Manager did with a command of a turn with full access, as `LeadPart`. The CHECK is the last lock: no code can give it
+ * a part in anything else than a command that the check was not certain about. The other two are for what such a turn asks the owner:
+ * until when it waits, and that nobody answered. That can only be a no.
+ */
+const LEAD_REQUESTS = `
+ALTER TABLE approvals ADD COLUMN lead TEXT CHECK (lead IS NULL OR coalesce(
+  json_valid(lead) AND task_id IS NOT NULL AND turn_id IS NOT NULL
+  AND detail ->> '$.kind' = 'command' AND detail ->> '$.danger.isCertain' = 0
+  AND CASE lead ->> '$.did'
+    WHEN 'allowed' THEN status = 'allowed'
+    WHEN 'denied' THEN status = 'denied'
+    ELSE lead ->> '$.did' IN (${list('asked', 'passed_on', 'no_answer')}) END, 0));
+ALTER TABLE approvals ADD COLUMN owner_until INTEGER CHECK (owner_until IS NULL OR (task_id IS NOT NULL AND turn_id IS NOT NULL));
+ALTER TABLE approvals ADD COLUMN unanswered INTEGER NOT NULL DEFAULT 0 CHECK (unanswered IN (0, 1) AND (unanswered = 0 OR (status = 'denied' AND owner_until IS NOT NULL)));
+CREATE INDEX ix_approvals_full ON approvals(task_id) WHERE lead IS NOT NULL OR owner_until IS NOT NULL;
+`;
+
 /** How often a check or a merge had to begin again, as JSON (`Setbacks`). Kept over a restart, or a lasting fault would never end. */
 const SETBACKS = `
 ALTER TABLE tasks ADD COLUMN setbacks TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(setbacks));
@@ -995,7 +1013,8 @@ export const migrations: readonly Migration[] = [
   { version: 20, name: 'merge stacks', sql: MERGE_STACKS },
   { version: 21, name: 'turn setup', sql: TURN_SETUP },
   { version: 22, name: 'linked machines', sql: LINKED_MACHINES },
-  { version: 23, name: 'setbacks', sql: SETBACKS },
+  { version: 23, name: 'requests to the Manager', sql: LEAD_REQUESTS },
+  { version: 24, name: 'setbacks', sql: SETBACKS },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

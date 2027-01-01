@@ -24,10 +24,14 @@ const TRUE = der(0x01, Buffer.from([0xff]));
 const ECDSA_WITH_SHA256 = sequence(id('2a8648ce3d040302'));
 const COMMON_NAME = id('550403');
 const SERVER_AUTH = id('2b06010505070301');
+const CLIENT_AUTH = id('2b06010505070302');
 const EXTENSIONS = { subjectKey: id('551d0e'), keyUsage: id('551d0f'), subjectNames: id('551d11'), constraints: id('551d13'), purpose: id('551d25') };
 
-/** Two digits for the year are what the format wants until 2050. */
-const time = (at: Ms) => der(0x17, Buffer.from(`${new Date(at).toISOString().slice(2, 19).replace(/[-:T]/g, '')}Z`));
+/** Two digits for the year are what the format wants until 2050, and four from then on. */
+const time = (at: Ms) => {
+  const digits = `${new Date(at).toISOString().slice(0, 19).replace(/[-:T]/g, '')}Z`;
+  return digits < '2050' ? der(0x17, Buffer.from(digits.slice(2))) : der(0x18, Buffer.from(digits));
+};
 const extension = (name: Buffer, content: Buffer, isCritical = false) => sequence(name, ...(isCritical ? [TRUE] : []), octets(content));
 const subjectName = (name: string) => (isIPv4(name) ? der(0x87, Buffer.from(name.split('.').map(Number))) : der(0x82, Buffer.from(name)));
 
@@ -40,8 +44,9 @@ export interface HomeCertificate {
 /**
  * A certificate that vouches for these names only. It is no authority: whoever steals its key can
  * pretend to be this app, but not a bank, on the PCs that trust it.
+ * `isForLink`: for both ends of a connection between two MINIONs, which go by the key alone and never look at the dates.
  */
-export const makeCertificate = (names: readonly string[], now: Ms): HomeCertificate => {
+export const makeCertificate = (names: readonly string[], now: Ms, { days = VALID_DAYS, isForLink = false } = {}): HomeCertificate => {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const spki = publicKey.export({ type: 'spki', format: 'der' });
   const title = sequence(der(0x31, sequence(COMMON_NAME, der(0x0c, Buffer.from(`MINION on ${names[0] ?? 'this PC'}`)))));
@@ -54,7 +59,7 @@ export const makeCertificate = (names: readonly string[], now: Ms): HomeCertific
     der(0x02, serial),
     ECDSA_WITH_SHA256,
     title,
-    sequence(time(now - BACKDATED_DAYS * DAY_MS), time(now + (VALID_DAYS - BACKDATED_DAYS) * DAY_MS)),
+    sequence(time(now - BACKDATED_DAYS * DAY_MS), time(now + (days - BACKDATED_DAYS) * DAY_MS)),
     title,
     spki,
     der(
@@ -62,7 +67,7 @@ export const makeCertificate = (names: readonly string[], now: Ms): HomeCertific
       sequence(
         extension(EXTENSIONS.constraints, sequence(), true),
         extension(EXTENSIONS.keyUsage, bits(Buffer.from([0x80]), 7), true),
-        extension(EXTENSIONS.purpose, sequence(SERVER_AUTH)),
+        extension(EXTENSIONS.purpose, sequence(SERVER_AUTH, ...(isForLink ? [CLIENT_AUTH] : []))),
         extension(EXTENSIONS.subjectNames, sequence(...names.map(subjectName))),
         extension(EXTENSIONS.subjectKey, octets(createHash('sha1').update(spki).digest())),
       ),

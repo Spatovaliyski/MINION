@@ -12,6 +12,7 @@ import { whyNotUsed } from '../tasks/models.ts';
 import { reportsFor } from '../tasks/reports.ts';
 import { afterEnd, emitTask, isOver, isOwnersTask, isReviewedByOwner, needTask } from '../tasks/steps.ts';
 import type { Tasks } from '../tasks/tasks.ts';
+import type { Approvals } from '../turns/approvals.ts';
 import { boardAnswer, DIFF_PAGE_CHARS, diffAnswer, notesAnswer, searchAnswer, taskAnswer } from './answers.ts';
 import { toolsFor } from './tools.ts';
 
@@ -29,7 +30,7 @@ type Reads = { [N in ReadName]: (caller: Caller, input: ToolInput<N>) => Result 
 type Changes = { [N in ChangeName]: (caller: Caller, input: ToolInput<N>) => Change | Promise<Change> };
 
 /** The tools of agents. What they can reach is decided by the session token, never by an argument. */
-export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: Notes, brain: Pick<Brain, 'search'>, pushing: Pick<Pushing, 'request'>, limits: () => MachineLimits): TeamService => {
+export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: Notes, brain: Pick<Brain, 'search'>, pushing: Pick<Pushing, 'request'>, approvals: Pick<Approvals, 'decideAsLead' | 'unreadByLead'>, limits: () => MachineLimits): TeamService => {
   const { read } = store;
 
   /** Another project's task doesn't exist for whoever calls, and another task of its own doesn't for a worker. */
@@ -152,6 +153,7 @@ export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: N
       tasks.questions.answer(w, questionId, 'lead', answer, at);
       return { result: { questionId, taskId: taskIdOf(question.askedBy), note: 'Its task goes on.' } };
     },
+    answer_request: ({ projectId }, { requestId, decision, reason }) => (w, at) => approvals.decideAsLead(w, projectId, requestId, { decision, reason }, at),
     save_note: ({ projectId, taskId, sessionId }, note) => (w, at) => {
       const { role } = need(w.session(sessionId), 'session');
       const { id, approved } = notes.save(w, { role: w.role(projectId, role)?.title ?? role, projectId, taskId }, note, at);
@@ -245,7 +247,10 @@ export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: N
         ? await (reads[name] as (caller: Caller, input: unknown) => Result | Promise<Result>)(caller, input)
         : // What an agent writes may contain a key it came across.
           change(caller, await (changes[name as ChangeName] as (caller: Caller, input: unknown) => Change | Promise<Change>)(caller, redactDeep(input)), key);
-      const notice = caller.role === 'worker' && !ENDS_TURN.has(name) ? tasks.windDown.notice(read, caller.turnId, clock()) : null;
+      const notice =
+        caller.role === 'worker' && !ENDS_TURN.has(name) ? tasks.windDown.notice(read, caller.turnId, clock())
+        : caller.role === 'lead' ? approvals.unreadByLead(caller)
+        : null;
       return notice === null ? result : { ...result, important: notice };
     },
   };

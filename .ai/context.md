@@ -48,6 +48,10 @@ What each state leads to: "States of a task" in `docs/PLAN.md`, decided in `pack
 
 `store.tx` changes the database and stores events in one transaction → `apps/daemon/src/http/events.ts` sends each event to every page, in order → the hooks of `apps/web` apply it. A page that can't follow gets `resync` and loads everything again.
 
+## How commits reach another computer
+
+`packages/git/src/transfer.ts` packs the commits that the other side lacks (`packCommits`) and takes a pack in (`receiveCommits`), without a remote. A pack first lies in a folder outside the repository, where no other command sees its objects. Git and `packages/git/src/trees.ts` check it there: sizes, names, that nothing is missing and nothing extra came. Then Git locks the ref, the pack moves in, and the ref moves, all or nothing. Commits arrive only under `refs/heads/minion/` or `refs/minion/received/`, never on a branch that is checked out. The caller reads from `transferProblem` what went wrong. Nothing in the daemon uses it yet.
+
 ## Not part of this repository
 
 The agents themselves and what they cost, see `.ai/external.md`. MINION has no server of its own: everything runs on the owner's computer.

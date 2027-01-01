@@ -452,7 +452,8 @@ class Turn implements ThreadListener {
     try {
       const answer = await this.#approve({ turnId, ...question, signal: AbortSignal.any([waiting.signal, this.#signal]) });
       if (answer === 'allow') return { decision: 'accept' };
-      if (danger && !this.#signal.aborted) this.#tell?.(`MINION stopped your last command: ${DANGER_REASONS[danger.why]}, and the owner did not allow it. Do not try the same in another way. Go on without it, and say so in your result if something is left open.`);
+      if (typeof answer === 'object') this.#tell?.(`MINION stopped your last command. ${answer.refused}`);
+      else if (danger && !this.#signal.aborted) this.#tell?.(`MINION stopped your last command: ${DANGER_REASONS[danger.why]}, and the owner did not allow it. Do not try the same in another way. Go on without it, and say so in your result if something is left open.`);
       return refuse(method);
     } finally {
       this.#approvals.delete(id);

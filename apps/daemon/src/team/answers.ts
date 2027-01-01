@@ -1,4 +1,4 @@
-import { isOwnersRole, LEAD_ROLE, letteredOptions, readingApplies, roleAddress, taskIdOf, type AccountState, type AccountView, type AgentRole, type DiffPage, type Id, type MachineLimits, type Ms, type Note, type ProjectSearchHit, type Reader, type ReviewFlag, type Role, type Sha, type TaskView } from '@orc/contracts';
+import { isOwnersRole, isWithLead, LEAD_ROLE, letteredOptions, readingApplies, roleAddress, taskIdOf, type AccountState, type AccountView, type AgentRole, type DiffPage, type Id, type MachineLimits, type Ms, type Note, type ProjectSearchHit, type Reader, type ReviewFlag, type Role, type Sha, type TaskView } from '@orc/contracts';
 import { clockTime } from '@orc/core';
 import { need, needProject } from '../emit.ts';
 import { choicesOf, effortsOf, latestOf, modelFacts } from '../tasks/models.ts';
@@ -36,7 +36,10 @@ const dateOf = (at: Ms): string => new Date(at).toISOString().slice(0, 10);
 /** What a check or merge does or waits for. In a few words, because this is on every board. The reason of a hold is listed with the holds. */
 const checkLine = (read: Reader, task: TaskView, now: Ms): { doing?: string; waitsFor?: string[] } => {
   if (task.state !== 'verifying' && task.state !== 'merging') return {};
-  if (read.pendingApprovals({ taskId: task.id }).length > 0) return { waitsFor: ["the owner's approval of the merge"] };
+  const requests = read.pendingApprovals({ taskId: task.id });
+  if (requests.some(({ detail }) => detail.kind === 'merge')) return { waitsFor: ["the owner's approval of the merge"] };
+  // Its turn is over, and its requests with it. Should one be left, it keeps the merge all the same.
+  if (task.state === 'merging' && requests.length > 0) return { waitsFor: [`the answer of ${requests.some(isWithLead) ? 'the Manager' : 'the owner'} to a request of its agent`] };
   if (holdsOn(read, task, now).length > 0) return { waitsFor: ['its hold, see holds'] };
   const run = read.runningGateRuns().find(({ taskId, sha }) => taskId === task.id || (task.stackTopSha !== null && sha === task.stackTopSha));
   // A gate that has to let another one go first has started as well.

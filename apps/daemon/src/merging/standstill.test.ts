@@ -266,6 +266,26 @@ describe('what a task waits for', () => {
     expect([blocks(id), bench.task(id).setbacks]).toEqual([[], {}]);
   });
 
+  it('is the Manager and not the owner, while a request of its agent is with the Manager', async () => {
+    const [id] = (await inReview([good('one')])) as [Id];
+    const at = Date.now();
+    bench.store.tx(w => {
+      w.createAccount({ id: 'acc', alias: 'Claude', provider: 'claude', auth: 'subscription', homeDir: bench.dir, sandbox: 'ready', createdAt: at });
+      w.createSession({ id: 'session', projectId: PROJECT, taskId: id, role: 'backend', accountId: 'acc', title: 'One', createdAt: at });
+      w.startTurn({ id: 'turn', sessionId: 'session', prompt: 'x', startedAt: at, messageIds: [] });
+      const detail = { kind: 'command', command: 'run "$X"', cwd: null, canRemember: false, danger: { why: 'unknown_target', target: '$X', isCertain: false } } as const;
+      w.createApproval({ id: 'request', projectId: PROJECT, turnId: 'turn', taskId: id, title: 'Run it', detail, lead: { did: 'asked', reason: null }, createdAt: at });
+    });
+    bench.approve(id);
+    expect(onBoard(id)).toMatchObject({ state: 'merging', waitsFor: ['the answer of the Manager to a request of its agent'] });
+    bench.store.tx(w => w.leaveApproval('request', { did: 'passed_on', reason: null }, at + 60_000));
+    expect(onBoard(id)).toMatchObject({ state: 'merging', waitsFor: ['the answer of the owner to a request of its agent'] });
+    bench.store.tx(w => w.resolveApproval('request', 'expired', Date.now()));
+    bench.merging.kick();
+    await bench.inState(id, 'merged');
+    expect([blocks(id), bench.events('hold.created')]).toEqual([[], []]);
+  });
+
   it('is the merge before it, by name, and then it joins the next round', async () => {
     let late: Id;
     const ids = (await inReview([good('one'), good('two')], undefined, duringRound(async () => {

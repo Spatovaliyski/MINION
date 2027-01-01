@@ -170,7 +170,7 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
     }
   };
 
-  /** What keeps it is stored with the task and shown: a hold, or a request that waits for the owner. No turn runs, so that can only be the merge. */
+  /** What keeps it is stored with the task and shown: a hold, or an open request. No turn runs, so that is the owner's approval of the merge. Any other would keep it as well, as in the last look before a merge. */
   const isKept = (task: TaskRecord, now: Ms): boolean => holdsOn(read, task, now).length > 0 || (task.state === 'merging' && read.pendingApprovals({ taskId: task.id }).length > 0);
   const mayMerge = (task: TaskRecord, now: Ms): boolean => !isKept(task, now);
   /** It is tried again in a moment. Until then nobody passes it, or what it has done so far would be for nothing. */

@@ -1,4 +1,5 @@
 import type { Id, Ms, ProviderId } from './common.ts';
+import type { MachineSystem } from './link.ts';
 import type { Editor, FolderEntry } from './opening.ts';
 import type { InstallableName, InstallPhase, InstallProblem, ProgramPackage } from './installing.ts';
 
@@ -84,6 +85,8 @@ export interface Platform {
   /** `~/.minion` unless the caller configured another folder. Contains no spaces of its own. */
   dataDir(): string;
   computerName(): string;
+  /** To tell other computers what this one is, never to decide anything by it. */
+  readonly system: MachineSystem;
   /** What other devices in the same network find this computer by, before ".local". */
   localName(): Promise<string>;
   /** Claude Code can sandbox shell commands here. False on native Windows, where approvals are the only protection. */
