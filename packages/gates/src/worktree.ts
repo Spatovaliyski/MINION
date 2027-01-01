@@ -3,7 +3,7 @@
  * This package can't ask Git, so the daemon hands in what Git says.
  */
 import { appendFileSync } from 'node:fs';
-import { OrcError, type GateDef, type GatesPort, type Sha } from '@orc/contracts';
+import { OrcError, type GateDef, type Sha } from '@orc/contracts';
 import type { GateOptions, GateResult } from './run.ts';
 
 /** `GitPort.head` and `GitPort.status` of the gate's worktree. */
@@ -31,7 +31,7 @@ export const judgeGate = (result: GateResult, before: WorktreeSnapshot, after: W
  * worktree is dirty to begin with or a snapshot can't be taken.
  */
 export const runGateChecked = async (
-  gates: Pick<GatesPort, 'run'>,
+  gates: { run(gate: GateDef, options: GateOptions): Promise<GateResult> },
   gate: GateDef,
   options: GateOptions,
   snapshot: () => Promise<WorktreeSnapshot>,

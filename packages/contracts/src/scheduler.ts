@@ -29,6 +29,8 @@ export const waitCodeSchema = z.enum([
   /** The owner has switched the role off. */
   'role_off',
   'resources',
+  /** Another merge or another exclusive gate comes first. */
+  'queue',
   /** It has to go on, or be checked, on a helper that isn't there now. */
   'machine_offline',
   /** No account of the role is signed in on the helper. */

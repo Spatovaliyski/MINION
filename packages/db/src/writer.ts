@@ -468,6 +468,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       // Wait reasons belong to the state that is left behind.
       tasksTable.update(sql, id, {
         state, correctivePasses, errorCount, nudges, interruptions, mergeRecorded, wait: [], waitUntil: null, updatedAt: at,
+        ...(state !== from && { setbacks: {} }),
       });
       if (state !== from) restartTurnCounts(task.projectId);
     },

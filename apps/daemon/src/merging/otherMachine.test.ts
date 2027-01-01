@@ -127,6 +127,8 @@ describe('work that another computer made', () => {
     bench.merging.kick();
     await sleep(300);
     expect([bench.task(id).state, localRuns(id), existsSync(marker())]).toEqual(['verifying', [], false]);
+    // That it waits is no fault, however often it is asked.
+    expect(bench.task(id)).toMatchObject({ setbacks: {}, wait: [{ code: 'machine_lost' }] });
 
     bench.store.tx(w => w.updateTask(id, { fromHelper: false }, Date.now()));
     changed(id);

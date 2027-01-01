@@ -66,6 +66,9 @@ describe('a project that another computer decides about', () => {
     expect([approved, submitted].map(id => bench.task(id).state)).toEqual(['merging', 'verifying']);
     expect(bench.store.read.gateRuns({ taskId: submitted })).toEqual([]);
     expect(await bench.base()).toBe(before);
+    // While it only moves, both say so. Later nothing may be written here.
+    const why = state === 'moving' ? [{ code: 'handover', text: 'This project is moving to Mac' }] : [];
+    for (const id of [approved, submitted]) expect(bench.task(id)).toMatchObject({ wait: why, setbacks: {} });
     setMain('here');
     bench.merging.kick();
     await bench.inState(approved, 'merged');
@@ -81,6 +84,7 @@ describe('a project that another computer decides about', () => {
     await sleep(300);
     expect(round.ids.map(id => [bench.task(id).state, bench.task(id).mergeRecorded])).toEqual(names.map(() => ['merging', false]));
     expect(await bench.base()).toBe(before);
+    for (const id of round.ids) expect([bench.task(id).setbacks, holdsOf(bench, id)]).toEqual([{}, []]);
     setMain('here');
     bench.merging.kick();
     for (const id of round.ids) await bench.inState(id, 'merged');

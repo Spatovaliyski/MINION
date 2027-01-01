@@ -57,7 +57,8 @@ describe('the update for linked computers', () => {
     open(path).close();
     const added: Record<string, Row> = {
       projects: { main_state: 'here', main_machine_id: null, main_epoch: 1, helper_gates: null },
-      tasks: { machine_id: null, run_epoch: 0, from_helper: 0 },
+      // The last one comes from a later update, which `open` makes as well.
+      tasks: { machine_id: null, run_epoch: 0, from_helper: 0, setbacks: '{}' },
       turns: { machine_id: null },
       gate_runs: { machine_id: null },
       approvals: { machine_id: null, lead: null, owner_until: null, unanswered: 0 },

@@ -65,9 +65,9 @@ export const tasksTable = defineTable<Omit<TaskRecord, 'dependsOn' | 'makers'>>(
   [
     'id', 'projectId', 'role', 'kind', 'title', 'brief', 'acceptance', 'state', 'priority', 'model', 'effort', 'planAfter', 'leadReviews', 'mayPush', 'correctivePasses',
     'errorCount', 'nudges', 'interruptions', 'mergeRecorded', 'notBefore', 'branch', 'worktree', 'baseSha', 'headSha', 'submission', 'mergeSha',
-    'mergeBaseSha', 'stackSha', 'stackBaseSha', 'stackTopSha', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'machineId', 'runEpoch', 'fromHelper', 'createdAt', 'updatedAt',
+    'mergeBaseSha', 'stackSha', 'stackBaseSha', 'stackTopSha', 'setbacks', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'machineId', 'runEpoch', 'fromHelper', 'createdAt', 'updatedAt',
   ],
-  { json: ['submission', 'flags', 'handoff', 'wait'], bool: ['mergeRecorded', 'planAfter', 'leadReviews', 'mayPush', 'fromHelper'] },
+  { json: ['submission', 'setbacks', 'flags', 'handoff', 'wait'], bool: ['mergeRecorded', 'planAfter', 'leadReviews', 'mayPush', 'fromHelper'] },
 );
 
 export const sessionsTable = defineTable<SessionRecord>(

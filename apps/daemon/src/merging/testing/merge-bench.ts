@@ -17,6 +17,7 @@ import { makeRepo, testPlatform } from '../../testing/bench.ts';
 import { runGit } from '../../testing/git.ts';
 import { createApprovals } from '../../turns/approvals.ts';
 import { createPushing, type Pushing } from '../../pushing/pushing.ts';
+import type { Timing } from '../jobs.ts';
 import { createMerging, type Merging } from '../merging.ts';
 
 export const PROJECT = 'project-1';
@@ -52,12 +53,13 @@ export interface RunOptions {
   /** For tests that look at or replace single Git calls. */
   wrapGit?: (git: Git) => Git;
   wrapGates?: (gates: Gates) => Gates;
+  timing?: Partial<Timing>;
 }
 
 const plenty: MachineLimits = { leadSlots: 2, workerSlots: 3, resourceBlock: null };
 
 /** The parts as app.ts puts them together, on an existing data folder. */
-export const openMerging = (dir: string, { platform = testPlatform(path.join(dir, 'data')), limits = () => plenty, clock = Date.now, wrapStore = store => store, wrapGit = git => git, wrapGates = gates => gates }: RunOptions = {}): MergingRun => {
+export const openMerging = (dir: string, { platform = testPlatform(path.join(dir, 'data')), limits = () => plenty, clock = Date.now, wrapStore = store => store, wrapGit = git => git, wrapGates = gates => gates, timing = {} }: RunOptions = {}): MergingRun => {
   const dataDir = path.join(dir, 'data');
   mkdirSync(dataDir, { recursive: true });
   const store = wrapStore(openStore(path.join(dataDir, `${APP_SLUG}.db`), { onSubscriberError: error => console.error(describeError(error)) }));
@@ -71,7 +73,7 @@ export const openMerging = (dir: string, { platform = testPlatform(path.join(dir
   const git = wrapGit(createGit({ platform }));
   const gates = wrapGates(createGates({ platform, lockPath: path.join(dir, 'exclusive.lock') }));
   const committed = createCommittedFiles({ platform });
-  const merging = createMerging({ core, git, committed, gates, readConfig: createConfigReader(git, gates), limits });
+  const merging = createMerging({ core, git, committed, gates, readConfig: createConfigReader(git, gates), limits, timing });
   const pushing = createPushing(core, git);
   return {
     store,
