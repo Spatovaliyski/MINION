@@ -29,23 +29,27 @@ import { cutStart } from '../tasks/text.ts';
 import { shortName, type Copies, type CopyPlace } from './copies.ts';
 import type { Helping } from './helping.ts';
 import type { JobRef, Jobs } from './jobs.ts';
-import { accountKeyOf } from './lending.ts';
 import { failureOf, jobFailure } from './problems.ts';
 import type { Sessions } from './sessions.ts';
+import type { TasksHere } from './tasksHere.ts';
 
 /** Less than a message holds. */
 const MAX_TAIL = 50_000;
 
-/** What this computer checks for others. Each check is a job that its main has offered and this computer has accepted. */
+/**
+ * The jobs that this computer has accepted from others, and the checks among them. An agent's work itself is up to `tasksHere.ts`; that
+ * a job begins, ends, and outlives a broken connection for a while is the same for both.
+ */
 export interface ChecksHere {
-  /** The connection to this main is gone. Its checks go on for a while, and then they end. */
+  /** The connection to this main is gone. Its work goes on for a while, and then it ends. */
   cut(machineId: Id): void;
   /** It is there, perhaps again: it hears what goes on here for it, and then what it has missed. */
   ready(machineId: Id): void;
   /** What a crash has left. Its programs have been ended by then. */
   start(): void;
-  /** Ends all of it and tells whoever it was for. Resolves when none of its programs runs any more. */
+  /** Ends all of it and tells whoever it was for. Nothing new is accepted until `takeAgain`. Resolves when none of its programs runs any more. */
   endAll(): Promise<void>;
+  takeAgain(): void;
   /** Resolves when nothing is being deleted any more either. */
   settled(): Promise<void>;
 }
@@ -58,6 +62,7 @@ export interface ChecksHereParts {
   jobs: Jobs;
   copies: Copies;
   helping: Helping;
+  agents: Pick<TasksHere, 'accountFor' | 'idle' | 'isBusy' | 'go' | 'cut'>;
   limits(): MachineLimits;
   /** How long a main may be away. By then it has given the work up as well. */
   graceMs: Ms;
@@ -83,15 +88,19 @@ interface Running {
 
 const keyOf = ({ machineId, jobId }: JobRef): string => `${machineId}/${jobId}`;
 
-export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, helping, limits, graceMs, onChange }: ChecksHereParts): ChecksHere => {
+export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, helping, agents, limits, graceMs, onChange }: ChecksHereParts): ChecksHere => {
   const { store, clock, newId, log, platform } = core;
   const setUp = createPreparation({ platform, git });
   const running = new Map<string, Running>();
   const late = new Map<Id, NodeJS.Timeout>();
   /** With the folders that are deleted afterwards. */
   const works = new Set<Promise<void>>();
+  /** A main that hears that its work is back gives it out again at once. */
+  let isEnding = false;
 
-  const checksFor = (machineId?: Id): RemoteJobRecord[] => store.read.openRemoteJobs({ direction: 'in', ...(machineId !== undefined && { machineId }) }).filter(({ kind }) => kind === 'check');
+  const jobsFor = (machineId?: Id): RemoteJobRecord[] => store.read.openRemoteJobs({ direction: 'in', ...(machineId !== undefined && { machineId }) });
+  /** Whether everything of it was done before it ended. */
+  const isDone = ({ machineId, id: jobId, kind }: RemoteJobRecord): boolean => (kind === 'check' ? running.get(keyOf({ machineId, jobId }))?.end != null : !agents.isBusy({ machineId, jobId }));
   const tell = (machineId: Id, message: LinkMessage): void => {
     try {
       sessions.send(machineId, message);
@@ -101,7 +110,7 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
   };
   const end = (ended: readonly RemoteJobRecord[]): void => {
     if (ended.length === 0) return;
-    store.tx(w => ended.forEach(({ machineId, id }) => w.endRemoteJob(machineId, id, running.get(keyOf({ machineId, jobId: id }))?.end ? 'done' : 'cancelled', clock())));
+    store.tx(w => ended.forEach(job => w.endRemoteJob(job.machineId, job.id, isDone(job) ? 'done' : 'cancelled', clock())));
     // That stops their programs.
     jobs.look();
   };
@@ -109,7 +118,7 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
   // Accepting ---------------------------------------------------------------------
 
   /** What `refusalOf` can't know. Nothing here can be changed from another computer. */
-  const whyNot = (machineId: Id, { projectId, mainEpoch, work }: LinkMessage<'job.offer'>): { why: JobRefusal } | { accountId: Id | null } => {
+  const whyNot = (machineId: Id, { projectId, mainEpoch, work, full }: LinkMessage<'job.offer'>): { why: JobRefusal } | { accountId: Id | null } => {
     const { read } = store;
     const machine = read.machine(machineId)!;
     const all = read.openRemoteJobs({ direction: 'in' });
@@ -117,11 +126,9 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
     if (read.projectCopies(machineId).find(copy => copy.projectId === projectId)?.mainEpoch !== mainEpoch) return { why: 'project' };
     if (own.length >= LINK_MAX_OPEN_JOBS) return { why: 'busy' };
     if (own.length >= machine.lending.slots || all.length >= read.settings().machine.linkSlots) return { why: 'slots' };
-    if (limits().resourceBlock) return { why: 'busy' };
+    if (isEnding || limits().resourceBlock) return { why: 'busy' };
     if (work.kind === 'check') return { accountId: null };
-    const account = read.accounts().find(one => one.enabled && machine.lending.accounts.includes(one.id) && accountKeyOf(one) === work.accountKey);
-    // Nothing here runs the agents of others yet, and a job that nobody works on would only keep its slot.
-    return account ? { why: 'busy' } : { why: 'account' };
+    return agents.accountFor(machineId, work, full);
   };
 
   // The kind of work and the project were checked with the message.
@@ -151,11 +158,11 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
     check?.stop.abort(new OrcError('stale', 'This work is no longer wanted'));
     onChange(ref.machineId);
     // Only then, because the main may begin it again itself as soon as it hears this.
-    void (check?.quiet ?? Promise.resolve()).then(() => tell(ref.machineId, linkMessage('job.gone', { jobId: ref.jobId, epoch })));
+    void Promise.all([check?.quiet, agents.idle(ref)]).then(() => tell(ref.machineId, linkMessage('job.gone', { jobId: ref.jobId, epoch })));
   };
-  const endOne = (machineId: Id, { jobId }: { jobId: Id }): void => end(checksFor(machineId).filter(({ id }) => id === jobId));
+  const endOne = (machineId: Id, { jobId }: { jobId: Id }): void => end(jobsFor(machineId).filter(({ id }) => id === jobId));
   sessions.receive('job.cancel', endOne);
-  sessions.receive('check.stop', endOne);
+  sessions.receive('check.stop', (machineId, message) => (store.read.remoteJob(machineId, message.jobId)?.kind === 'check' ? endOne(machineId, message) : 'forbidden'));
   jobs.onGone(({ machineId, jobId }) => endOne(machineId, { jobId }));
 
   // Running -----------------------------------------------------------------------
@@ -307,6 +314,8 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
   // Coming and going --------------------------------------------------------------
 
   sessions.receive('job.go', (machineId, { jobId, epoch, from }) => {
+    const job = store.read.remoteJob(machineId, jobId);
+    if (job && job.kind !== 'check') return agents.go({ machineId, jobId }, from);
     const check = running.get(keyOf({ machineId, jobId }));
     if (!check) {
       // Between two steps of a transfer, which begins again by itself. Otherwise `check.run` was lost on the way.
@@ -320,10 +329,10 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
   });
 
   const isWaitingFor = (machineId: Id): void => {
-    if (late.has(machineId) || checksFor(machineId).length === 0) return;
+    if (late.has(machineId) || jobsFor(machineId).length === 0) return;
     const timer = setTimeout(() => {
       late.delete(machineId);
-      end(checksFor(machineId));
+      end(jobsFor(machineId));
     }, graceMs);
     late.set(machineId, timer);
   };
@@ -334,22 +343,26 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
 
   return {
     cut: machineId => {
+      agents.cut(machineId);
       for (const check of running.values()) if (check.ref.machineId === machineId) check.isHeard = false;
       isWaitingFor(machineId);
     },
     ready: machineId => {
       isBack(machineId);
+      agents.cut(machineId);
       for (const check of running.values()) if (check.ref.machineId === machineId) check.isHeard = false;
       const open = store.read.openRemoteJobs({ machineId, direction: 'in' }).slice(0, LINK_MAX_OPEN_JOBS);
       tell(machineId, linkMessage('resume', { jobs: open.map(({ id, epoch, lastSeq }) => ({ jobId: id, epoch, acked: lastSeq })) }));
     },
-    start: () => end(checksFor()),
+    start: () => end(jobsFor()),
+    takeAgain: () => void (isEnding = false),
     endAll: async () => {
+      isEnding = true;
       const all = [...running.values()];
-      const ended = checksFor();
+      const ended = jobsFor();
       end(ended);
       for (const machineId of [...late.keys()]) isBack(machineId);
-      await Promise.all(all.map(({ quiet }) => quiet));
+      await Promise.all([...all.map(({ quiet }) => quiet), ...ended.map(({ machineId, id: jobId }) => agents.idle({ machineId, jobId }))]);
       // `over` tells their mains in a later step.
       await new Promise(resolve => setImmediate(resolve));
     },

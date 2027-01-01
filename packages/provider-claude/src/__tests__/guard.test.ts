@@ -24,8 +24,8 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const check = async (tool: string, input: unknown, access: TurnAccess = 'write', cwd = root) =>
-  (await checkToolCall({ access, root, accountDir, dataDir, tempDir, checkCommand: () => null }, tool, input, cwd))?.decision ?? 'pass';
+const check = async (tool: string, input: unknown, access: TurnAccess = 'write', cwd = root, isLent = false) =>
+  (await checkToolCall({ access, isLent, root, accountDir, dataDir, tempDir, checkCommand: () => null }, tool, input, cwd))?.decision ?? 'pass';
 
 describe('the to-do list', () => {
   const todos = { todos: [{ content: 'Read', status: 'pending', activeForm: 'Reading' }] };
@@ -93,6 +93,30 @@ describe('writing files', () => {
 
   it('is not possible at all with read access', async () => {
     for (const tool of ['Write', 'Edit', 'Bash', 'PowerShell']) expect(await check(tool, { file_path: 'a', command: 'ls' }, 'read')).toBe('deny');
+  });
+});
+
+describe('a turn for another computer', () => {
+  /** As Claude Code names the folder of a conversation. */
+  const keptFor = (folder: string): string => folder.replace(/[^a-zA-Z0-9]/g, '-');
+  const look = (tool: string, input: unknown, access: TurnAccess = 'write') => check(tool, input, access, root, true);
+
+  it('reads and writes in its own folder, and reads what is kept for it', async () => {
+    for (const path of ['src/a.ts', join(root, 'src/a.ts')]) for (const tool of ['Read', 'Write']) expect([path, await look(tool, { file_path: path })]).toEqual([path, 'pass']);
+    for (const path of [join(accountDir, 'projects', keptFor(root), 'x.jsonl'), join(tempDir, 'claude', keptFor(root), 'tasks', 'x.output')]) {
+      expect([path, await look('Read', { file_path: path })]).toEqual([path, 'pass']);
+      expect([path, await look('Write', { file_path: path })]).toEqual([path, 'deny']);
+    }
+  });
+
+  it('reads nothing else, also with full access: no conversation of somebody else, no login and no file of the owner', async () => {
+    const paths = [
+      join(accountDir, 'projects', keptFor(join(dir, 'work-other')), 'x.jsonl'), join(accountDir, 'projects'), join(accountDir, '.credentials.json'), join(tempDir, 'claude', 'other', 'x.output'),
+      join(dataDir, 'worktrees', 'next', 'a.ts'), join(dataDir, 'link-identity.json'), join(dir, 'outside', 'a'), 'link/a', join(accountDir, 'projects', keptFor(root), '..', 'other', 'x'), '~/x',
+    ];
+    for (const access of ['read', 'write', 'full'] as const) for (const path of paths) expect([path, await look('Read', { file_path: path }, access)]).toEqual([path, 'deny']);
+    for (const tool of ['Grep', 'Glob']) expect(await look(tool, { pattern: 'x', path: join(accountDir, 'projects') })).toBe('deny');
+    expect(await look('Write', { file_path: join(dir, 'x') }, 'full')).toBe('deny');
   });
 });
 

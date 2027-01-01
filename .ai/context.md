@@ -59,7 +59,17 @@ The daemon does this in `apps/daemon/src/link`, only for a job that both compute
 
 `apps/daemon/src/merging/checks.ts` decides where the gates before the review run. Those that the project lends out (`helperGates`) go to a helper first when one has room, and the rest runs here. When no helper can, and always before a merge, all of them run here. What a helper made runs nowhere but on helpers until it is approved.
 
-`link/checksThere.ts` is the main: it offers a check, sends the commits and hears the results, and `merging/checkThere.ts` stores them as gate runs with the computer's id. `link/checksHere.ts` is the helper: it accepts only what its owner lends, runs the gates in a folder for this check alone, and ends their programs as soon as the job is over for whatever reason. When the connection breaks, the helper goes on for `HELPER_GRACE_MS`, and the main waits a little longer before it runs the check itself, so it never runs on both. After a restart of the main, its open run stays open and goes on if the helper still has the job. So far a helper refuses agent tasks.
+`link/checksThere.ts` is the main: it offers a check, sends the commits and hears the results, and `merging/checkThere.ts` stores them as gate runs with the computer's id. `link/checksHere.ts` is the helper: it accepts only what its owner lends, runs the gates in a folder for this check alone, and ends their programs as soon as the job is over for whatever reason. When the connection breaks, the helper goes on for `HELPER_GRACE_MS`, and the main waits a little longer before it runs the check itself, so it never runs on both. After a restart of the main, its open run stays open and goes on if the helper still has the job.
+
+## How a helper works on tasks
+
+`packages/core/src/schedule.ts` chooses the computer together with the account. It knows the connected helpers from `MachineLimits.helpers`. This computer comes first, and a task stays where its folder and conversation are. An account counts its turns on all computers.
+
+`apps/daemon/src/places.ts` is where the local way and the way over the link part: `tasks/worker.ts` and `turns/runner.ts` ask it for the workspace and the providers of a task's computer. `link/tasksThere.ts` is the main's side. To the runner it looks like a provider, and everything a helper says about tools, requests and events is checked there against the main's own records. `link/tasksHere.ts` is the helper's side. It runs the agent with the helper's own account and command check, and gives it a token that only that file knows, so its team tools reach nothing but the main of the job. `link/outbox.ts` keeps what was not confirmed while the connection is gone.
+
+Each turn there is one job with its own `runEpoch`, made in the transaction that starts the task and ended in the step that leaves `running`. So nothing that arrives late can count. `NotThere` says that the helper is gone: the task gets a handoff and is released (`release` in `tasks/steps.ts`). Without commits from a helper it is back in the queue. With them (`fromHelper`) it waits for a helper that may go on with them, or for the owner's `continueHere`. `NotNow` says that the app closes first, and the next start goes on.
+
+What a helper hears or an agent there reads never names another computer, and never has notes for all projects.
 
 ## Not part of this repository
 

@@ -59,6 +59,25 @@ export const withdrawFromLead = (w: Writer, projectId: Id, isSettled: (message: 
 export const withdrawReview = (w: Writer, { id, projectId }: Pick<TaskRecord, 'id' | 'projectId'>, at: Ms): void =>
   withdrawFromLead(w, projectId, ({ taskId, idempotencyKey }) => taskId === id && idempotencyKey.startsWith(REVIEW_KEY), at);
 
+/** Has the helper delete the folder and the conversation of a task. It is asked again at each connection until it has. */
+const forgetThere = (w: Writer, { id, projectId, machineId, runEpoch }: TaskRecord, at: Ms): void => {
+  if (machineId === null || w.machine(machineId)?.revokedAt !== null) return;
+  w.addForget({ machineId, projectId, taskId: id, epoch: runEpoch, why: null, createdAt: at });
+};
+
+/**
+ * Ends the tie between a task and the helper that had it: what that one still does for it can never count again. The next
+ * turn begins a new conversation, from the handoff. Commits stay what they are, see `TaskRecord.fromHelper`.
+ */
+export const release = (w: Writer, id: Id, at: Ms): void => {
+  const task = need(w.task(id), 'task');
+  if (task.machineId === null) return;
+  forgetThere(w, task, at);
+  endTaskSession(w, id, at);
+  w.updateTask(id, { machineId: null, runEpoch: task.runEpoch + 1 }, at);
+  emitTask(w, id, at);
+};
+
 /**
  * The only way a task changes state here. `patch` and `endSession` belong to the same step, so that
  * the event carries the finished picture. Returns what the caller still has to do; holds are done.
@@ -71,6 +90,11 @@ export const step = (w: Writer, id: Id, event: TaskEvent, at: Ms, { patch, endSe
   if (patch) w.updateTask(id, patch, at);
   if (endSession) endTaskSession(w, id, at);
   if (task.state === 'review' && result.next.state !== 'review') withdrawReview(w, task, at);
+  if (task.state === 'running' && result.next.state !== 'running') {
+    // One turn there, one job. Whatever comes of it from now on counts for nothing.
+    for (const job of w.openRemoteJobs({ direction: 'out', taskId: id })) if (job.kind !== 'check') w.endRemoteJob(job.machineId, job.id, event.t === 'cancelled' ? 'cancelled' : 'done', at);
+  }
+  if (isOver(result.next)) forgetThere(w, need(w.task(id), 'task'), at);
   if (result.effects.some(effect => effect.e === 'release_holds')) {
     for (const hold of w.activeHolds({ taskId: id }, at)) if (hold.taskId === id) releaseHold(w, hold.id, 'system', at);
   }

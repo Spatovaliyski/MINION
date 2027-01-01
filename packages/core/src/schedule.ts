@@ -163,7 +163,7 @@ const nowhere = ({ machineId, makers = [] }: Candidate, machines: SchedulerInput
     const helper = machines?.get(machineId);
     return { code: 'machine_offline', text: helper ? `${helper.name} doesn't take this work now` : 'The computer that has this task is not connected', until: null, machineId };
   }
-  const text = 'Made on another computer and not approved yet. Waits for a computer that may go on with it';
+  const text = 'Made on another computer and not approved yet. Waits for a computer that may go on with it, or until the owner lets it go on here';
   return { code: 'machine_lost', text, until: null, ...(makers[0] !== undefined && { machineId: makers[0] }) };
 };
 

@@ -1,19 +1,23 @@
 import type { HookInput } from '@anthropic-ai/claude-agent-sdk';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { ApprovalRequest } from '@orc/contracts';
-import { turnOptions, type TurnLaunch } from '../session.ts';
+import { appSecrets, turnOptions, type TurnLaunch } from '../session.ts';
 
 const createCalls = (mcp: TurnLaunch['request']['mcp'] = { url: '', token: '' }) => {
   const asked: ApprovalRequest[] = [];
   const abort = new AbortController();
-  const options = turnOptions({
+  const launch: TurnLaunch = {
     exe: '', env: {}, child: {} as TurnLaunch['child'], abort, commandSandbox: false, dataDir: '/data', tempDir: '/data/temp', checkCommand: () => null,
     approve: async request => (asked.push(request), 'deny'),
     request: {
       turnId: 'turn', cwd: '/work', prompt: '', instructions: '', access: 'write', env: {}, signal: abort.signal,
       account: { id: 'a', provider: 'claude', auth: 'subscription', homeDir: '/home' }, mcp,
     },
-  });
+  };
+  const options = turnOptions(launch);
   const hook = async (name: 'PreToolUse' | 'PostToolUse' | 'PostToolUseFailure', id: string, cwd: string) => {
     const input = { hook_event_name: name, tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: id, cwd } as HookInput;
     for (const { hooks } of options.hooks?.[name] ?? []) for (const call of hooks) await call(input, id, { signal: abort.signal });
@@ -23,7 +27,7 @@ const createCalls = (mcp: TurnLaunch['request']['mcp'] = { url: '', token: '' })
     const detail = asked.at(-1)!.detail;
     return detail.kind === 'command' ? detail.cwd : undefined;
   };
-  return { options, asked, hook, folderAsked };
+  return { launch, options, asked, hook, folderAsked };
 };
 
 it('gives every question the folder of its own call', async () => {
@@ -52,4 +56,21 @@ it('refuses every tool in a turn that only answers, without asking anybody', asy
     expect(await options.canUseTool!(tool, {}, { signal, toolUseID: tool, requestId: tool })).toMatchObject({ behavior: 'deny' });
   }
   expect(asked).toEqual([]);
+});
+
+it('keeps every key and login of the app from the commands of an agent, except what it needs of its own account', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'orc-secrets-'));
+  const at = (...names: string[]) => join(dataDir, ...names);
+  try {
+    for (const name of ['mine', 'other', 'third']) mkdirSync(at('accounts', name), { recursive: true });
+    const denied = appSecrets(dataDir, { homeDir: at('accounts', 'mine') });
+    expect(denied.toSorted()).toEqual([at('accounts', 'other'), at('accounts', 'third'), at('home-network.json'), at('link-identity.json'), ...['', '-shm', '-wal'].map(end => at(`minion.db${end}`))].toSorted());
+
+    const { request, ...launch } = createCalls().launch;
+    const { sandbox } = turnOptions({ ...launch, request: { ...request, account: { ...request.account, homeDir: at('accounts', 'mine') } }, commandSandbox: true, dataDir });
+    expect(sandbox?.filesystem?.denyRead).toEqual(expect.arrayContaining(denied));
+    expect(sandbox?.filesystem?.denyRead).not.toContain(at('accounts', 'mine'));
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true });
+  }
 });

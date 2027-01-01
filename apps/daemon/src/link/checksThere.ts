@@ -92,6 +92,8 @@ export interface ChecksThereParts {
   /** Longer than the helper goes on by itself, so that no check ever runs on both. */
   graceMs: Ms;
   onChange(machineId: Id): void;
+  /** What a helper still has of everything it was given, as it says at each connection. */
+  onResume(machineId: Id, jobs: LinkMessage<'resume'>['jobs']): void;
 }
 
 interface Out {
@@ -106,7 +108,7 @@ interface Out {
 
 const keyOf = ({ machineId, jobId }: JobRef): string => `${machineId}/${jobId}`;
 
-export const createChecksThere = ({ core, sessions, jobs, sharing, answerMs, graceMs, onChange }: ChecksThereParts): ChecksThere => {
+export const createChecksThere = ({ core, sessions, jobs, sharing, answerMs, graceMs, onChange, onResume }: ChecksThereParts): ChecksThere => {
   const { store, clock, newId, log } = core;
   const outs = new Map<string, Out>();
   /** Since when, and whether its next offer ends that. */
@@ -258,6 +260,7 @@ export const createChecksThere = ({ core, sessions, jobs, sharing, answerMs, gra
       // One whose commits are still on their way begins again by itself, or fails there.
       else if (out.running) lose(out);
     }
+    onResume(machineId, listed);
   });
 
   // Giving work away -----------------------------------------------------------------

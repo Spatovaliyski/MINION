@@ -93,7 +93,10 @@ export const readWorkers = (sql: Sql): Map<Id, number> =>
     `WITH busy AS (
        SELECT s.account_id, s.id FROM turns r JOIN sessions s ON s.id = r.session_id WHERE r.state = 'running' AND s.task_id IS NOT NULL
        UNION
-       SELECT s.account_id, s.id FROM tasks t JOIN sessions s ON s.task_id = t.id AND s.ended_at IS NULL WHERE t.state = 'running')
+       SELECT s.account_id, s.id FROM tasks t JOIN sessions s ON s.task_id = t.id AND s.ended_at IS NULL WHERE t.state = 'running'
+       -- What an agent does here for another main counts on its account as well.
+       UNION ALL
+       SELECT account_id, id FROM remote_jobs WHERE direction = 'in' AND state = 'running' AND account_id IS NOT NULL)
      SELECT account_id AS accountId, count(*) AS running FROM busy GROUP BY account_id`,
   );
 

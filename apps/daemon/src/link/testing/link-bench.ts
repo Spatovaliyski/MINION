@@ -7,10 +7,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import tls, { type TLSSocket } from 'node:tls';
 import { LINK_FRAME, LINK_PROTOCOL, type Id, type LinkMessage, type LinkPairing, type LinkState, type Log, type MachineView } from '@orc/contracts';
-import { createFakeProvider } from '@orc/provider-fake';
+import { createFakeProvider, type FakeProvider, type FakeScript } from '@orc/provider-fake';
 import { startApp, type App } from '../../app.ts';
 import { makeCertificate } from '../../home/certificate.ts';
 import { pairLocal, testPlatform, waitFor, type Browser } from '../../testing/bench.ts';
+import { createDangerCheck } from '../../turns/danger.ts';
 import { frameOf } from '../frames.ts';
 import { machineIdOf, pinOf } from '../identity.ts';
 import type { LinkOptions } from '../link.ts';
@@ -33,6 +34,10 @@ export interface Computer {
   log: string[];
   /** Added to its clock. */
   clock: { offset: number };
+  /** What the agents that run on it do. The first that fits. Can be changed before a turn. */
+  scripts: FakeScript[];
+  /** Its agents. New ones after `restart`. */
+  fakes: Record<'claude' | 'codex', FakeProvider>;
   options: LinkOptions;
   /** Whether it keeps itself from sleeping. */
   isAwake(): boolean;
@@ -73,12 +78,15 @@ export const startComputer = async (name: string, link: LinkOptions = {}, { isOn
     awake++;
     return () => void awake--;
   };
-  const computer = { name, dataDir, log, clock, options, isAwake: () => awake > 0 } as Computer;
+  const scripts: FakeScript[] = [];
+  const computer = { name, dataDir, log, clock, scripts, options, isAwake: () => awake > 0 } as Computer;
   const start = async () => {
-    const fake = (provider: 'claude' | 'codex') => createFakeProvider({ provider, scripts: [], signedInByDefault: true });
+    const platform = { ...testPlatform(dataDir), keepAwake };
+    const fake = (provider: 'claude' | 'codex') => createFakeProvider({ provider, scripts, signedInByDefault: true, checkCommand: createDangerCheck({ platform, dataDir }) });
+    computer.fakes = { claude: fake('claude'), codex: fake('codex') };
     computer.app = await startApp(
       { port: 0, webPort: null, dataDir, demo: false, open: 'none', webDist: path.join(dir, 'dist') },
-      { platform: { ...testPlatform(dataDir), keepAwake }, providers: () => ({ claude: fake('claude'), codex: fake('codex') }), log: write, clock: () => Date.now() + clock.offset, link: options },
+      { platform, providers: () => computer.fakes, log: write, clock: () => Date.now() + clock.offset, link: options },
     );
     computer.browser = await pairLocal(computer.app);
   };
@@ -118,12 +126,24 @@ export const stopComputers = async (): Promise<void> => {
   await Promise.all(all.map(({ dataDir }) => rm(path.dirname(dataDir), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })));
 };
 
+/** What a computer knows of its tasks and has logged last, for a test that waited in vain. */
+const storyOf = ({ name, app, log, fakes }: Computer): string[] => {
+  try {
+    const tasks = app.store.read.tasks({}).map(({ title, state, machineId, runEpoch, wait, lastError }) => `${name}: "${title}" ${state} ${machineId ?? 'here'} ${runEpoch} ${lastError ?? ''} ${wait.map(({ text }) => text).join(', ')}`);
+    const jobs = app.store.read.openRemoteJobs({}).map(({ id, direction, kind, state, turnId, sentSeq, lastSeq }) => `${name}: job ${id} ${direction} ${kind} ${state} turn ${turnId} sent ${sentSeq} heard ${lastSeq}`);
+    const agents = [...fakes.claude.turns, ...fakes.codex.turns].map(({ script, done, request }) => `${name}: agent "${script}" ${done?.outcome ?? 'at work'} ${request.cwd}`);
+    return [...tasks, ...jobs, ...agents, ...log.slice(-6).map(line => `${name}: ${line}`)];
+  } catch {
+    return [`${name} is stopped`];
+  }
+};
+
 export const eventually = async <T>(what: string, read: () => Promise<T | null | undefined | false>): Promise<T> => {
   const end = Date.now() + 20_000;
   for (;;) {
     const value = await read().catch(() => null);
     if (value) return value;
-    if (Date.now() > end) throw new Error(`Waited for ${what}`);
+    if (Date.now() > end) throw new Error([`Waited for ${what}`, ...running.flatMap(storyOf)].join('\n'));
     await new Promise(resolve => setTimeout(resolve, 20));
   }
 };

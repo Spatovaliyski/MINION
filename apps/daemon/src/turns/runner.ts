@@ -12,8 +12,7 @@ import {
   type Id,
   type Ms,
   type PictureRecord,
-  type ProviderAdapter,
-  type ProviderId,
+
   type SessionRecord,
   type TurnAccess,
   type TurnOutcome,
@@ -24,7 +23,7 @@ import type { Core } from '../core.ts';
 import { emitAccount, emitIn, emitQuota, emitSession, need } from '../emit.ts';
 import { describeError } from '../log.ts';
 import type { Pictures } from '../pictures/pictures.ts';
-import type { PlaceOf } from '../places.ts';
+import type { PlaceOf, TurnProviders } from '../places.ts';
 import { redact, redactDeep } from '../redact.ts';
 import type { Approvals } from './approvals.ts';
 import { applyToAccount, turnCost } from './outcome.ts';
@@ -86,6 +85,8 @@ interface Active {
   turnId: Id;
   sessionId: Id;
   accountId: Id;
+  /** The helper it runs on. What it says of its account is about the one there, and that is none of this computer's own. */
+  machineId: Id | null;
   stop: AbortController;
   /** Why it was told to stop. The first reason stands. */
   stopping: { why: 'asked' | 'silent' | 'danger'; reason: string } | null;
@@ -105,12 +106,11 @@ export interface Runner {
   active(): number;
 }
 
-type Providers = Record<ProviderId, ProviderAdapter>;
 
 export interface RunnerParts {
   core: Core;
   /** A turn of a task runs on the computer that has the task, every other one here. */
-  providersOn: PlaceOf<Providers>;
+  providersOn: PlaceOf<TurnProviders>;
   texts: TextStream;
   approvals: Approvals;
   pictures: Pick<Pictures, 'images' | 'turnEnded' | 'copySeen'>;
@@ -145,9 +145,10 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
   };
 
   /** Codex runs all turns of an account in one program, and sometimes only ending that stops one of them. */
-  const wasShared = ({ turnId, accountId }: Active): boolean =>
-    performance.now() - (lastStopped.get(accountId) ?? -Infinity) < SHARED_END_MS ||
-    [...running.values()].some(other => other.turnId !== turnId && other.accountId === accountId && other.stop.signal.aborted);
+  const wasShared = ({ turnId, accountId, machineId }: Active): boolean =>
+    machineId === null &&
+    (performance.now() - (lastStopped.get(accountId) ?? -Infinity) < SHARED_END_MS ||
+      [...running.values()].some(other => other.turnId !== turnId && other.accountId === accountId && other.machineId === null && other.stop.signal.aborted));
 
   const finish = (plan: TurnPlan, active: Active, done: DoneEvent, text: TurnTexts, todo: TurnTodo, hadOutput: boolean): void => {
     const { turnId, stopping } = active;
@@ -156,7 +157,7 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
     const errorKind = done.outcome === 'error' ? done.kind : null;
     const why =
       errorKind === 'auth'
-        ? `"${need(store.read.account(active.accountId), 'account').alias}" is no longer signed in. Sign in again in the settings. The provider said: ${said || 'nothing'}`
+        ? `"${need(store.read.account(active.accountId), 'account').alias}" is no longer signed in${active.machineId === null ? '. Sign in again in the settings' : ' on the computer that worked on this. Sign in again there'}. The provider said: ${said || 'nothing'}`
         : (outcome === 'interrupted' && stopping?.reason) || said || 'No reason was given';
     const reason = outcome === 'ok' ? null : why.slice(0, MAX_REASON);
     const stoppedBy = outcome !== 'interrupted' ? null : stopping?.why === 'asked' || stopping?.why === 'danger' ? stopping.why : wasShared(active) ? 'shared' : null;
@@ -197,10 +198,12 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
       if (returned.length > 0) emitIn(w, session, at, 'message.delivered', { messageIds: returned, turnId: null });
       const sent = sentBy(plan);
       if (sent.attached.length + sent.lost.length > 0) pictures.turnEnded(w, session, sent, { outcome, errorKind, reason, hadOutput }, at);
-      applyToAccount(w, session.accountId, done, reason, at);
-      const failed = startFailure({ outcome, errorKind, reason, hadOutput });
-      if (failed) w.countStartFailure(session.accountId, plan.model, { ...failed, at });
-      else if (hadOutput || outcome === 'ok') w.clearStartFailures(session.accountId, plan.model);
+      if (active.machineId === null) {
+        applyToAccount(w, session.accountId, done, reason, at);
+        const failed = startFailure({ outcome, errorKind, reason, hadOutput });
+        if (failed) w.countStartFailure(session.accountId, plan.model, { ...failed, at });
+        else if (hadOutput || outcome === 'ok') w.clearStartFailures(session.accountId, plan.model);
+      }
       emitIn(w, session, at, 'turn.ended', {
         turnId,
         sessionId: session.id,
@@ -215,7 +218,7 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
     });
   };
 
-  const run = async (plan: TurnPlan, providers: Providers, turnId: Id, token: string, active: Active): Promise<void> => {
+  const run = async (plan: TurnPlan, providers: TurnProviders, turnId: Id, token: string, active: Active): Promise<void> => {
     const session = need(store.read.session(plan.sessionId), 'session');
     const account = need(store.read.account(session.accountId), 'account');
     const text = texts.open({ turnId, session });
@@ -277,6 +280,8 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
           answered();
           return todo.heard(event);
         case 'quota':
+          // `tasksThere.ts` keeps it with the account on that computer.
+          if (active.machineId !== null) return;
           store.tx(w => {
             w.saveQuota(account.id, event.windows.map(window => ({ ...window, observedAt: at, source: 'turn' })));
             emitQuota(w, account.id, at);
@@ -312,7 +317,7 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
           text.flush();
           const answered = silence.hold();
           return approvals
-            .request({ turnId, taskId: session.taskId, session, access: plan.access, cwd: plan.cwd, signal: AbortSignal.any([active.stop.signal, over.signal]), stop: reason => stop(active, 'danger', reason) }, request)
+            .request({ turnId, taskId: session.taskId, session, access: plan.access, cwd: plan.cwd, ...(active.machineId !== null && { machineId: active.machineId }), signal: AbortSignal.any([active.stop.signal, over.signal]), stop: reason => stop(active, 'danger', reason) }, request)
             .finally(answered);
         },
       );
@@ -353,7 +358,7 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
       emitAccount(w, accountId, at);
 
       return () => {
-        const active: Active = { turnId, sessionId: session.id, accountId, stop: new AbortController(), stopping: null, finished: Promise.resolve() };
+        const active: Active = { turnId, sessionId: session.id, accountId, machineId, stop: new AbortController(), stopping: null, finished: Promise.resolve() };
         running.set(turnId, active);
         onCount(running.size);
         active.finished = run(plan, providers, turnId, token, active)
@@ -361,7 +366,7 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
           .catch((error: unknown) => log('error', 'The end of a turn could not be stored', { turnId, ...describeError(error) }))
           .finally(() => {
             running.delete(turnId);
-            if (active.stop.signal.aborted) lastStopped.set(accountId, performance.now());
+            if (active.stop.signal.aborted && machineId === null) lastStopped.set(accountId, performance.now());
             onCount(running.size);
           });
       };

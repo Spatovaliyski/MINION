@@ -37,10 +37,12 @@ const isAble = (read: Reader, projectId: Id): boolean => {
 
 // An agent wrote the command, the title and even the folder, so each is quoted once more inside the message of the app.
 
-const askText = (task: TaskRecord, id: Id, { command, cwd, danger }: CommandDetail): string =>
+/** `isElsewhere`: then the folder says nothing here, and other computers may come to read this. */
+const askText = (task: TaskRecord, id: Id, { command, cwd, danger }: CommandDetail, isElsewhere: boolean): string =>
   [
     `Task ${task.id} (${task.role}) stands still and waits for you: its agent wants to run a command that the check could not clear, because ${reasonOf(danger!.why)}. ${titled(task)}`,
-    ...(cwd === null ? [] : [`In the folder:\n${quoted(cwd)}`]),
+    ...(isElsewhere ? ['It works on another computer, and the command would run there.'] : []),
+    ...(cwd === null || isElsewhere ? [] : [`In the folder:\n${quoted(cwd)}`]),
     `The command:\n${quoted(command)}`,
     // The check shows a part that it can't read as "…", which alone says nothing.
     ...(danger!.target === null || danger!.target === '…' ? [] : [`What is unclear:\n${quoted(danger!.target)}`]),
@@ -143,11 +145,11 @@ export const createLeadRequests = ({ store, clock, newId, log }: Core): LeadRequ
       const task = taskOf(read, { taskId });
       return task && !isOwnersTask(read, task) && isAble(read, projectId) ? { did: 'asked', reason: null } : undefined;
     },
-    created: (w, access, { id, projectId, detail, lead, taskId }, at) => {
+    created: (w, access, { id, projectId, detail, lead, taskId, machineId }, at) => {
       const task = taskOf(w, { taskId });
       if (access !== 'full' || !task || detail.kind !== 'command' || !detail.danger || isOwnersTask(w, task)) return;
       const letter = { projectId, taskId, sender: 'system', recipient: 'lead' } as const;
-      if (lead) post(w, newId, { ...letter, key: requestKey(id), body: askText(task, id, detail), wakes: true }, at);
+      if (lead) post(w, newId, { ...letter, key: requestKey(id), body: askText(task, id, detail, machineId !== undefined), wakes: true }, at);
       else if (detail.danger.isCertain) post(w, newId, { ...letter, key: `danger:${id}`, body: toldText(task, detail), wakes: false }, at);
     },
     needDecidable: (read, projectId, id) => {

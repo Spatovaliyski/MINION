@@ -31,6 +31,8 @@ export interface GuardedTurn {
   isDirect?: boolean;
   /** As in `TurnRequest`. */
   hasTodo?: boolean;
+  /** As in `TurnRequest`. */
+  isLent?: boolean;
   /** The worktree, or the project's own folder. */
   root: string;
   /** The account's folder, which holds the login. */
@@ -102,15 +104,34 @@ const checkPath = async (turn: GuardedTurn, call: { tool: string; writes: boolea
 
   const real = async (path: string) => (await locate(path, cwd)) ?? path;
   const [root, accountDir, dataDir] = await Promise.all([real(turn.root), real(turn.accountDir), real(turn.dataDir)]);
+  // By its place and not by where it leads: an agent could put a link there.
+  const tempDir = join(dataDir, relative(turn.dataDir, turn.tempDir));
+  if (turn.isLent) {
+    const isOwn = isInside(target, root) || (!writes && [join(accountDir, 'projects'), tempDir].some(folder => isOwnOutput(target, folder, [turn.root, root])));
+    return isOwn ? null : deny(`For this work you can only ${writes ? 'change' : 'read'} files inside ${turn.root}.`);
+  }
   const holds = (folder: string) => isInside(target, folder) || (tool !== 'Read' && isInside(folder, target));
   // Long tool output is stored under `projects`, and the agent is told to read it from there.
   if (holds(accountDir)) return isInside(target, join(accountDir, 'projects')) ? null : deny('The folder with the account login is private.');
-  // By its place and not by where it leads: an agent could put a link there.
-  const tempDir = join(dataDir, relative(turn.dataDir, turn.tempDir));
   if (holds(dataDir) && ![root, join(dataDir, 'worktrees'), tempDir].some(folder => isInside(target, folder))) {
     return deny('The folder of MINION is private.');
   }
   return null;
+};
+
+/** Claude Code names a folder after the working folder, and cuts off what is too long for a name. */
+const MAX_FOLDER_NAME = 200;
+/**
+ * Whether a file lies in what Claude Code keeps for one of these working folders. An account has the conversations of all its work
+ * side by side, also of work for somebody else.
+ */
+const isOwnOutput = (target: string, folder: string, roots: readonly string[]): boolean => {
+  if (!isInside(target, folder)) return false;
+  const parts = relative(folder, target).split(sep);
+  return roots.some(root => {
+    const name = root.replace(/[^a-zA-Z0-9]/g, '-');
+    return parts.some(part => part === name || (name.length > MAX_FOLDER_NAME && part.startsWith(name.slice(0, MAX_FOLDER_NAME))));
+  });
 };
 
 export const isInside = (path: string, parent: string): boolean => {

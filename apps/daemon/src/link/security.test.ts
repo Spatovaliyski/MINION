@@ -342,13 +342,13 @@ describe('a linked computer', () => {
     const errors = () => b.heard.flatMap(message => (message.t === 'error' ? [message.code] : []));
     // Here it is the main, so it can't answer as the helper.
     b.say({ t: 'commit.done', ...job, head: null });
-    // An earlier run, then the right one (that nobody handles yet), then the same again.
+    // An earlier run, then the right one (for a check, which has no turn), then the same again.
     b.say({ t: 'turn.stop', turnId: 'u', ...job, epoch: 1 });
     b.say({ t: 'turn.stop', turnId: 'u', ...job });
     b.say({ t: 'turn.stop', turnId: 'u', ...job });
     b.say({ t: 'merge' });
     await eventually('the last answer', async () => errors().length >= 3);
-    expect(errors()).toEqual(['forbidden', 'unknown', 'unknown']);
+    expect(errors()).toEqual(['forbidden', 'forbidden', 'unknown']);
     expect(pc.app.store.read.remoteJob(b.id, 'job-b')?.lastSeq).toBe(1);
 
     const offer = { t: 'job.offer', jobId: 'n', epoch: 1, seq: 1, projectId: 'p', mainEpoch: 1, work: { kind: 'check' }, foreign: false, full: false };

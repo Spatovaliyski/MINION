@@ -1,5 +1,7 @@
 import { query, type EffortLevel, type HookCallback, type Options, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { DANGER_REASONS, MCP_SERVER_NAME, type Approve, type CheckCommand, type Danger, type ProviderAccount, type TurnRequest } from '@orc/contracts';
+import { readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { APP_SLUG, DANGER_REASONS, MCP_SERVER_NAME, type Approve, type CheckCommand, type Danger, type ProviderAccount, type TurnRequest } from '@orc/contracts';
 import { checkToolCall, dangerOf, TEAM_TOOLS, toolsFor } from './guard.ts';
 import type { Child } from './spawn.ts';
 import { approvalDetail } from './translate.ts';
@@ -42,10 +44,10 @@ export interface TurnLaunch extends Launch {
 
 export const turnOptions = (launch: TurnLaunch): Options => {
   const { request, approve, abort } = launch;
-  const { access, cwd, mcp, isDirect = false, hasTodo = false } = request;
+  const { access, cwd, mcp, isDirect = false, isLent = false, hasTodo = false } = request;
   const isAutoReviewed = access === 'write' && request.isAutoReviewed === true;
   const model = request.model ?? (request.resumeRef ? USUAL_MODEL : undefined);
-  const guarded = { access, isDirect, hasTodo, root: cwd, accountDir: request.account.homeDir, dataDir: launch.dataDir, tempDir: launch.tempDir, checkCommand: launch.checkCommand };
+  const guarded = { access, isDirect, isLent, hasTodo, root: cwd, accountDir: request.account.homeDir, dataDir: launch.dataDir, tempDir: launch.tempDir, checkCommand: launch.checkCommand };
   // The shell keeps its folder between commands. Only the hook is told which one it is, and the
   // question for the owner comes after it, with the same call id.
   const checked = new Map<string, { folder: string | null; danger: Danger | null }>();
@@ -88,7 +90,7 @@ export const turnOptions = (launch: TurnLaunch): Options => {
     mcpServersDelivery: 'initialize',
     ...(launch.commandSandbox && access === 'write'
       ? {
-          sandbox: { enabled: true, failIfUnavailable: true, filesystem: { denyWrite: gitFolders(cwd, isDirect), denyRead: accountSecrets(request.account) } },
+          sandbox: { enabled: true, failIfUnavailable: true, filesystem: { denyWrite: gitFolders(cwd, isDirect), denyRead: [...accountSecrets(request.account), ...appSecrets(launch.dataDir, request.account)] } },
           // Holds no secrets, and the oldest supported version can't read it from stdin.
           settingsDelivery: 'argv' as const,
         }
@@ -163,6 +165,22 @@ const stoppedText = ({ why }: Danger): string => `This command did not run: ${DA
 const gitFolders = (cwd: string, isDirect: boolean): string[] => (isDirect ? ['.git/hooks', '.git/config'] : ['.git']).map(name => `${cwd}/${name}`);
 
 const accountSecrets = (account: ProviderAccount): string[] => ['.credentials.json', 'api-key', 'anthropic'].map(name => `${account.homeDir}/${name}`);
+
+/**
+ * What of MINION's own folder no command may read: the keys that other computers and phones know this one by, the database, and the
+ * logins of the other accounts. Each of those by its name, because the agent needs the folder of its own.
+ */
+export const appSecrets = (dataDir: string, { homeDir }: Pick<ProviderAccount, 'homeDir'>): string[] => {
+  const accounts = join(dataDir, 'accounts');
+  let names: string[] = [];
+  try {
+    names = readdirSync(accounts);
+  } catch {
+    // None yet.
+  }
+  const files = ['link-identity.json', 'home-network.json', `${APP_SLUG}.db`, `${APP_SLUG}.db-wal`, `${APP_SLUG}.db-shm`];
+  return [...files.map(name => join(dataDir, name)), ...names.map(name => join(accounts, name)).filter(folder => relative(folder, homeDir) !== '')];
+};
 
 /** Starts Claude Code without sending it a prompt, so it answers questions about the account and uses no quota. */
 export const openStatusSession = (launch: Launch, cwd: string) => {
