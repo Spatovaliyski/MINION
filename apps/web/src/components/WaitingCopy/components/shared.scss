@@ -1,0 +1,37 @@
+@use 'styles/variables' as *;
+
+// What the two questions about a waiting copy have in common.
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+
+  // Waits for a text, and takes no room until then.
+  > [role='status']:empty {
+    margin-bottom: -$space-lg;
+  }
+}
+
+.warning {
+  color: $color-warn-ink;
+}
+
+.confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  color: $color-ink;
+  cursor: pointer;
+
+  input {
+    flex: none;
+    margin: $space-2xs * 0.5 0 0;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}

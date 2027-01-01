@@ -1,0 +1,16 @@
+@use 'styles/variables' as *;
+
+.ways {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+
+  > p {
+    max-width: $measure;
+  }
+}
+
+.note {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}

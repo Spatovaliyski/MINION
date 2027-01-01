@@ -1,6 +1,9 @@
 import type { Finding, HandoverReview, HandoverView, Id, Lending, LinkPairing, LinkState, Sha } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
+/** A whole project is checked and brought in before the answer comes. */
+const TAKE_TIMEOUT_MS = 10 * 60_000;
+
 /** The other computers that run MINION and share work with this one. All but `state` is for the PC only. */
 export class LinkService extends HttpClient {
   state(): Promise<LinkState> {
@@ -57,8 +60,12 @@ export class LinkService extends HttpClient {
     return this.call('foundMachines');
   }
 
-  async unlink(id: Id): Promise<void> {
-    await this.call('unlinkMachine', { params: { id } });
+  /**
+   * `copyMayGo`: also deletes projects of that computer that wait here complete, each maybe the last copy. Without it, such a
+   * copy makes this fail with `conflict`, see `isCopyRefusal`.
+   */
+  async unlink(id: Id, copyMayGo = false): Promise<void> {
+    await this.call('unlinkMachine', { params: { id }, ...(copyMayGo && { body: { copyMayGo } }) });
   }
 
   /** Replaces all of it. `severalMains`: the owner knows what it means to work for more than one. */
@@ -88,6 +95,11 @@ export class LinkService extends HttpClient {
   /** Also refuses one that was proposed here. */
   async cancelHandover(handoverId: Id): Promise<void> {
     await this.call('cancelHandover', { params: { id: handoverId } });
+  }
+
+  /** Without the word of the old main computer, which is then unlinked. `name`: that of the project, as the owner typed it. */
+  async take(handoverId: Id, name: string): Promise<void> {
+    await this.call('takeHandover', { params: { id: handoverId }, body: { name } }, { timeoutMs: TAKE_TIMEOUT_MS });
   }
 
   review(handoverId: Id): Promise<HandoverReview> {

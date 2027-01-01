@@ -1,14 +1,16 @@
 import { canCancelHandover, DIRECT_ROLE, type HandoverState, type HandoverView, type Id } from '@orc/contracts';
 import classnames from 'classnames';
 import { Button } from 'components/ui/Button';
+import { WaitingCopy } from 'components/WaitingCopy';
 import { useEnvironment } from 'hooks/useEnvironment';
 import { useOverview } from 'hooks/useLive';
-import { useMachineName } from 'hooks/useMachines';
+import { useMachineName, useMachines } from 'hooks/useMachines';
 import { useMainComputer } from 'hooks/useMainComputer';
 import { useSessionControls } from 'hooks/useSessionControls';
 import { Circle, CircleCheck, CircleDot } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatTime } from 'utils/dateFormat';
+import { waitReason } from 'utils/mainNeed';
 import { formatBytes } from 'utils/quantity';
 import { runningWork, type RunningWork } from 'utils/runningWork';
 import cssClasses from './MoveSteps.scss';
@@ -80,6 +82,9 @@ export function MoveSteps({ handover }: MoveSteps.Props) {
   const at = STEP_OF[state];
   const isOut = direction === 'out';
   const now = `mainComputer.move.now.${state}${!isOut && IN_OWN_WORDS.has(state) ? '_in' : ''}`;
+  const machine = useMachines().machines.find(({ id }) => id === handover.machineId);
+  // Nobody there can answer, so it can't be stopped either.
+  const isStuck = waitReason(handover, machine) !== null;
   const isEnding = isOut && (state === 'accepted' || state === 'draining');
 
   return (
@@ -102,7 +107,7 @@ export function MoveSteps({ handover }: MoveSteps.Props) {
       </ol>
       <div className={cssClasses.now}>
         {/* Always there, so that a screen reader notices what changes in it. */}
-        <p role="status">{t(now, { name, time: expiresAt === null ? '' : formatTime(expiresAt) })}</p>
+        <p role="status">{isStuck ? t('mainComputer.waiting.text', { project: handover.projectName, name }) : t(now, { name, time: expiresAt === null ? '' : formatTime(expiresAt) })}</p>
         {state === 'copying' && progress && (
           <div className={cssClasses.progress}>
             <progress className={cssClasses.bar} aria-label={t('mainComputer.move.progress')} max={progress.total ?? 1} value={progress.total === null ? undefined : Math.min(progress.bytes, progress.total)} />
@@ -114,7 +119,7 @@ export function MoveSteps({ handover }: MoveSteps.Props) {
           </div>
         )}
         {isEnding && <RunningWorkList projectId={projectId} waitsFor={waitsFor} />}
-        {canCancelHandover(state) ? (
+        {isStuck ? null : canCancelHandover(state) ? (
           <div className={cssClasses.stop}>
             <p className={cssClasses.hint}>{t(isOut ? 'mainComputer.move.stop_hint_here' : 'mainComputer.move.stop_hint', { name })}</p>
             {isLocal && (
@@ -127,6 +132,8 @@ export function MoveSteps({ handover }: MoveSteps.Props) {
           state === 'released' && <p className={cssClasses.hint}>{t('mainComputer.move.too_late')}</p>
         )}
       </div>
+      {/* Also while nothing is stuck, so that an open question can say that the other computer is back. */}
+      {!isOut && <WaitingCopy handover={handover} />}
     </div>
   );
 }
