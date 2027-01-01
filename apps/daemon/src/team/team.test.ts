@@ -138,6 +138,34 @@ describe('tools', () => {
     expect(change).toMatchObject({ sender: 'lead', body: expect.stringMatching(/this counts\.\n\nAcceptance criteria:\nIt is fast$/) });
   });
 
+  it('tells the Manager how many workers may run at once and how many do, as the scheduler counts them', async () => {
+    bench = await startTeam([manager(...idle), worker(...idle)]);
+    const setSlots = (workerSlots: number | null) => bench.browser.call('updateSettings', { body: { workerSlots } });
+    const limit = (id: string, maxParallel: number) => bench.browser.call('updateAccount', { params: { id }, body: { maxParallel } });
+    await setSlots(4);
+    await limit(CODEX, 1);
+    await limit(CLAUDE, 3);
+    const other = await bench.addProject('other');
+    const foreign = await bench.addTask({ projectId: other.projectId, title: 'Secret plan', role: 'frontend' });
+    const mine = await bench.addTask({ title: 'Mine' });
+    await workerOf(foreign);
+    await workerOf(mine);
+    const session = await lead();
+    const board = async () => (await bench.call(session, 'get_board', {})).value;
+
+    const set = await board();
+    // One of the two works for the other project, of which nothing else is told.
+    expect(set.workerSlotsInUse).toBe('2 of 4');
+    expect(set.running).toEqual([{ taskId: mine, account: 'Codex' }]);
+    expect(set.accounts.map(({ name, workerSlotsInUse }: { name: string; workerSlotsInUse: string }) => [name, workerSlotsInUse]).sort()).toEqual([['Claude', '1 of 3'], ['Codex', '1 of 1']]);
+    expect(JSON.stringify(set)).not.toMatch(new RegExp(`Secret plan|${foreign}|${other.projectId}`));
+    expect(bench.prompts(/"workerSlotsInUse":"2 of 4"/)).toHaveLength(1);
+
+    await setSlots(null);
+    const { slots } = await bench.browser.call('system');
+    expect((await board()).workerSlotsInUse).toBe(`2 of ${slots.worker.total}, automatic`);
+  });
+
   it('offers the Manager models only where the role leaves them open, and takes no other', async () => {
     bench = await startTeam([manager(...idle), worker(...idle)]);
     const task = { title: 't', brief: 'b', acceptance: 'a', role: 'backend' };
