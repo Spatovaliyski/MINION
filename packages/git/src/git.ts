@@ -12,6 +12,7 @@ import { pagePlace, type PagePlace } from './page.ts';
 import { push, pushPlace, type PushOptions, type PushPlace, type PushResult } from './push.ts';
 import { folderKey } from './paths.ts';
 import { createRunner, failure, WRITE_TIMEOUT_MS, type SafeSession, type Session, SHA } from './runner.ts';
+import { createTransfer, type Transfer } from './transfer.ts';
 import { CHECK_LOCK, createWorktrees, UNFINISHED } from './worktrees.ts';
 
 export interface GitOptions {
@@ -26,7 +27,7 @@ export interface GitOptions {
 }
 
 /** What the daemon needs besides the port. */
-export interface Git extends GitPort {
+export interface Git extends GitPort, Transfer {
   /**
    * With `branch`, refuses with `rule_broken` unless the worktree is on exactly this branch, and
    * `details` holds `expected` and `actual` (null when on none). An agent can switch branches in
@@ -191,6 +192,7 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
   };
 
   return {
+    ...createTransfer({ platform, runner, worktrees, write }),
     clone: (address, folder, options) => clone(runner, platform, address, folder, options),
     pushPlace: (repo, branch) => {
       requireBranch(branch);
