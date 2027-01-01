@@ -19,6 +19,7 @@ import {
   type ProjectConfigSummary,
   type Reader,
   type Sha,
+  type Writer,
 } from '@orc/contracts';
 import { createRowCheck, type CheckedRows } from '@orc/core';
 import { PROJECT_LIMITS, receivedRef, taskBranch, taskRef, type Git, type ReceivedRef } from '@orc/git';
@@ -104,6 +105,8 @@ export interface Arriving {
   end(id: Id, digest: string): void;
   /** The old main has given it up. From here on this computer is the main one. */
   take(id: Id, release: ProvenRelease): void;
+  /** The same on the owner's word alone, with a release of this computer and above every main before. `also` is stored with it, or nothing is. */
+  takeOver(id: Id, release: ProvenRelease, also: (w: Writer) => void): void;
   /** It won't come. Nothing of it stays. */
   drop(id: Id): void;
   /** What a crash has left. */
@@ -451,9 +454,10 @@ export const createArriving = ({ core, git, readConfig, sessions, steps, folder,
     working.set(id, { stop: new AbortController(), done });
   };
 
-  const take: Arriving['take'] = (id, release) => {
+  const bringIn = (id: Id, release: ProvenRelease, also: (w: Writer) => void = () => {}): void => {
     const handover = need(read.handover(id), 'handover');
-    const { projectId, machineId, rootPath, epoch } = handover;
+    const { projectId, machineId, rootPath } = handover;
+    const { epoch } = release;
     const staging = stagingFor(handover);
     const manifest = staging.read();
     const config = manifest?.config ?? null;
@@ -475,7 +479,8 @@ export const createArriving = ({ core, git, readConfig, sessions, steps, folder,
       }
       store.tx(w => {
         const at = clock();
-        w.importProject(rowsIn(staging), arrivalOf(w, handover, rootPath, nameIn(staging), config, pictures, runs));
+        also(w);
+        w.importProject(rowsIn(staging), arrivalOf(w, { ...handover, epoch }, rootPath, nameIn(staging), config, pictures, runs));
         w.saveRelease(release);
         w.updateHandover(id, { state: 'released' }, at);
         w.updateHandover(id, { state: 'done' }, at);
@@ -485,7 +490,7 @@ export const createArriving = ({ core, git, readConfig, sessions, steps, folder,
         steps.emit(w, id);
       });
     } catch (error) {
-      // The other one has given it up, so this computer keeps what it has and tries again with the next connection.
+      // This may be all there is of the project, so it stays as it was for another try.
       for (const file of brought) rmSync(file, { force: true });
       throw error;
     }
@@ -506,7 +511,8 @@ export const createArriving = ({ core, git, readConfig, sessions, steps, folder,
     begin,
     chunk,
     end,
-    take,
+    take: (id, release) => bringIn(id, release),
+    takeOver: bringIn,
     drop,
     start: async () => {
       // Those that are over, and whose folder is still there.

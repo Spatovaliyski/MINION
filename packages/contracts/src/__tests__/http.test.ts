@@ -22,7 +22,7 @@ const LINK_ROUTES = {
   local: [
     'acceptHandover', 'cancelHandover', 'cancelLinkPairing', 'chooseMain', 'confirmHandover', 'confirmLinkPairing', 'continueHere', 'createLinkPairing', 'deleteProjectCopy',
     'findMachines', 'foundMachines', 'joinLink', 'linkPairing', 'proposeHandover', 'recoverMain', 'rejectLinkPairing', 'renewLinkIdentity', 'reviewHandover', 'setLending',
-    'setProjectMachines', 'turnOffLink', 'turnOnLink', 'unlinkMachine',
+    'setProjectMachines', 'takeHandover', 'turnOffLink', 'turnOnLink', 'unlinkMachine',
   ],
 };
 

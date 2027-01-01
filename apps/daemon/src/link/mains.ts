@@ -59,10 +59,17 @@ export const createMains = ({ core, identities, releases, sessions, jobs, copies
   // What this computer says ----------------------------------------------------------
 
   /** Whoever helps with it, or was its main once, also when the owner has taken it back from them since. */
+  /**
+   * Whether all of the project has gone from one of the two to the other. The new main can then have taken it over on its owner's word alone,
+   * when the old one seemed to be gone for good. Nobody signed that, so it is enough to stop both, and for nothing else.
+   */
+  const wentOver = (read: Reader, projectId: Id, machineId: Id): boolean => read.handovers({ projectId, machineId }).some(({ digest }) => digest !== null);
+
   const concerns = (read: Reader, { id, mainState, mainMachineId }: ProjectRecord, { id: machineId, pin, publicKey }: MachineRecord): boolean =>
     (mainState === 'conflict' && mainMachineId === machineId) ||
     read.projectHelpers(id).some(helper => helper.machineId === machineId) ||
     read.handovers({ projectId: id, machineId, open: true }).length > 0 ||
+    wentOver(read, id, machineId) ||
     read.releases(id).some(release => release.newPin === pin || releases.signerOf(release) === pin || (release.oldKey === null && releases.isBy(release, publicKey)));
 
   const claimsFor = (read: Reader, machine: MachineRecord): LinkBody<'mains'> => {
@@ -117,16 +124,19 @@ export const createMains = ({ core, identities, releases, sessions, jobs, copies
     // The other way round: it hears that from this computer.
     if (mine.some(release => releases.signerOf(release) === from.pin && release.newPin !== from.pin && release.epoch > epoch)) return;
     const known = new Set(mine.flatMap(release => [releases.signerOf(release), release.newPin]));
-    if (!proven.some(release => isOwn(releases.signerOf(release)) || known.has(releases.signerOf(release)))) return refuse(from.id, projectId);
+    if (!wentOver(read, projectId, from.id) && !proven.some(release => isOwn(releases.signerOf(release)) || known.has(releases.signerOf(release)))) return refuse(from.id, projectId);
     if (mainState === 'conflict') {
       // Its owner has chosen it since.
       if (epoch > mainEpoch && mainMachineId === from.id) resign();
       return;
     }
+    // With nothing signed to show for it, the other one would never hear that there are two, and go on.
+    const ownClaim = mine.length === 0 ? releases.signOwn({ handoverId: newId(), projectId, epoch: mainEpoch + 1, digest: NOTHING_HANDED_OVER }) : null;
     store.tx(w => {
       const at = clock();
       drop(w, projectId, at);
       save(w, proven);
+      if (ownClaim) w.saveRelease(ownClaim);
       w.setProjectMain(projectId, { state: 'conflict', machineId: from.id, epoch: Math.max(epoch, needProject(w, projectId).mainEpoch) });
       emitProject(w, projectId, at);
     });

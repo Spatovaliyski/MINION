@@ -665,8 +665,12 @@ export const routes = {
    * At once, from either side: ends the jobs of both directions and deletes what is here of its projects. `conflict` while that computer is
    * there and a handover to it can't be undone, because then it ends by itself. Once it is away, the owner may give up on it: nothing starts
    * here by itself afterwards, and `recoverMain` takes the project back.
+   *
+   * Also `conflict`, with `{ reason: 'copy' }` in its details, while a project of that computer lies here complete and only waits for its
+   * word (`prepared`, `in`). That can be the last copy: see `takeHandover`. `copyMayGo`: the owner knows, and it is deleted. This also
+   * deletes one of a computer that is no longer linked, because the other one ended the link.
    */
-  unlinkMachine: route({ method: 'DELETE', path: '/api/machines/:id', access: 'local', params: byId, response: ok }),
+  unlinkMachine: route({ method: 'DELETE', path: '/api/machines/:id', access: 'local', params: byId, body: z.strictObject({ copyMayGo: z.literal(true).optional() }).optional(), response: ok }),
   /**
    * What this computer does for that one. Replaces all of it, and ends running jobs that it no longer covers.
    * `severalMains`: the owner knows that programs of one main can read and change the projects of the others here.
@@ -740,6 +744,21 @@ export const routes = {
   }),
   /** On either side, also to refuse it. `conflict` once `canCancelHandover` says no. */
   cancelHandover: route({ method: 'POST', path: '/api/handovers/:id/cancel', access: 'local', params: byId, response: handoverViewSchema }),
+  /**
+   * The old main is gone for good, and its word that it gave the project up never came. Makes what lies here complete (`prepared`, `in`) the
+   * project, and unlinks that computer, in one step. It then waits for `confirmHandover` like any other that arrived. `name`: that of the
+   * project in the handover, typed by the owner. `conflict` while that computer is connected, or when the project has arrived meanwhile.
+   * Only when it never runs again: it may not have given the project up, and then both work until they are linked again and both rest, see
+   * `chooseMain`.
+   */
+  takeHandover: route({
+    method: 'POST',
+    path: '/api/handovers/:id/take',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ name: nameSchema }),
+    response: projectViewSchema,
+  }),
   /** What came along with an arrived project. */
   reviewHandover: route({ method: 'GET', path: '/api/handovers/:id/review', access: 'local', params: byId, response: handoverReviewSchema }),
   /** The owner has looked at it. From now on the project may run here. */
@@ -1067,9 +1086,9 @@ export type RouteName = keyof Routes;
 type PartName = 'params' | 'query' | 'body';
 type PartKeys<N extends RouteName> = Extract<keyof Routes[N], PartName>;
 type SchemaAt<N extends RouteName, P> = P extends keyof Routes[N] ? (Routes[N][P] extends z.ZodType ? Routes[N][P] : never) : never;
-/** A part whose fields are all optional may be left out by the caller. */
+/** A query whose fields are all optional may be left out by the caller, and so may a body that the route can do without. */
 type OptionalParts<N extends RouteName> = {
-  [P in PartKeys<N>]: P extends 'query' ? ({} extends z.input<SchemaAt<N, P>> ? P : never) : never;
+  [P in PartKeys<N>]: P extends 'query' ? ({} extends z.input<SchemaAt<N, P>> ? P : never) : undefined extends z.input<SchemaAt<N, P>> ? P : never;
 }[PartKeys<N>];
 
 /** What the caller passes: only the parts this route has. */

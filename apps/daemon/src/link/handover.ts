@@ -64,10 +64,16 @@ export interface Handover {
   ready(machineId: Id): void;
   /** The connection to it is gone. */
   cut(machineId: Id): void;
-  /** The link has ended. Resolves when nothing of a handover with it is left here. */
+  /** The link has ended, whoever ended it. Resolves when nothing of a handover with it is left here but what `keeps` names. */
   unlinked(machineId: Id): Promise<void>;
-  /** Nothing may be unlinked from under a handover that only the other one can finish. */
-  needNotReleased(machineId: Id): void;
+  /** Before the owner unlinks: refuses while a handover can only end by itself, or would take a complete copy with it. */
+  needFree(machineId: Id, options?: { copyMayGo: boolean }): void;
+  /** Whether a project lies here complete and waits for the word of this computer. Only its word or the owner may end that. */
+  keeps(machineId: Id): boolean;
+  /** The owner said that these copies may go. */
+  discard(machineId: Id): Promise<void>;
+  /** Makes such a copy the project, without the word of the old main. `revoke` ends the link in the same step. Returns the computer. */
+  takeOver(id: Id, name: string, revoke: (w: Writer, machineId: Id) => void): { machineId: Id; projectId: Id };
   /** See `MainsParts`. */
   drop(w: Writer, projectId: Id, at: Ms): void;
   recovered(w: Writer, projectId: Id, at: Ms): void;
@@ -162,6 +168,12 @@ export const createHandover = ({ core, git, readConfig, sessions, jobs, releases
   const arriving = createArriving({ core, git, readConfig, sessions, steps, folder, ...(keepFree !== undefined && { keepFree }), ...(appFolder !== undefined && { appFolder }), ...(home !== undefined && { home }) });
 
   const openWith = (machineId: Id): HandoverRecord[] => read.handovers({ machineId, open: true });
+  const isKept = ({ direction, state }: HandoverRecord): boolean => direction === 'in' && state === 'prepared';
+  const endAll = async (handovers: readonly HandoverRecord[]): Promise<void> => {
+    const ids = handovers.map(({ id }) => id);
+    for (const id of ids) cancel(id, 'unlinked');
+    await arriving.idle(ids);
+  };
   const isLate = ({ state, expiresAt }: HandoverRecord): boolean => state === 'proposed' && expiresAt !== null && expiresAt <= clock();
   const tick = (): void => {
     for (const handover of read.handovers({ open: true })) if (isLate(handover)) cancel(handover.id, 'expired');
@@ -224,6 +236,9 @@ export const createHandover = ({ core, git, readConfig, sessions, jobs, releases
   sessions.receive('handover.prepared', (_, { handoverId, digest }) => {
     const handover = need(read.handover(handoverId), 'handover');
     if (handover.state === 'cancelled') return tell(handover, handover.problem ?? 'stopped');
+    const project = read.project(handover.projectId);
+    // The owner has taken it back, or it went on from there long ago. No release comes any more.
+    if (handover.state === 'done' && project && (project.mainState !== 'elsewhere' || project.mainEpoch !== handover.epoch)) return tell(handover, 'stopped');
     departing.prepared(handoverId, digest);
   });
   sessions.receive('handover.release', (machineId, { release }) => {
@@ -349,16 +364,29 @@ export const createHandover = ({ core, git, readConfig, sessions, jobs, releases
     cut: machineId => {
       for (const { id, direction, state } of openWith(machineId)) if (direction === 'out' || state !== 'prepared') cancel(id, 'disconnected');
     },
-    unlinked: async machineId => {
-      const ids = openWith(machineId).map(({ id }) => id);
-      for (const id of ids) cancel(id, 'unlinked');
-      await arriving.idle(ids);
+    unlinked: machineId => endAll(openWith(machineId).filter(handover => !isKept(handover))),
+    keeps: machineId => openWith(machineId).some(isKept),
+    discard: machineId => endAll(openWith(machineId).filter(isKept)),
+    takeOver: (id, name, revoke) => {
+      const handover = need(read.handover(id), 'handover');
+      const { projectId, projectName, machineId, digest } = handover;
+      if (!isKept(handover) || digest === null) throw new OrcError('conflict', 'This project does not wait here for the other computer. Look again');
+      if (sessions.state(machineId) !== 'offline') throw new OrcError('conflict', `"${need(read.machine(machineId), 'computer').name}" is connected. Only it can hand over the project now`);
+      if (name.trim() !== projectName.trim()) throw new OrcError('invalid', 'This is not the name of the project');
+      const epoch = Math.max(handover.epoch, read.project(projectId)?.mainEpoch ?? 0, ...read.releases(projectId).map(release => release.epoch)) + 1;
+      // Nothing that the other computer sends can lead here: signed by this one, it proves no more than that its owner wanted it.
+      arriving.takeOver(id, releases.signOwn({ handoverId: newId(), projectId, epoch, digest }), w => revoke(w, machineId));
+      log('warn', 'The owner made this computer the main one of a project without the word of the old one', { projectId, machineId, epoch });
+      return { machineId, projectId };
     },
-    needNotReleased: machineId => {
+    needFree: (machineId, { copyMayGo } = { copyMayGo: false }) => {
       const isReleased = openWith(machineId).some(({ direction, state }) => direction === 'out' && state === 'released');
       // Once it is gone for good, nothing else would let go of it. While it is there, the handover ends by itself in a moment.
       if (isReleased && sessions.state(machineId) !== 'offline') {
         throw new OrcError('conflict', 'A project is moving to this computer right now, and that can no longer be undone. Wait until it has arrived');
+      }
+      if (!copyMayGo && openWith(machineId).some(isKept)) {
+        throw new OrcError('conflict', 'A project of this computer lies here complete and waits for its word. If that computer is gone for good, this can be the last copy. Take the project over first', { reason: 'copy' });
       }
     },
     drop,
@@ -380,7 +408,7 @@ export const createHandover = ({ core, git, readConfig, sessions, jobs, releases
     },
     start: async () => {
       // One that was unlinked in the moment in which the app ended.
-      for (const { id, machineId } of read.handovers({ open: true })) if (read.machine(machineId)?.revokedAt !== null) cancel(id, 'unlinked');
+      for (const handover of read.handovers({ open: true })) if (read.machine(handover.machineId)?.revokedAt !== null && !isKept(handover)) cancel(handover.id, 'unlinked');
       await arriving.start();
       timer = setInterval(() => {
         try {

@@ -1,6 +1,7 @@
 /** What a crash of either computer leaves, in the moment after each step was stored, and what an old backup does. */
-import { existsSync } from 'node:fs';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HandoverState, Id } from '@orc/contracts';
 import { confirm, fill, handoverIs, handoverOn, isMain, mainOn, move, photograph, placeOn, stagingOn, startPair } from './testing/handover-bench.ts';
 import { connected, eventually, pair, stopComputers } from './testing/link-bench.ts';
@@ -23,7 +24,12 @@ beforeAll(async () => {
   atPc = photograph(pc);
   atMac = photograph(mac);
   atMac.take('before');
+  // All of it is there, and the PC has not heard that yet.
+  const off = mac.app.store.subscribe(events => {
+    for (const { type, payload } of events) if (type === 'handover.updated' && payload.handover.state === 'prepared') atPc.take('sent');
+  });
   await move(pc, mac, projectId);
+  off();
   atPc.off();
   atMac.off();
 });
@@ -33,7 +39,7 @@ afterAll(async () => {
   atMac?.remove();
 });
 
-type Step = HandoverState | 'before';
+type Step = HandoverState | 'before' | 'sent' | 'taken over';
 const crashAt = async (onPc: Step, onMac: Step): Promise<void> => {
   // One that is stopped already can't say where it listens.
   await Promise.all([pc.stop().catch(() => {}), mac.stop().catch(() => {})]);
@@ -54,6 +60,7 @@ it.each<[Step, Step]>([
   ['copying', 'draining'],
   ['copying', 'copying'],
   ['copying', 'prepared'],
+  ['sent', 'prepared'],
 ])('leaves the old main in place when both end while it is "%s" there and "%s" here', async (onPc, onMac) => {
   await crashAt(onPc, onMac);
   await pc.restart();
@@ -163,9 +170,96 @@ it.each<Step>(['draining', 'copying', 'prepared'])('leaves nothing on the new ma
   await crashAt('copying', onMac);
   await mac.restart();
   const pcId = (await mac.browser.call('listHandovers')).handovers[0]!.machineId;
-  await mac.browser.call('unlinkMachine', { params: { id: pcId } });
+  await mac.browser.call('unlinkMachine', { params: { id: pcId }, ...(onMac === 'prepared' && { body: { copyMayGo: true } }) });
   expect((await handoverOn(mac, projectId))?.state).toBe('cancelled');
   expect(stagingOn(mac)).toEqual([]);
   expect(existsSync(placeOn(mac))).toBe(false);
   expect(mac.app.store.read.project(projectId)).toBeNull();
+});
+
+describe('a new main that waits for the word of an old one that is gone', () => {
+  const waiting = async (onPc: Step) => {
+    await crashAt(onPc, 'prepared');
+    await mac.restart();
+    const { id, machineId: pcId } = (await mac.browser.call('listHandovers')).handovers[0]!;
+    const unlink = async () => (await mac.browser.ask('unlinkMachine', { params: { id: pcId } })).json.error;
+    const take = (name = 'repo') => mac.browser.ask('takeHandover', { params: { id }, body: { name } });
+    /** All of it is still there, and nothing else has changed. */
+    const isWaiting = async (): Promise<void> => {
+      expect(await handoverOn(mac, projectId)).toMatchObject({ state: 'prepared', direction: 'in' });
+      expect(mac.app.store.read.machine(pcId)?.revokedAt).toBeNull();
+      expect(mac.app.store.read.project(projectId)).toBeNull();
+      expect(mac.app.store.read.releases(projectId)).toEqual([]);
+      expect(stagingOn(mac)).toHaveLength(1);
+    };
+    return { id, pcId, unlink, take, isWaiting };
+  };
+
+  it('keeps the copy when it is only unlinked, and takes the project over when the owner types its name', async () => {
+    const { pcId, unlink, take, isWaiting } = await waiting('released');
+    expect(await unlink()).toMatchObject({ code: 'conflict', details: { reason: 'copy' } });
+    expect((await mac.browser.ask('renewLinkIdentity')).json.error.code).toBe('conflict');
+    expect((await take('other')).json.error.code).toBe('invalid');
+    await isWaiting();
+    await mac.restart();
+    await isWaiting();
+
+    const off = mac.app.store.subscribe(events => {
+      for (const { type, payload } of events) if (type === 'handover.updated' && payload.handover.state === 'done') atMac.take('taken over');
+    });
+    const taken = await take();
+    off();
+    expect(taken.json).toMatchObject({ id: projectId, main: { state: 'arrived', machineId: pcId, epoch: 3 } });
+    expect(await handoverOn(mac, projectId)).toMatchObject({ state: 'done', needsConfirmation: true });
+    expect(mac.app.store.read.machine(pcId)?.revokedAt).not.toBeNull();
+    boardIsWhole(mac);
+    expect((await take()).json.error.code).toBe('conflict');
+    await eventually('nothing to be left of the move', async () => stagingOn(mac).length === 0);
+    await confirm(mac, projectId);
+
+    // The PC had given it up, so nobody has to choose when it comes back after all.
+    await pc.restart();
+    await eventually('the PC to hear that it was unlinked', async () => (await pc.machine(mac)).state === 'unlinked');
+    await pair(pc, mac);
+    await eventually('the PC to know who decides', async () => pc.app.store.read.project(projectId)?.mainEpoch === 3);
+    expect([mainOn(pc, projectId), mainOn(mac, projectId)]).toEqual(['elsewhere', 'here']);
+    await handoverIs(pc, projectId, 'done');
+  });
+
+  it('has either the copy or the project after a crash, and never neither', async () => {
+    const { take, isWaiting, pcId } = await waiting('released');
+    const rows = path.join(mac.dataDir, 'link', pcId, stagingOn(mac)[0]!, 'rows');
+    const whole = readFileSync(rows);
+    // It breaks in the middle: the link has ended and half of the rows are stored by then.
+    writeFileSync(rows, whole.subarray(0, whole.length / 2));
+    expect((await take()).status).toBeGreaterThanOrEqual(400);
+    await isWaiting();
+    writeFileSync(rows, whole);
+    expect((await take()).status).toBe(200);
+
+    // And it ends as soon as it is stored, before anything was cleaned up. Needs the test before this one.
+    await crashAt('released', 'taken over');
+    await mac.restart();
+    expect(mainOn(mac, projectId)).toBe('arrived');
+    expect(mac.app.store.read.machine(pcId)?.revokedAt).not.toBeNull();
+    boardIsWhole(mac);
+    await eventually('nothing to be left of the move', async () => stagingOn(mac).length === 0);
+  });
+
+  it.each<'here' | 'there'>(['here', 'there'])('rests together with an old one that had not given it up, until the owner chooses "%s"', async main => {
+    const { take } = await waiting('sent');
+    expect((await take()).status).toBe(200);
+    await confirm(mac, projectId);
+    await pc.restart();
+    await eventually('the PC to hear that it was unlinked', async () => (await pc.machine(mac)).state === 'unlinked');
+    // As long as they are not linked nobody can see that there are two.
+    expect([mainOn(pc, projectId), mainOn(mac, projectId)]).toEqual(['here', 'here']);
+    await pair(pc, mac);
+    await eventually('both to rest', async () => mainOn(pc, projectId) === 'conflict' && mainOn(mac, projectId) === 'conflict');
+    await pc.browser.call('chooseMain', { params: { id: projectId }, body: { main } });
+    const [chosen, other] = main === 'here' ? [pc, mac] : [mac, pc];
+    await eventually('one to go on', async () => mainOn(chosen, projectId) === 'here' && mainOn(other, projectId) === 'elsewhere');
+    boardIsWhole(pc);
+    boardIsWhole(mac);
+  });
 });

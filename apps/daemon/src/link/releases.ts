@@ -31,6 +31,8 @@ export interface ProvenRelease extends ReleaseRecord {
 export interface Releases {
   /** Made by this computer, for the one with this pin. To be stored in the transaction in which it gives the project up. */
   sign(release: Omit<HandoverRelease, 'signature'>, newPin: string): ProvenRelease;
+  /** That this computer is the main because its owner says so. It counts for others only as a claim, see `mains.ts`. */
+  signOwn(release: Omit<HandoverRelease, 'signature'>): ProvenRelease;
   /** One that a linked computer signed for this one. Null for any other. */
   toHere(from: Id, release: HandoverRelease): ProvenRelease | null;
   /**
@@ -57,12 +59,15 @@ export const createReleases = ({ store, clock }: Pick<Core, 'store' | 'clock'>, 
   const signerOf: Releases['signerOf'] = ({ oldKey }) => (oldKey === null ? null : pinOfKey(oldKey));
   const proven = (release: HandoverRelease, oldKey: string, newPin: string): ProvenRelease => ({ ...bodyOf(release), oldKey, newPin, createdAt: clock() });
 
+  const signFor: Releases['sign'] = (release, newPin) => {
+    const { key, pin } = identities.own();
+    const signature = sign('sha256', textOf(release, pin, newPin), key).toString('base64');
+    return proven({ ...release, signature }, ownKey()!, newPin);
+  };
+
   return {
-    sign: (release, newPin) => {
-      const { key, pin } = identities.own();
-      const signature = sign('sha256', textOf(release, pin, newPin), key).toString('base64');
-      return proven({ ...release, signature }, ownKey()!, newPin);
-    },
+    sign: signFor,
+    signOwn: release => signFor(release, identities.own().pin),
     toHere: (from, release) => {
       const pin = identities.known()?.pin;
       const publicKey = store.read.machine(from)?.publicKey;

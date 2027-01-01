@@ -46,6 +46,7 @@ import { createPairing } from './pairing.ts';
 import { createReach, type ReachParts } from './reach.ts';
 import { createReleases } from './releases.ts';
 import { refusalOf } from './rights.ts';
+import { STAGING } from './staging.ts';
 import { createSessions, LINK_TIMING, type LinkTiming, type Receiver } from './sessions.ts';
 import { createSharing, type Sharing } from './sharing.ts';
 import { createSpace } from './space.ts';
@@ -275,7 +276,9 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
         await copies.settle(entry);
         // Paired again while the last work on it ended.
         if (store.read.machine(entry)?.revokedAt == null) continue;
-        await platform.removeDir(path.join(folder, entry), folder);
+        // A project that waits here for its owner can be the last copy.
+        const gone = handover.keeps(entry) ? readdirSync(path.join(folder, entry)).filter(name => !name.startsWith(STAGING)).map(name => path.join(entry, name)) : [entry];
+        for (const name of gone) await platform.removeDir(path.join(folder, name), folder);
         copies.forgetAll(entry);
       } catch (error) {
         log('warn', 'A folder of an unlinked computer could not be deleted yet', describeError(error));
@@ -294,13 +297,16 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
   };
   /** From here on nothing of it counts, and then its connections go. */
   const unlink = async (id: Id, why: 'unlinked' | 'key_copied'): Promise<void> => {
-    if (!store.tx(w => revoke(w, id, why))) return;
+    if (store.tx(w => revoke(w, id, why))) await ended(id, why);
+  };
+  const ended = async (id: Id, why: 'unlinked' | 'key_copied'): Promise<void> => {
     log('info', `The link to another computer ended: ${why}`, { machineId: id });
     forgetOffer(id);
     jobs.look();
-    const cut = sessions.cut(id, linkMessage('unlink', {}));
-    // Before the folder of that computer goes: what was made for a project that did not arrive is listed there.
+    // First, so that the other one still hears that a handover came to nothing. And before the folder of that computer goes: what was made for a
+    // project that did not arrive is listed there.
     const gone = handover.unlinked(id);
+    const cut = sessions.cut(id, linkMessage('unlink', {}));
     offerAll();
     await cut;
     await gone;
@@ -584,6 +590,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     renewLinkIdentity: () =>
       inTurn(async () => {
         pairing.stop();
+        for (const { id } of store.read.machines()) handover.needFree(id);
         // Whoever has a copy of the old key must not be able to pass the new one off as theirs, so every link starts again.
         await Promise.all(store.read.machines().flatMap(({ id, revokedAt }) => (revokedAt === null ? [unlink(id, 'unlinked')] : [])));
         await close();
@@ -621,11 +628,24 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     },
     foundMachines: () => finder.found(),
 
-    unlinkMachine: async ({ params: { id } }) => {
+    unlinkMachine: async ({ params: { id }, body }) => {
       need(store.read.machine(id), 'computer');
-      handover.needNotReleased(id);
+      const copyMayGo = body?.copyMayGo === true;
+      handover.needFree(id, { copyMayGo });
+      if (copyMayGo) await handover.discard(id);
       await unlink(id, 'unlinked');
+      // It may have been unlinked before, by the other one.
+      if (copyMayGo) await sweep();
       return { ok: true };
+    },
+    takeHandover: async ({ params: { id }, body: { name } }) => {
+      // Otherwise nobody could be connected, and the word of the other one could be on its way.
+      needOn();
+      const { machineId, projectId } = handover.takeOver(id, name, (w, from) => void revoke(w, from, 'unlinked'));
+      kick();
+      // The project is here already, whatever becomes of the rest.
+      await ended(machineId, 'unlinked').catch(error => log('error', 'Ending a link was not clean', describeError(error)));
+      return need(store.read.projectView(projectId), 'project');
     },
     setLending: ({ params: { id }, body: { lending, severalMains } }) => {
       const view = store.tx(w => {

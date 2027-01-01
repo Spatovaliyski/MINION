@@ -122,5 +122,6 @@ const BODIES: Partial<Record<RouteName, object>> = {
   joinLink: { address: '127.0.0.1:5000', code: 'ABCD-EFGH-JKLM-NPQR' },
   confirmLinkPairing: {},
   setLending: { lending: CHECKS },
+  takeHandover: { name: 'x' },
   acceptHandover: { rootPath: 'x' },
 };

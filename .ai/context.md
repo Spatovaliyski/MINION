@@ -79,6 +79,10 @@ One step counts: `released`. The old main stores it in one transaction with a si
 
 `projects.main_state` says who decides, and `needMainProject` in `emit.ts` guards every change. `link/mains.ts` shows the signed steps at every connection, before anything else: whoever was away or comes from a backup steps down. When the owner took a project back (`recoverMain`) and the other computer had taken it after all, both rest in `conflict` until the owner chooses.
 
+The old main can be gone for good before its release arrives. The new main then has a complete copy in `prepared` that may be the last one. Only the owner at that PC decides about it: `takeHandover` makes it the project and unlinks the old main in one transaction, and `unlinkMachine` deletes it only with `copyMayGo`. A link that the other side ends leaves it alone. The release is then signed by the new main itself. Over the link that is a claim and never a release: it stops both where the whole project had gone from one to the other, and nothing else.
+
+Two limits follow. After `takeHandover` and `recoverMain` both computers can work on the project until they are linked again, because nothing else connects them. And an old main that is restored from a backup made before the handover, after a `takeHandover`, has no record of having sent the project, so it does not rest: the owner has to remove the project there.
+
 ## Not part of this repository
 
 The agents themselves and what they cost, see `.ai/external.md`. MINION has no server of its own: everything runs on the owner's computer.

@@ -72,6 +72,35 @@ const prepared = (folder: string, projectId: Id) => {
 };
 const rowOf = (sent: Sent, kind: string, number = 0): Row => sent.rows.filter(({ row }) => row === kind)[number]!;
 
+const proposeTo = async (mac: Sharer, raw: Raw, projectId: Id): Promise<Id> => {
+  const handoverId = randomUUID();
+  raw.say({ t: 'handover.propose', handoverId, projectId, name: 'Given', mainEpoch: 1 });
+  await handoverIs(mac, projectId, 'proposed');
+  await mac.browser.call('acceptHandover', { params: { id: handoverId }, body: { rootPath: placeOn(mac, projectId) } });
+  return handoverId;
+};
+interface Tamper {
+  /** Of the pieces, before they go. */
+  pieces?: (pieces: Record<string, unknown>[]) => void;
+  bytes?: number;
+  digest?: string;
+}
+const sendOver = (raw: Raw, handoverId: Id, { rows, heads, baseBranch, base, pack, files }: Sent, tamper: Tamper = {}): string => {
+  const parts = [{ part: { kind: 'commits' } as Part, data: pack }, { part: { kind: 'rows' } as Part, data: Buffer.from(rows.map(row => `${JSON.stringify(row)}\n`).join('')) }, ...files];
+  const begun = { baseBranch, base, bytes: tamper.bytes ?? parts.reduce((sum, { data }) => sum + data.length, 0), heads };
+  const digest = createDigest(begun);
+  raw.say({ t: 'handover.begin', handoverId, ...begun });
+  const pieces = parts.map(({ part, data }, i) => {
+    digest.add(part, data, true);
+    return { seq: i + 1, part, bytes: data.length, isLast: true, data };
+  });
+  tamper.pieces?.(pieces);
+  for (const { data, ...piece } of pieces) raw.say({ t: 'handover.chunk', handoverId, ...piece }, data);
+  const whole = tamper.digest ?? digest.end();
+  raw.say({ t: 'handover.end', handoverId, digest: whole });
+  return whole;
+};
+
 describe('an old main in the wrong hands', () => {
   let mac: Sharer;
   let raw: Linked;
@@ -86,34 +115,8 @@ describe('an old main in the wrong hands', () => {
   });
   afterAll(stopComputers);
 
-  const propose = async (projectId: Id): Promise<Id> => {
-    const handoverId = randomUUID();
-    raw.say({ t: 'handover.propose', handoverId, projectId, name: 'Given', mainEpoch: 1 });
-    await handoverIs(mac, projectId, 'proposed');
-    await mac.browser.call('acceptHandover', { params: { id: handoverId }, body: { rootPath: placeOn(mac, projectId) } });
-    return handoverId;
-  };
-  interface Tamper {
-    /** Of the pieces, before they go. */
-    pieces?: (pieces: Record<string, unknown>[]) => void;
-    bytes?: number;
-    digest?: string;
-  }
-  const send = (handoverId: Id, { rows, heads, baseBranch, base, pack, files }: Sent, tamper: Tamper = {}): string => {
-    const parts = [{ part: { kind: 'commits' } as Part, data: pack }, { part: { kind: 'rows' } as Part, data: Buffer.from(rows.map(row => `${JSON.stringify(row)}\n`).join('')) }, ...files];
-    const begun = { baseBranch, base, bytes: tamper.bytes ?? parts.reduce((sum, { data }) => sum + data.length, 0), heads };
-    const digest = createDigest(begun);
-    raw.say({ t: 'handover.begin', handoverId, ...begun });
-    const pieces = parts.map(({ part, data }, i) => {
-      digest.add(part, data, true);
-      return { seq: i + 1, part, bytes: data.length, isLast: true, data };
-    });
-    tamper.pieces?.(pieces);
-    for (const { data, ...piece } of pieces) raw.say({ t: 'handover.chunk', handoverId, ...piece }, data);
-    const whole = tamper.digest ?? digest.end();
-    raw.say({ t: 'handover.end', handoverId, digest: whole });
-    return whole;
-  };
+  const propose = (projectId: Id): Promise<Id> => proposeTo(mac, raw, projectId);
+  const send = (handoverId: Id, sent: Sent, tamper?: Tamper): string => sendOver(raw, handoverId, sent, tamper);
 
   const row = (kind: string, more: (made: ReturnType<typeof prepared>) => Row, number = 0) => (made: ReturnType<typeof prepared>): Tamper => {
     Object.assign(rowOf(made.sent, kind, number), more(made));
@@ -271,6 +274,70 @@ describe('an old main in the wrong hands', () => {
     await eventually('the question about the merge', async () => read.pendingApprovals({ taskId: made.review }).length === 1);
     await sleep(1500);
     nothingRan();
+  });
+});
+
+describe('a complete copy that waits for the word of the old main', () => {
+  let mac: Sharer;
+  let raw: Linked;
+  beforeAll(async () => {
+    mac = await startSharer('Mac');
+    raw = await pairRaw(mac, 'Raw');
+  });
+  afterAll(stopComputers);
+
+  const wait = async () => {
+    const projectId = randomUUID();
+    const made = prepared(path.dirname(mac.dataDir), projectId);
+    const handoverId = await proposeTo(mac, raw, projectId);
+    const digest = sendOver(raw, handoverId, made.sent);
+    await handoverIs(mac, projectId, 'prepared');
+    const ask = {
+      take: async () => (await mac.browser.ask('takeHandover', { params: { id: handoverId }, body: { name: 'Given' } })).json.error?.code,
+      unlink: async (body?: { copyMayGo: true }) => (await mac.browser.ask('unlinkMachine', { params: { id: raw.id }, ...(body && { body }) })).json.error?.code,
+    };
+    return { projectId, release: { handoverId, projectId, epoch: 2, digest }, ...ask };
+  };
+
+  it('is the owner\'s to take only while that one is away, and never by a message', async () => {
+    const { projectId, release, take, unlink } = await wait();
+    const { read } = mac.app.store;
+    expect(await take()).toBe('conflict');
+    expect(await unlink()).toBe('conflict');
+    // What the owner's own action would store, signed with the very key of this computer.
+    const [own, pin] = [stolenKey(mac), stolenKey(mac).pin];
+    for (const epoch of [2, 3]) {
+      const same = signed(own, pin, { ...release, epoch });
+      raw.say({ t: 'handover.release', release: same });
+      raw.say({ t: 'mains', mains: [{ projectId, epoch, releases: [same] }] });
+      raw.say({ t: 'mains', mains: [{ projectId, epoch, releases: [signed(raw.key, raw.key.pin, { ...release, epoch })] }] });
+    }
+    await sleep(500);
+    expect((await handoverOn(mac, projectId))?.state).toBe('prepared');
+    expect(read.project(projectId)).toBeNull();
+    expect(read.releases(projectId)).toEqual([]);
+
+    // Its word comes just before the click.
+    raw.say({ t: 'handover.release', release: signed(raw.key, pin, release) });
+    await handoverIs(mac, projectId, 'done');
+    expect(await take()).toBe('conflict');
+    expect(read.project(projectId)).toMatchObject({ mainState: 'arrived', mainEpoch: 2 });
+    expect(read.releases(projectId)).toHaveLength(1);
+  });
+
+  it('stays when the other one ends the link, until the owner says that it may go', async () => {
+    const { projectId, unlink } = await wait();
+    raw.say({ t: 'unlink' });
+    await eventually('the link to end', async () => mac.app.store.read.machine(raw.id)?.revokedAt !== null);
+    await sleep(300);
+    await mac.restart();
+    expect((await handoverOn(mac, projectId))?.state).toBe('prepared');
+    expect(stagingOn(mac)).toHaveLength(1);
+    expect(await unlink()).toBe('conflict');
+    expect(await unlink({ copyMayGo: true })).toBeUndefined();
+    expect(await handoverOn(mac, projectId)).toMatchObject({ state: 'cancelled', problem: 'unlinked' });
+    expect(stagingOn(mac)).toEqual([]);
+    expect(existsSync(placeOn(mac, projectId))).toBe(false);
   });
 });
 
