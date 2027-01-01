@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { startFailure } from '@orc/core';
 import { worktreeEnv } from '@orc/git';
 import {
+  agentRoleOf,
   MAX_SKILLS_USED,
   OrcError,
   TURN_SILENCE_MS,
@@ -28,6 +29,7 @@ import type { Approvals } from './approvals.ts';
 import { applyToAccount, turnCost } from './outcome.ts';
 import { watchSilence } from './silence.ts';
 import type { TextStream, TurnTexts } from './texts.ts';
+import { openTurnTodo, type TurnTodo } from './todos.ts';
 
 const MAX_REASON = 2000;
 /** Turns that shared a program end within moments of each other, but in any order. */
@@ -148,7 +150,7 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
     (performance.now() - (lastStopped.get(accountId) ?? -Infinity) < SHARED_END_MS ||
       [...running.values()].some(other => other.turnId !== turnId && other.accountId === accountId && other.machineId === null && other.stop.signal.aborted));
 
-  const finish = (plan: TurnPlan, active: Active, done: DoneEvent, text: TurnTexts, hadOutput: boolean): void => {
+  const finish = (plan: TurnPlan, active: Active, done: DoneEvent, text: TurnTexts, todo: TurnTodo, hadOutput: boolean): void => {
     const { turnId, stopping } = active;
     const said = redact(done.text).trim();
     const outcome = done.outcome;
@@ -171,6 +173,7 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
       const at = clock();
       const session = need(w.session(plan.sessionId), 'session');
       text.close(w, at);
+      todo.close(w, outcome, at);
       approvals.expireTurn(w, turnId, at);
       const costUsd = done.sessionCostUsd === undefined ? undefined : turnCost(session.costTotalUsd, done.sessionCostUsd);
       // A turn that was cut short leaves what it could not tell: the number, or only the room, which Claude Code names at
@@ -219,6 +222,7 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
     const session = need(store.read.session(plan.sessionId), 'session');
     const account = need(store.read.account(session.accountId), 'account');
     const text = texts.open({ turnId, session });
+    const todo = openTurnTodo({ store, clock, turnId, session, onError: error => log('error', 'The to-do list of an agent could not be stored', { turnId, ...describeError(error) }) });
     const over = new AbortController();
     const silence = watchSilence(silenceMs, () =>
       stop(active, 'silent', `The agent gave no sign of life for ${durationText(silenceMs)}, so it was stopped`),
@@ -272,6 +276,9 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
           });
           return;
         }
+        case 'todo':
+          answered();
+          return todo.heard(event);
         case 'quota':
           // `tasksThere.ts` keeps it with the account on that computer.
           if (active.machineId !== null) return;
@@ -297,6 +304,8 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
           access: plan.access,
           ...(plan.isAutoReviewed && { isAutoReviewed: true }),
           ...(plan.isDirect && { isDirect: true }),
+          // Not for the Manager, whose plan is the board. Every request would carry the tool.
+          ...(agentRoleOf(session) !== 'lead' && need(store.read.project(session.projectId), 'project').agentTodos && { hasTodo: true }),
           mcp: { url: mcpUrl(), token },
           env: platform.minimalEnv(worktreeEnv),
           signal: active.stop.signal,
@@ -327,7 +336,7 @@ export const createRunner = ({ core, providersOn, texts, approvals, pictures, mc
     done ??= { type: 'done', outcome: 'error', kind: 'process', text: 'The agent stopped without a result' };
     // Nobody wanted this interruption: the agent hung, and that is a failure.
     if (done.outcome === 'interrupted' && active.stopping?.why === 'silent') done = { ...done, outcome: 'error', kind: 'process', text: active.stopping.reason };
-    finish(plan, active, done, text, hadOutput);
+    finish(plan, active, done, text, todo, hadOutput);
   };
 
   return {

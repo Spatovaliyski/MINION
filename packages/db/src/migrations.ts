@@ -1002,6 +1002,12 @@ ALTER TABLE remote_jobs ADD COLUMN account_id TEXT REFERENCES accounts(id);
 ALTER TABLE remote_jobs ADD COLUMN asked TEXT CHECK (asked IS NULL OR (json_valid(asked) AND kind = 'check'));
 `;
 
+/** An agent's own to-do list, as JSON, NULL while it has none. And whether the agents of a project are asked to keep one. */
+const AGENT_TODOS = `
+ALTER TABLE sessions ADD COLUMN todo TEXT CHECK (todo IS NULL OR json_valid(todo));
+ALTER TABLE projects ADD COLUMN agent_todos INTEGER NOT NULL DEFAULT 1 CHECK (agent_todos IN (0,1));
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -1028,6 +1034,7 @@ export const migrations: readonly Migration[] = [
   { version: 23, name: 'requests to the Manager', sql: LEAD_REQUESTS },
   { version: 24, name: 'setbacks', sql: SETBACKS },
   { version: 25, name: 'terms of jobs', sql: JOB_TERMS },
+  { version: 26, name: 'to-do lists of agents', sql: AGENT_TODOS },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

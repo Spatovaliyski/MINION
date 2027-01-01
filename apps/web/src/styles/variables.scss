@@ -339,6 +339,9 @@ $chat-team-height-compact: 24dvh;
 // What waits for the owner there, such as a question, gets what is left when everything around it and some lines of the conversation
 // have their room: in a tall window, in a low one, and on a phone.
 $question-height: 44dvh;
+// The steps of an agent there, beyond which they scroll. They are only looked at, so they get less.
+$todo-height: 26dvh;
+$todo-height-low: 18dvh;
 $question-height-min: 200px;
 $question-around: 560px;
 $question-around-low: 480px;

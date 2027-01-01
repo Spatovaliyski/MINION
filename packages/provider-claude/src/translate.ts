@@ -1,11 +1,12 @@
 import { isAbsolute, relative } from 'node:path';
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
-import { skillOfPath, type AgentEvent, type CommandShell, type DoneEvent, type Ms, type QuotaWindow, type SeenPicture, type TurnApprovalDetail, type TurnRequest } from '@orc/contracts';
+import { skillOfPath, type AgentEvent, type CommandShell, type DoneEvent, type Ms, type QuotaWindow, type SeenPicture, type TodoStep, type TurnApprovalDetail, type TurnRequest } from '@orc/contracts';
 import type { Redactor } from './redact.ts';
 import type { ContextReading } from './context.ts';
 import { modelNameOf } from './models.ts';
 import { errorKindOf, reasonOf, type Failure } from './failure.ts';
 import { describeWindow, fromRateLimit, fromUnix } from './quota.ts';
+import { readTodos, TODO_TOOL } from './todo.ts';
 import { TurnTokens } from './tokens.ts';
 import { windowOf } from './window.ts';
 
@@ -54,6 +55,8 @@ export class Translator {
   /** What Claude Code said about the conversation after its result. */
   #measured: ContextReading | null = null;
   #compactedAt: Ms | null = null;
+  /** What the agent wrote down last in this turn. */
+  #todo: TodoStep[] | null = null;
 
   constructor(options: TranslatorOptions) {
     this.#options = options;
@@ -148,6 +151,10 @@ export class Translator {
             this.#calls.delete(block.tool_use_id);
             const ok = block.is_error !== true;
             yield { type: 'tool', callId: block.tool_use_id, name: call?.name ?? 'unknown', summary: '', phase: 'end', ok, ...(ok && call?.name === 'Read' && whatWasRead(call.input, message.tool_use_result)) };
+            if (ok && call?.name === TODO_TOOL) {
+              this.#todo = readTodos(message.tool_use_result, this.#options.redact) ?? this.#todo;
+              yield* this.#todos();
+            }
           }
         }
         return;
@@ -264,6 +271,11 @@ export class Translator {
     yield { type: 'using', model, ...(modelName !== null && { modelName }) };
   }
 
+  *#todos(): Generator<AgentEvent> {
+    const usage = this.#tokens.total();
+    if (this.#todo) yield { type: 'todo', steps: this.#todo, ...(usage && { usage }) };
+  }
+
   *#stream(event: Extract<SDKMessage, { type: 'stream_event' }>['event']): Generator<AgentEvent> {
     yield* this.#session();
     if (event.type === 'message_start') {
@@ -274,6 +286,7 @@ export class Translator {
       yield* this.#reportModel();
     } else if (event.type === 'message_delta') {
       this.#tokens.request(this.#messageId, event.usage);
+      yield* this.#todos();
     } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
       const key = `${this.#messageId}:${event.index}`;
       let block = this.#open.find(open => open.key === key);

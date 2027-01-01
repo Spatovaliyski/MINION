@@ -1,0 +1,134 @@
+@use 'styles/variables' as *;
+
+// Positioned for its hidden words: they would otherwise make the page scroll.
+.card {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border: $border-width solid $color-border;
+  border-radius: $radius-lg;
+  background: $color-surface-card;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  width: 100%;
+  min-height: $row-height;
+  padding: $space-2xs $space-md;
+  border: 0;
+  background: transparent;
+  color: $color-ink;
+  font-size: $font-md;
+  text-align: left;
+}
+
+button.head {
+  cursor: pointer;
+  transition: background-color $duration-fast $ease-out;
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  // Inside, because the card cuts off what stands out of it.
+  &:focus-visible {
+    outline-offset: -$focus-width;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: $weight-semibold;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  flex: none;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  font-variant-numeric: tabular-nums;
+}
+
+.chevron {
+  flex: none;
+  color: $color-ink-muted;
+  transition: transform $duration-fast $ease-out;
+}
+
+.up {
+  transform: rotate(180deg);
+}
+
+.steps {
+  position: relative;
+  max-height: $todo-height;
+  margin: 0;
+  padding: 0 $space-md $space-md;
+  overflow-y: auto;
+  list-style: none;
+
+  // The message box and some lines of the conversation come first.
+  @media (max-height: $question-low-window) {
+    max-height: $todo-height-low;
+  }
+
+  @include compact {
+    max-height: $todo-height-low;
+  }
+}
+
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  padding: $space-2xs 0;
+  color: $color-ink-muted;
+  font-size: $font-md;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+}
+
+// By weight as well as by colour and mark.
+.step.doing,
+.step.stopped {
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.mark {
+  flex: none;
+  // In the middle of the first line of its step.
+  margin-block: calc((#{$line-md} - 16px) / 2);
+  color: $color-ink-muted;
+
+  // A full circle, with the tick cut out of it.
+  &.done {
+    color: $color-surface-card;
+    fill: $color-ink-muted;
+  }
+
+  // Stands still where the system asks for no motion, as global.scss does for all that moves.
+  &.doing {
+    color: $color-accent-ink;
+    animation: spin $duration-spin linear infinite;
+  }
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

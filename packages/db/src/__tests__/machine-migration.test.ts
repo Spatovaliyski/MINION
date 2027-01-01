@@ -56,8 +56,8 @@ describe('the update for linked computers', () => {
     const old = TABLES.map(table => rowsOf(path, table));
     open(path).close();
     const added: Record<string, Row> = {
-      projects: { main_state: 'here', main_machine_id: null, main_epoch: 1, helper_gates: null },
-      // The last one comes from a later update, which `open` makes as well.
+      // The last one of these and of the tasks comes from a later update, which `open` makes as well.
+      projects: { main_state: 'here', main_machine_id: null, main_epoch: 1, helper_gates: null, agent_todos: 1 },
       tasks: { machine_id: null, run_epoch: 0, from_helper: 0, setbacks: '{}' },
       turns: { machine_id: null },
       gate_runs: { machine_id: null },

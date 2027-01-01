@@ -143,6 +143,22 @@ describe('a turn', () => {
     expect(b.logs.join()).toContain('which model is the usual one');
   });
 
+  it('passes on the plan of this turn, and again with what it has used', async () => {
+    const { events } = await bench().run('plan');
+    expect(ofType(events, 'todo')).toEqual([
+      { type: 'todo', steps: [{ text: 'Step 1', state: 'doing' }, { text: 'Step 2', state: 'open' }] },
+      { type: 'todo', steps: [{ text: 'Step 1', state: 'done' }, { text: 'Step 2', state: 'doing' }] },
+    ]);
+    expect(ofType((await bench().run('hello')).events, 'todo')).toEqual([]);
+  });
+
+  it('offers the tool for the plan only when it is asked for', async () => {
+    const b = bench();
+    await b.run('hello', { hasTodo: true });
+    await b.run('hello');
+    expect(b.received('thread/start').map(({ params }) => params.config.tools)).toEqual([true, false].map(enabled => ({ update_plan: { enabled } })));
+  });
+
   it('counts the tokens of this turn only, although Codex counts the whole conversation', async () => {
     const b = bench();
     const usage = { inputTokens: 100, cachedTokens: 700, cacheWriteTokens: 200, outputTokens: 20 };

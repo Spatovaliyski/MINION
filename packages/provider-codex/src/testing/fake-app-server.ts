@@ -165,6 +165,13 @@ const runTurn = async (thread: Thread, prompt: string) => {
         start({ ...shell('pnpm test', 'inProgress'), id });
         complete({ ...shell('pnpm test', prompt.includes('failing') ? 'failed' : 'completed', prompt.includes('failing') ? 1 : 0), id });
       }
+      if (prompt.includes('plan')) {
+        // As recorded from Codex 0.162.1, see real.test.ts.
+        const plan = (...statuses: string[]) => statuses.map((status, i) => ({ step: `Step ${i + 1}`, status }));
+        notify('turn/plan/updated', { ...at, explanation: null, plan: plan('inProgress', 'pending') });
+        notify('turn/plan/updated', { ...at, turnId: 'an earlier turn', explanation: null, plan: plan('pending') });
+        notify('turn/plan/updated', { ...at, explanation: 'One is done', plan: [...plan('completed', 'inProgress'), { step: 'Odd', status: 'new' }, 7] });
+      }
       if (prompt.includes('think')) {
         const item = { type: 'reasoning', id: uid('reasoning'), summary: [], content: [] };
         start(item);

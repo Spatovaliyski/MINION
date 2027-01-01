@@ -329,13 +329,20 @@ describe('what Claude Code is given', () => {
     expect(await bench.provider.sandbox(bench.account)).toEqual({ state: 'ready', note: null });
   });
 
+  it('offers the tool for a to-do list only to a turn that has one, and none at all without tools', async () => {
+    await bench.run({ access: 'read', hasTodo: true });
+    await bench.run({ access: 'read' });
+    await bench.run({ hasTodo: true, mcp: null });
+    expect(bench.seen('args').map(args => JSON.stringify(args).includes('TodoWrite'))).toEqual([true, false, false]);
+  });
+
   it('never passes on variables that would select another account', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', 'from-the-daemon');
     const env = { ...bench.request().env, ANTHROPIC_AUTH_TOKEN: 'x', CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_PROFILE: 'work', ENABLE_CLAUDEAI_MCP_SERVERS: 'true', MY_VAR: 'kept' };
     await bench.run({ env });
     vi.unstubAllEnvs();
     const seen = bench.seen('env')[0];
-    expect(seen).toMatchObject({ CLAUDE_CONFIG_DIR: bench.home, MY_VAR: 'kept', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1', ENABLE_CLAUDEAI_MCP_SERVERS: 'false' });
+    expect(seen).toMatchObject({ CLAUDE_CONFIG_DIR: bench.home, MY_VAR: 'kept', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1', CLAUDE_CODE_ENABLE_TASKS: '0', ENABLE_CLAUDEAI_MCP_SERVERS: 'false' });
     for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'ANTHROPIC_PROFILE']) expect(seen).not.toHaveProperty(name);
   });
 

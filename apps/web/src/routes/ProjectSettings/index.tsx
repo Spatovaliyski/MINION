@@ -89,6 +89,9 @@ function ProjectSettings({ data }: { data: ProjectData }) {
               isCountValid={draft.isCountValid}
               onName={draft.setName}
               onTurns={draft.setTurns}
+              hasTodos={project.agentTodos}
+              busy={busy}
+              onTodos={agentTodos => void update({ agentTodos })}
             />
             {hasNoManual && (
               <Group titleId="manual" title={t('manual.title')}>

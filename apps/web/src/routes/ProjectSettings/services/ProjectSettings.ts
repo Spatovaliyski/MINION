@@ -38,6 +38,6 @@ export class ProjectSettingsService extends HttpClient {
 }
 
 export namespace ProjectSettingsService {
-  export type Change = { name?: string; mergePolicy?: MergePolicy; pushPolicy?: PushPolicy; leadReviews?: boolean; maxTurnsPerHour?: number };
+  export type Change = { name?: string; mergePolicy?: MergePolicy; pushPolicy?: PushPolicy; leadReviews?: boolean; agentTodos?: boolean; maxTurnsPerHour?: number };
   export type Config = { found: boolean; config: ProjectConfig | null; error: string | null };
 }

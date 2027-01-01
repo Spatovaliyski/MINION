@@ -442,6 +442,8 @@ export const routes = {
         pushPolicy: pushPolicySchema.optional(),
         /** Counts at once for all open tasks without a choice of their own, also for those in review. */
         leadReviews: z.boolean().optional(),
+        /** Counts from the next turn of each agent. */
+        agentTodos: z.boolean().optional(),
         maxTurnsPerHour: z.number().int().min(1).max(1000).optional(),
       }),
     ),

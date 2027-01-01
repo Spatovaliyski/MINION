@@ -159,6 +159,16 @@ describe('ProjectSettings', () => {
     expect(region('projectSettings.push.title').getByText('push.problem.no_upstream')).toBeTruthy();
   });
 
+  it('should save at once whether agents write down their steps', async () => {
+    const { daemon } = await open({ answers: { 'PATCH /api/projects/p1': project({ agentTodos: false }) } });
+    const control = region('projectSettings.general.title').getByRole<HTMLInputElement>('switch', { name: 'projectSettings.general.todos' });
+    expect(control.checked).toBe(true);
+
+    await click(control);
+
+    expect(daemon.changes()).toEqual([{ call: 'PATCH /api/projects/p1', body: { agentTodos: false } }]);
+  });
+
   it('should save at once whether the Manager reviews first', async () => {
     const { daemon } = await open({ answers: { 'PATCH /api/projects/p1': project({ leadReviews: false }) } });
     const merge = region('projectSettings.merge.title');

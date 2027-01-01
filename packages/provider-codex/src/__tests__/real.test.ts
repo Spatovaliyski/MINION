@@ -135,6 +135,21 @@ describe.skipIf(!exe)(`installed Codex ${exe?.version ?? '(not found)'}`, { time
       for (const { parentPath, name } of onDisk) expect(readFileSync(join(parentPath, name), 'latin1')).not.toMatch(/Bearer (one|two)/);
     });
 
+    it('reports its plan, also in a turn that may only read', async () => {
+      const b = bench(model.config);
+      Object.assign(model.tokens, { input: 100, cached: 60, written: 30, output: 7 });
+      const plan = (...statuses: string[]) => ({ tool: 'update_plan', args: { plan: statuses.map((status, i) => ({ step: `Step ${i + 1}`, status })) } });
+      model.script(plan('in_progress', 'pending'), plan('completed', 'completed'), 'Done');
+      const { events } = await b.run('hello', { ...mcp('plan'), access: 'read', hasTodo: true });
+      const lists = events.filter(event => event.type === 'todo');
+      expect(lists.map(({ steps }) => steps.map(({ state }) => state).join())).toEqual(expect.arrayContaining(['doing,open', 'done,done']));
+      expect(lists[0]!.steps[0]!.text).toBe('Step 1');
+      expect(lists.at(-1)!.usage).toEqual({ inputTokens: 30, cachedTokens: 180, cacheWriteTokens: 90, outputTokens: 21 });
+      const withList = model.tools.at(-1)!;
+      await b.run('hello', { ...mcp('plan'), access: 'read' });
+      expect(withList.filter(name => !model.tools.at(-1)!.includes(name))).toEqual(['update_plan']);
+    });
+
     it('sends a picture to the model once, as part of the conversation', async () => {
       const b = bench(model.config);
       const data = dot();

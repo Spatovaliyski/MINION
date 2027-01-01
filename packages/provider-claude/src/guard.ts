@@ -1,6 +1,7 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { DANGER_REASONS, MCP_SERVER_NAME, namesGitFolder, type CheckCommand, type CommandShell, type Danger, type TurnAccess } from '@orc/contracts';
+import { TODO_TOOL } from './todo.ts';
 
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
 const FILE_WRITERS = ['Edit', 'Write', 'NotebookEdit'];
@@ -11,10 +12,14 @@ const COMMANDS = [...SHELLS.keys()];
 const WEB_TOOLS = ['WebSearch', 'WebFetch'];
 /**
  * Everything an agent may use. Left out on purpose: subagents, workflows, schedules, monitors
- * and worktrees, which would bypass the board, the slots and the quota rules.
+ * and worktrees, which would bypass the board, the slots and the quota rules. The to-do list is a note to itself
+ * and to the owner, so a turn that may only read can have it too.
  */
-export const toolsFor = (access: TurnAccess, isDirect = false): string[] =>
-  access === 'read' ? [...READ_TOOLS] : [...READ_TOOLS, ...FILE_WRITERS, ...COMMANDS, 'TaskStop', ...(isDirect ? WEB_TOOLS : [])];
+export const toolsFor = (access: TurnAccess, isDirect = false, hasTodo = false): string[] => [
+  ...READ_TOOLS,
+  ...(access === 'read' ? [] : [...FILE_WRITERS, ...COMMANDS, 'TaskStop', ...(isDirect ? WEB_TOOLS : [])]),
+  ...(hasTodo ? [TODO_TOOL] : []),
+];
 
 export const TEAM_TOOLS = `mcp__${MCP_SERVER_NAME}__`;
 
@@ -24,6 +29,8 @@ export interface GuardedTurn {
   access: TurnAccess;
   /** As in `TurnRequest`. */
   isDirect?: boolean;
+  /** As in `TurnRequest`. */
+  hasTodo?: boolean;
   /** As in `TurnRequest`. */
   isLent?: boolean;
   /** The worktree, or the project's own folder. */
@@ -57,7 +64,7 @@ export const dangerOf = (turn: GuardedTurn, tool: string, input: unknown, cwd: s
 export const checkToolCall = async (turn: GuardedTurn, tool: string, input: unknown, shellCwd: string | null): Promise<Verdict> => {
   const cwd = shellCwd ?? turn.root;
   if (tool.startsWith(TEAM_TOOLS)) return null;
-  if (!toolsFor(turn.access, turn.isDirect).includes(tool)) return deny(`${tool} is not available here.`);
+  if (!toolsFor(turn.access, turn.isDirect, turn.hasTodo).includes(tool)) return deny(`${tool} is not available here.`);
   const args = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
 
   if (COMMANDS.includes(tool)) {

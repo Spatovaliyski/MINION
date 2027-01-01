@@ -20,8 +20,16 @@ const definitionsFor = (role: AgentRole): string =>
 const instructionsFor = (role: AgentRole): string => {
   const own = TEAM_TEMPLATE.find(({ name }) => (role === 'lead' ? name === LEAD_ROLE : name === 'developer'));
   if (!own) throw new Error(`There is no template for a ${role}`);
-  return buildInstructions({ role, projectName: 'Shop', tools: toolNames, roleName: own.name, roleTitle: own.title, roleInstructions: own.instructions, projectRules: '', repoRules: null });
+  return buildInstructions({ role, projectName: 'Shop', tools: toolNames, roleName: own.name, roleTitle: own.title, roleInstructions: own.instructions, projectRules: '', repoRules: null, hasTodo: true });
 };
+
+it('asks for a to-do list only where one is wanted, and never the Manager, whose plan is the board', () => {
+  const asks = (role: AgentRole, more: Partial<Parameters<typeof buildInstructions>[0]>) =>
+    buildInstructions({ role, projectName: 'Shop', tools: toolNames, roleName: 'x', roleTitle: 'X', roleInstructions: '', projectRules: '', repoRules: null, ...more }).includes('keep a to-do list');
+  for (const role of ['worker', 'adviser', 'direct'] as const) expect([role, asks(role, { hasTodo: true }), asks(role, { hasTodo: false }), asks(role, {})]).toEqual([role, true, false, false]);
+  expect(asks('worker', { kind: 'report', hasTodo: true })).toBe(true);
+  expect(asks('lead', { hasTodo: true })).toBe(false);
+});
 
 describe('what every request of an agent carries', () => {
   it.each(['lead', 'worker', 'adviser', 'direct'] as const)('stays within its budget: %s', role => {

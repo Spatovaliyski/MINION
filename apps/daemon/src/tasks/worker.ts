@@ -262,6 +262,8 @@ export const createWorkers = (parts: WorkerParts): Workers => {
         roleInstructions: role.instructions,
         projectRules: project.rules,
         repoRules: found.repoRules,
+        // A turn elsewhere gets no tool for it: `turn.start` of the link doesn't name it.
+        hasTodo: project.agentTodos && task.machineId === null,
       }),
       cwd,
       // Whatever the role or the project allows: a report never changes the owner's own folder.

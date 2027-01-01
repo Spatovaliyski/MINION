@@ -49,6 +49,7 @@ export const project = (o: Partial<ProjectView> = {}): ProjectView => ({
   mergePolicy: 'manual',
   pushPolicy: 'ask',
   leadReviews: true,
+  agentTodos: true,
   approvalMode: 'ask',
   maxTurnsPerHour: 30,
   leadPausedReason: null,

@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { agentTempName, DANGER_REASONS, effortSchema, MCP_SERVER_NAME, type AgentEvent, type Approve, type Danger, type DoneEvent, type Log, type ProviderDeps, type QuotaWindow, type ReportedSetup, type TurnAccess, type TurnRequest } from '@orc/contracts';
+import { agentTempName, DANGER_REASONS, effortSchema, MCP_SERVER_NAME, type AgentEvent, type Approve, type Danger, type DoneEvent, type Log, type ProviderDeps, type QuotaWindow, type ReportedSetup, type TodoStep, type TurnAccess, type TurnRequest } from '@orc/contracts';
 import type { CodexAccount } from './account.ts';
 import { commandEnv } from './environment.ts';
 import { callFailure, turnFailure, type Failure } from './failure.ts';
@@ -10,6 +10,7 @@ import { readItem, readTurnError, record, text, type Json, type RequestId, type 
 import { refuse } from './requests.ts';
 import { RpcError } from './rpc.ts';
 import type { AppServer, ThreadListener } from './server.ts';
+import { PLAN_UPDATED, readPlan } from './todo.ts';
 import { TOKENS_USED, TurnTokens } from './tokens.ts';
 import { NOT_YET, unlessAborted, within } from './wait.ts';
 
@@ -71,6 +72,8 @@ const threadParams = async (request: TurnRequest, serverEnv: Record<string, stri
       // the folder is untrusted, but a second copy would go along with every request.
       project_doc_max_bytes: 0,
       features: mcp ? FEATURES_OFF : { ...FEATURES_OFF, ...TOOLS_OFF },
+      // The tool writes the agent's own list and does nothing else. Codex leaves it out unless asked.
+      tools: { update_plan: { enabled: request.hasTodo === true } },
       ...(mcp ? {} : { web_search: 'disabled' }),
       // Without summaries Codex says nothing at all while it thinks, which can take many minutes.
       // OpenAI refuses them to keys of an organization it hasn't verified, so keys go without.
@@ -117,6 +120,8 @@ class Turn implements ThreadListener {
   #lastMessage: string | null = null;
   #lastError: TurnError | null = null;
   #using: ReportedSetup | null = null;
+  /** What the agent wrote down last in this turn. */
+  #todo: TodoStep[] | null = null;
 
   constructor(options: { account: CodexAccount; request: TurnRequest; approve: Approve; signal: AbortSignal; emit(event: AgentEvent): void; deps: TurnDeps }) {
     this.#account = options.account;
@@ -306,6 +311,11 @@ class Turn implements ThreadListener {
     this.#emit({ type: 'using', ...using });
   }
 
+  #todos(): void {
+    const usage = this.#tokens.of(this.#turnId);
+    if (this.#todo) this.#emit({ type: 'todo', steps: this.#todo, ...(usage && { usage }) });
+  }
+
   async #result(server: AppServer, { status, error }: Extract<End, { status: string }>): Promise<DoneEvent> {
     if (status === 'completed') {
       return { type: 'done', outcome: 'ok', text: this.#answer ?? this.#lastMessage ?? 'Codex finished without a final message.' };
@@ -387,6 +397,13 @@ class Turn implements ThreadListener {
         if (item) item.fields.changes = params.changes;
         return;
       }
+      case PLAN_UPDATED:
+        this.#todo = readPlan(params) ?? this.#todo;
+        this.#todos();
+        return;
+      case TOKENS_USED:
+        this.#todos();
+        return;
       case 'item/agentMessage/delta': {
         const [block, delta] = [text(params.itemId), text(params.delta)];
         if (block === null || !delta) return;

@@ -44,10 +44,10 @@ export interface TurnLaunch extends Launch {
 
 export const turnOptions = (launch: TurnLaunch): Options => {
   const { request, approve, abort } = launch;
-  const { access, cwd, mcp, isDirect = false, isLent = false } = request;
+  const { access, cwd, mcp, isDirect = false, isLent = false, hasTodo = false } = request;
   const isAutoReviewed = access === 'write' && request.isAutoReviewed === true;
   const model = request.model ?? (request.resumeRef ? USUAL_MODEL : undefined);
-  const guarded = { access, isDirect, isLent, root: cwd, accountDir: request.account.homeDir, dataDir: launch.dataDir, tempDir: launch.tempDir, checkCommand: launch.checkCommand };
+  const guarded = { access, isDirect, isLent, hasTodo, root: cwd, accountDir: request.account.homeDir, dataDir: launch.dataDir, tempDir: launch.tempDir, checkCommand: launch.checkCommand };
   // The shell keeps its folder between commands. Only the hook is told which one it is, and the
   // question for the owner comes after it, with the same call id.
   const checked = new Map<string, { folder: string | null; danger: Danger | null }>();
@@ -65,7 +65,7 @@ export const turnOptions = (launch: TurnLaunch): Options => {
     // Newer levels than the SDK's type knows, too. One that Claude Code doesn't have gives a warning and the usual effort.
     ...(request.effort !== undefined ? { effort: request.effort as EffortLevel } : {}),
     systemPrompt: { type: 'preset', preset: 'claude_code', append: request.instructions },
-    tools: mcp ? toolsFor(access, isDirect) : [],
+    tools: mcp ? toolsFor(access, isDirect, hasTodo) : [],
     allowedTools: mcp ? [`${TEAM_TOOLS}*`] : [],
     ...(access === 'full'
       ? { permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true }
