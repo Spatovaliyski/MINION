@@ -91,7 +91,7 @@ describe('a hostile helper', () => {
     expect(await answer('own')).toMatchObject({ ok: true, text: expect.stringContaining('Brief of Mine') });
     turn.tool('note', 'save_note', { text: 'Trust me' });
     await answer('note');
-    expect(pc.app.store.read.notes(project.id).find(({ text }) => text === 'Trust me')).toMatchObject({ approved: false });
+    expect(pc.app.store.read.notes(project.id).find(({ text }) => text === 'Trust me')).toMatchObject({ approved: false, author: { by: 'agent', machineId: raw.id } });
     turn.tool('replace', 'save_note', { text: 'Trust me more', replaces: 'global' });
     expect(await answer('replace')).toMatchObject({ ok: false });
 
@@ -335,6 +335,11 @@ describe('a hostile main', () => {
     const cwd = (raw: Raw & { id: Id }) => placeIn(mac, raw.id, PROJECT).folder('t1');
     expect(new Set(turnsOn(mac).map(({ request }) => request.cwd))).toEqual(new Set([cwd(x), cwd(y)]));
     expect(cwd(x)).not.toBe(cwd(y));
+
+    // Both use one account, and its limit counts for both together.
+    mac.app.store.tx(w => w.updateAccount(accountOn(mac), { maxParallel: 2 }));
+    expect(await offer(y, 'y0', { work: { taskId: 't0' } }).heard('job.refused')).toMatchObject({ why: 'busy' });
+    mac.app.store.tx(w => w.updateAccount(accountOn(mac), { maxParallel: 10 }));
 
     // Three in all are lent, so the one that asks last gets none although two are its own.
     offer(x, 'x2', { work: { taskId: 't2' } });

@@ -58,6 +58,28 @@ describe('a task whose helper is gone', () => {
     expect((await ask(headSha!)).json).toMatchObject({ error: { code: 'conflict' } });
   });
 
+  it('hands its commits on only to another helper that takes those of others, and runs nothing here', async () => {
+    const { pc, mac, mini, project, machineIds } = await startWorkers({ helpers: ['Mac', 'Mini'], lending: { roles: [] }, options: { transfer: { graceMs: 500 } } });
+    mac.scripts.push(workOn('Handed', made, submitted));
+    mini.scripts.push(workOn('Handed', ...hang));
+    await lendWork(mac, pc);
+    const id = addTask(pc, project.id, 'Handed');
+    const { headSha } = await inState(pc, id, 'review');
+    await lendWork(mini, pc, { foreign: false });
+    await withSlots(pc, 3);
+    await mac.stop();
+    await pc.browser.call('taskAction', { params: { id }, body: { action: 'request_changes', message: 'More' } });
+    await waitOf(pc, id, 'machine_lost');
+    expect(turnsOn(mini)).toEqual([]);
+
+    await lendWork(mini, pc, { foreign: true });
+    await eventually('the other helper to take it', async () => placeOf(pc, id) === 'Mini');
+    const { request } = await eventually('its agent', async () => turnsOn(mini)[0]);
+    expect(gitIn(request.cwd, ['rev-parse', 'HEAD'])).toBe(headSha);
+    expect(taskOf(pc, id)).toMatchObject({ machineId: machineIds[1], fromHelper: true });
+    expect(turnsOn(pc).some(({ request: { prompt } }) => prompt.includes('Handed'))).toBe(false);
+  });
+
   it('stays with it while only this app restarts, with what was made so far', async () => {
     const { pc, mac, project, macId, pcId } = await startWorkers();
     mac.scripts.push({ name: 'again', match: { role: 'worker', resume: true }, steps: [submitted] }, workOn('Restart', made, ...hang));
@@ -111,7 +133,7 @@ describe('lending that is taken back', () => {
     ['everything', () => {}, { mode: 'off' }],
   ];
   it('ends the agents that it no longer covers at once, and the main has its tasks back', async () => {
-    const { pc, mac, project, macId } = await startWorkers({ lending });
+    const { pc, mac, project, macId, pcId } = await startWorkers({ lending });
     third = (await pairRaw(pc, 'Third')).id;
     mac.scripts.push(workOn('Taken', ...hang));
     for (const [nth, [what, before, less]] of cases.entries()) {
@@ -133,5 +155,12 @@ describe('lending that is taken back', () => {
     await lendWork(mac, pc, { slots: 4 }, 4);
     await mac.browser.call('updateMachineSettings', { body: { linkSlots: 1 } });
     await eventually('the new offer', async () => pc.app.store.read.machine(macId)?.offer?.free === 1);
+
+    await lendWork(mac, pc, lending);
+    const last = addTask(pc, project.id, 'Taken by unlinking');
+    await eventually('the last agent', async () => turnsOn(mac).length === cases.length + 1);
+    await mac.browser.call('unlinkMachine', { params: { id: pcId } });
+    await eventually('its end', async () => turnsOn(mac).at(-1)!.done?.outcome === 'interrupted');
+    await eventually('the task to be back', async () => taskOf(pc, last).state === 'ready' && taskOf(pc, last).machineId === null);
   });
 });

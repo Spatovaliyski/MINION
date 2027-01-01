@@ -155,6 +155,30 @@ describe('a channel', () => {
     expect(closed).toHaveBeenCalledOnce();
   });
 
+  it('delivers all that was said before it was closed, and does not wait for somebody who never reads', async () => {
+    // Only the test lets time pass, so the limit can't be what ends it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const read = await channels();
+    // More than the system takes at once, so some of it is still here when it is closed.
+    const body = Buffer.alloc(250_000, 7);
+    for (let i = 0; i < 48; i++) read.there.send(piece(body.length), body);
+    read.there.send(linkMessage('job.gone', { jobId: 'j', epoch: 1 }));
+    const closing = read.there.close();
+    expect(read.types.writableLength).toBeGreaterThan(0);
+    read.listen(read.here);
+    await closing;
+    await new Promise<void>(resolve => (read.here.socket.closed ? resolve() : read.here.socket.once('close', () => resolve())));
+    expect(read.heard).toHaveLength(49);
+    expect(read.heard.at(-1)![0]).toMatchObject({ t: 'job.gone', jobId: 'j' });
+
+    const unread = await channels();
+    for (let i = 0; i < 48; i++) unread.there.send(piece(body.length), body);
+    const over = unread.there.close();
+    vi.advanceTimersByTime(1000);
+    await over;
+    expect(unread.types.destroyed).toBe(true);
+  });
+
   it('ends at the first wrong word of a stranger', async () => {
     const { here, there, closed, listen } = await channels();
     listen(here, true);
