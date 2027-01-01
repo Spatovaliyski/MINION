@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { buildUrl, deviceCookie, LOCAL_HOST_NAME, ONE_TIME_CODE_TTL_MS, routes, SOCKET_CLOSE_UNAUTHORIZED, type RouteName } from '@orc/contracts';
+import { buildUrl, deviceCookie, LINK_ENABLED, LOCAL_HOST_NAME, ONE_TIME_CODE_TTL_MS, routes, SOCKET_CLOSE_UNAUTHORIZED, type RouteName } from '@orc/contracts';
 import { browserOn, cookieIn, pairLocal, send, startBench, type Answer, type Bench } from './testing/bench.ts';
 
 // Each starts a whole daemon, and Git several times, which takes long on a busy computer.
@@ -151,6 +151,15 @@ describe('the route table', () => {
     const answer = await send(port, { method, path: url, host, origin: `http://${host}`, ...(method !== 'GET' && { body: {} }) });
     if (access === 'public') expect(answer.status).not.toBe(404);
     else expect(answer).toMatchObject({ status: 401, json: { error: { code: 'unauthorized' } } });
+  });
+
+  it('has nothing behind the routes for linked computers while that is switched off', async () => {
+    expect(LINK_ENABLED).toBe(false);
+    for (const name of ['linkState', 'turnOnLink', 'linkPairing', 'createLinkPairing', 'findMachines', 'listHandovers'] as const) {
+      expect((await bench.browser.ask(name)).json.error.code, name).toBe('unavailable');
+    }
+    expect((await bench.browser.ask('updateMachineSettings', { body: { link: true } })).json.error.code).toBe('invalid');
+    expect((await bench.browser.call('getSettings')).machine.link).toBe(false);
   });
 
   it('checks params, query and body in one place', async () => {

@@ -43,6 +43,7 @@ export const createMachine = (core: Core, resources: Resources, options: Machine
     updateMachineSettings: async ({ body }) => {
       if (body.phoneAccess !== undefined) throw new OrcError('invalid', 'Phone access is switched on and off with its own button');
       if (body.homeNetwork !== undefined) throw new OrcError('invalid', 'The home network address is switched on and off with its own button');
+      if (body.link !== undefined) throw new OrcError('invalid', 'The link to other computers is switched on and off with its own button');
       for (const [name, chosen] of Object.entries(body.programs ?? {})) {
         if (chosen && !(await platform.findProgram(name as ProgramName, chosen))) {
           throw new OrcError('invalid', `There is no working "${name}" at ${chosen}`);

@@ -5,6 +5,7 @@ import { deviceViewSchema } from './access.ts';
 import { quotaReadingSchema } from './quota.ts';
 import { brainStatusSchema } from './brain.ts';
 import { pictureViewSchema } from './pictures.ts';
+import { handoverViewSchema, linkStatusSchema, machineViewSchema } from './link.ts';
 import { noteSchema } from './memory.ts';
 import { turnSetupSchema } from './models.ts';
 import { roleSchema } from './roles.ts';
@@ -187,6 +188,15 @@ export const eventSchemas = {
   'settings.updated': z.object({ settings: settingsSchema }),
   'device.paired': z.object({ device: deviceViewSchema }),
   'device.revoked': z.object({ deviceId: idSchema }),
+
+  'link.updated': z.object({ link: linkStatusSchema }),
+  /** Something about the pairing has changed. Only that: the code and the number come from the `linkPairing` route. */
+  'link.pairing': z.object({}),
+  'machine.paired': z.object({ machine: machineViewSchema }),
+  'machine.updated': z.object({ machine: machineViewSchema }),
+  'machine.unlinked': z.object({ machineId: idSchema }),
+  'handover.updated': z.object({ handover: handoverViewSchema }),
+
   'recovery.finished': z.object({ turnsInterrupted: z.array(idSchema), processesKilled: z.number().int() }),
 };
 

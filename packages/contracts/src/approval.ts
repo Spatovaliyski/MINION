@@ -63,6 +63,8 @@ export const approvalViewSchema = z
     status: approvalStatusSchema,
     createdAt: msSchema,
     decidedAt: msSchema.nullable(),
+    /** The helper that asks. Left out: this computer. */
+    machineId: idSchema.optional(),
   })
   .refine(a => (a.detail.kind === 'push' ? a.turnId === null && a.taskId === null : a.detail.kind === 'merge' ? a.turnId === null && a.taskId !== null : a.turnId !== null), {
     message: 'Merge approvals belong to a task, those of a push to neither task nor turn, all others to a turn',

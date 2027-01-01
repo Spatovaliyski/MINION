@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { allowedHostSchema } from './access.ts';
+import { MAX_LENT_SLOTS } from './link.ts';
 import { DEFAULT_DISK_LIMIT_GB, DEFAULT_LEAD_SLOTS } from './limits.ts';
 
 // The patch schemas are derived from these, so they must not contain defaults: Zod fills a
@@ -36,6 +37,10 @@ export const machineSettingsSchema = z.strictObject({
   phoneAccess: z.boolean(),
   /** Set by the home network routes. Nothing listens outside this PC while it is off. */
   homeNetwork: z.boolean(),
+  /** Set by the link routes. No other computer running MINION gets in while it is off. */
+  link: z.boolean(),
+  /** What all linked computers together may use here at the same time. Part of the worker slots, not on top of them. */
+  linkSlots: z.number().int().min(1).max(MAX_LENT_SLOTS),
 });
 export type MachineSettings = z.infer<typeof machineSettingsSchema>;
 
@@ -53,5 +58,5 @@ export interface SettingsPatch {
 
 export const DEFAULT_SETTINGS: Settings = {
   general: { workerSlots: null, leadSlots: DEFAULT_LEAD_SLOTS, sessionAffinityMinutes: 30, keepAwake: true, diskLimitGb: DEFAULT_DISK_LIMIT_GB },
-  machine: { programs: { git: null, claude: null, codex: null, tailscale: null }, allowedHosts: [], worktreesDir: null, phoneAccess: false, homeNetwork: false },
+  machine: { programs: { git: null, claude: null, codex: null, tailscale: null }, allowedHosts: [], worktreesDir: null, phoneAccess: false, homeNetwork: false, link: false, linkSlots: 1 },
 };

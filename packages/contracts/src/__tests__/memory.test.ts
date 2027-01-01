@@ -11,6 +11,7 @@ describe('notes', () => {
     expect(valid({ projectId: 'p1' })).toBe(false);
     expect(valid({ author: { by: 'owner' } })).toBe(false);
     expect(valid({ projectId: 'p1', approved: true })).toBe(true);
+    expect(valid({ projectId: 'p1', author: { ...agent, machineId: 'mac' } })).toBe(true);
   });
 
   it('is neither blank nor endless', () => {
