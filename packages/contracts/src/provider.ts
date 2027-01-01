@@ -5,6 +5,7 @@ import type { ModelInfo, ReportedSetup } from './models.ts';
 import type { PictureType } from './pictures.ts';
 import type { Platform, ProgramInfo } from './platform.ts';
 import type { QuotaWindow } from './quota.ts';
+import type { TodoStep } from './todo.ts';
 
 export interface ProviderAccount {
   id: Id;
@@ -53,6 +54,8 @@ export interface TurnRequest {
    * on the web and commit, where the provider's program can do that. Left out: no.
    */
   isDirect?: boolean;
+  /** Gives the agent the provider's own tool for a to-do list, which can do nothing else. Left out: no. */
+  hasTodo?: boolean;
   /**
    * Valid for this turn only. Must not appear on a command line, in an event or in a log.
    * Null: a turn without any tool, not even for reading. The agent only answers its prompt.
@@ -119,6 +122,11 @@ export type AgentEvent =
   | { type: 'text'; block: string; text: string }
   /** `picture` and `skills` (their names) only with an `end` that went well, and only as the provider reported them. */
   | { type: 'tool'; callId: string; name: string; summary: string; phase: 'start' | 'end'; ok?: boolean; picture?: SeenPicture; skills?: string[] }
+  /**
+   * The agent's own to-do list, always whole, as its provider reports it. No steps: it has emptied it. `usage`: of this turn so far,
+   * as in `done`, with the list sent again when it has changed. Without a list nobody needs that, so then it isn't sent.
+   */
+  | { type: 'todo'; steps: TodoStep[]; usage?: TokenUse }
   /**
    * Only windows that were reported, with sparse updates already merged by the adapter.
    * Windows that are left out keep their last reading.

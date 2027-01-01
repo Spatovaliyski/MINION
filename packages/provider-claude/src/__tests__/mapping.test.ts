@@ -1,6 +1,6 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
-import { windowCovers, type AgentEvent, type DoneEvent } from '@orc/contracts';
+import { MAX_TODO_STEPS, windowCovers, type AgentEvent, type DoneEvent } from '@orc/contracts';
 import { compareVersions } from '../program.ts';
 import { fromRateLimit, fromUnix, KnownQuota, readUsage } from '../quota.ts';
 import { approvalDetail, summarize, Translator } from '../translate.ts';
@@ -51,6 +51,39 @@ describe('what was read', () => {
     expect(read('/work/a.png', undefined)).toEqual(end);
     expect(read('/work/x/SKILL.md', image, { name: 'Write' })).toEqual({ ...end, name: 'Write' });
     expect(read('/work/x/SKILL.md', image, { isError: true })).toEqual({ ...end, ok: false });
+  });
+});
+
+// As recorded from Claude Code 2.1.358 with CLAUDE_CODE_ENABLE_TASKS=0, against a stand-in for its API.
+describe('the to-do list', () => {
+  const todo = (content: string, status: string) => ({ content, status, activeForm: `${content}ing` });
+  const write = (id: string, newTodos: unknown, isError = false) => [
+    { type: 'assistant', message: { id: `m${id}`, content: [{ type: 'tool_use', id, name: 'TodoWrite', input: { todos: newTodos } }], usage: { input_tokens: 10, output_tokens: 5 } } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, ...(isError && { is_error: true }), content: 'Todos have been modified successfully.' }] }, tool_use_result: isError ? 'InputValidationError' : { oldTodos: [], newTodos } },
+  ];
+  const lists = (messages: object[]) => translate(messages).events.filter(event => event.type === 'todo');
+
+  it('is passed on whole after each call, with what the turn has used', () => {
+    expect(lists([...write('1', [todo('Read', 'in_progress'), todo('Build', 'pending')]), ...write('2', [todo('Read', 'completed'), todo('Build', 'in_progress')])])).toEqual([
+      { type: 'todo', steps: [{ text: 'Read', state: 'doing' }, { text: 'Build', state: 'open' }], usage: { inputTokens: 10, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 5 } },
+      { type: 'todo', steps: [{ text: 'Read', state: 'done' }, { text: 'Build', state: 'doing' }], usage: { inputTokens: 20, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 10 } },
+    ]);
+  });
+
+  it('is not made up from a call that failed or from a form that nobody knows', () => {
+    expect(lists(write('1', 'bad', true))).toEqual([]);
+    expect(lists(write('1', { odd: 1 }))).toEqual([]);
+    expect(lists(write('1', [todo('Read', 'paused'), 7, null, todo('Build', 'pending')]))).toMatchObject([{ steps: [{ text: 'Build', state: 'open' }] }]);
+  });
+
+  it('comes again when more was used, and a turn without one names no usage before its end', () => {
+    const more = { type: 'stream_event', event: { type: 'message_delta', delta: {}, usage: { output_tokens: 50 } } };
+    expect(lists([...write('1', [todo('Read', 'in_progress')]), start('m9'), more]).map(event => event.type === 'todo' && event.usage?.outputTokens)).toEqual([5, 55]);
+    expect(lists([start('m9'), more])).toEqual([]);
+  });
+
+  it('is limited in number', () => {
+    expect(lists(write('1', Array.from({ length: 80 }, (_, i) => todo(`${i}`, 'pending'))))).toMatchObject([{ steps: { length: MAX_TODO_STEPS } }]);
   });
 });
 

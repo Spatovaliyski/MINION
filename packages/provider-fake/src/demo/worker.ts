@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import type { FakeContext, FakeScript, FakeStep } from '../script.ts';
-import { learn, look, sawPictures, say, think } from './pace.ts';
+import { learn, look, plan, sawPictures, say, think } from './pace.ts';
 import { readTask } from './results.ts';
 import { SKETCH } from './sketch.ts';
 
@@ -13,6 +13,10 @@ interface Work {
   isSecondPass: boolean;
   context: FakeContext;
 }
+
+const DESIGN = ['Read how pages are made here', 'Look at the sketch', 'Write the design notes', 'Save what others should know', 'Hand in the notes'];
+const PAGE = ['Read the design notes', 'Build the page', 'Check that it runs', 'Hand in the work'];
+const TESTS = ['Read the page and its texts', 'Write the tests', 'Run the tests', 'Hand in the work'];
 
 const submit = (file: string, summary: string): FakeStep[] => [
   { type: 'mcp', tool: 'submit_result', input: { summary }, required: true },
@@ -40,17 +44,22 @@ Short and friendly. Every line stands on its own.
 ${isSecondPass ? '\n## Changes\n\nLooked at again after the review.\n' : ''}`;
   return [
     say('I will look at what is there first, so that the new part fits in.'),
+    plan(DESIGN, 0),
     learn('page-design'),
     learn('plain-words'),
     learn('accessible-pages'),
     look('Glob', 'src/**/*'),
     ...(readme === null ? [] : [look('Read', 'README.md')]),
+    plan(DESIGN, 1),
     say('There is a sketch of the page. I will keep to it.'),
     { type: 'tool', name: 'Read', summary: 'docs/design/sketch.png', ms: 500, picture: { data: SKETCH } },
+    plan(DESIGN, 2),
     think(2500),
     { type: 'write', path: file, content: notes },
     ...(readme === null || readme.includes(link) ? [] : [{ type: 'write', path: 'README.md', content: `${readme.trimEnd()}\n\n${link}\n` } satisfies FakeStep]),
+    plan(DESIGN, 3),
     { type: 'mcp', tool: 'save_note', input: { text: `Pages here have one column of at most 640 px. Decided for "${subject.slice(0, 100)}", details in ${file}.` } },
+    plan(DESIGN, 4),
     ...submit(file, `Wrote the design notes: layout, texts and states. Read them once more from the view of a developer.`),
   ];
 };
@@ -98,20 +107,26 @@ export const renderPage = ({ title, lines }) => {
 `;
   return [
     say(isSecondPass ? 'I see what is missing. I am adding it.' : 'I have the design. I am building the page.'),
+    plan(PAGE, 0),
     isSecondPass ? look('Read', file) : look('Glob', 'src/**/*'),
+    plan(PAGE, 1),
     think(3000),
     { type: 'write', path: file, content: code },
     // With full access the Manager decides about it. In the other modes the demo has enough to ask already.
     ...(context.request.access === 'full' && !isSecondPass ? [clearBuild] : []),
+    plan(PAGE, 2),
     look('Bash', `node --check ${file}`),
+    plan(PAGE, 3),
     ...submit(file, isSecondPass ? 'The text is escaped now, and the TODO is gone.' : 'The page renders a heading and a list, and says so when there is nothing to show.'),
   ];
 };
 
 const tests = async ({ file }: Work): Promise<FakeStep[]> => [
   say('Both parts are here, so I can try them together.'),
+  plan(TESTS, 0),
   look('Read', file.replace('page.test', 'page')),
   look('Read', file.replace('page.test', 'content')),
+  plan(TESTS, 1),
   think(2500),
   {
     type: 'write',
@@ -130,7 +145,9 @@ test('says so when there is nothing to show', () => {
 });
 `,
   },
+  plan(TESTS, 2),
   look('Bash', `node --test ${file}`),
+  plan(TESTS, 3),
   ...submit(file, 'Two tests: one item for each line, and the text for an empty page.'),
 ];
 

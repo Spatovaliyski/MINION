@@ -254,6 +254,7 @@ export const createWorkers = (parts: WorkerParts): Workers => {
         roleInstructions: role.instructions,
         projectRules: project.rules,
         repoRules: found.repoRules,
+        hasTodo: project.agentTodos,
       }),
       cwd,
       // Whatever the role or the project allows: a report never changes the owner's own folder.

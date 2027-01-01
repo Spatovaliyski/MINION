@@ -12,6 +12,9 @@ const NOTE_RULES: Rule[] = [
   },
 ];
 
+/** Each update in a round of its own would send the whole conversation once more. Neither provider tells its agents that. */
+const TODO_RULE = 'For work with several steps, keep a to-do list. Update it only together with other tool calls, never as a round of its own.';
+
 // Every rule is sent with each request, but a request that a rule prevents costs far more than the
 // rule. What only matters while a tool is called is in the description of that tool instead.
 
@@ -223,9 +226,11 @@ export const buildInstructions = (input: {
    */
   repoRules: RepoRules | null;
   relations?: Relations;
+  /** Whether it is to keep a to-do list. The Manager isn't asked for one: its plan is the board. Left out: no. */
+  hasTodo?: boolean;
 }): string => {
   const job = input.role === 'worker' && input.kind === 'report' ? 'report' : input.role;
-  const rules = RULES[job]
+  const rules = [...RULES[job], ...(input.hasTodo && input.role !== 'lead' ? [{ text: TODO_RULE } satisfies Rule] : [])]
     .filter(rule => rule.needs === undefined || input.tools.includes(rule.needs))
     .map((rule, i) => `${i + 1}. ${rule.text}`);
   const title = oneLine(input.roleTitle);

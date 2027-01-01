@@ -44,6 +44,7 @@
 // Putting it away brings that back.
 .asking {
   > .setup,
+  > .todo,
   > .under {
     @media (max-height: $question-low-window) {
       display: none;

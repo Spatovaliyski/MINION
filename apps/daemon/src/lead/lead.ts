@@ -393,6 +393,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
           roleInstructions: role.instructions,
           projectRules: project.rules,
           repoRules: ready.rules,
+          hasTodo: project.agentTodos,
         }),
         cwd: project.rootPath,
         // Also for a role that writes in its tasks, and whatever the approval mode: only a task has a folder of its own.

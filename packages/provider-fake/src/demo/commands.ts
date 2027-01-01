@@ -1,5 +1,5 @@
 import type { FakeScript } from '../script.ts';
-import { look, say } from './pace.ts';
+import { look, plan, say } from './pace.ts';
 
 /**
  * Only the newest message counts. After a stopped or failed turn the prompt also repeats the
@@ -13,6 +13,7 @@ export const commandScripts: FakeScript[] = [
     name: 'demo-approval',
     match: { prompt: command('approval') },
     steps: [
+      plan(['Look at the package', 'Try out the release', 'Say what came out of it'], 1),
       say('I would like to run a command that needs your approval.'),
       {
         type: 'approval',
@@ -61,7 +62,13 @@ export const commandScripts: FakeScript[] = [
   {
     name: 'demo-hang',
     match: { prompt: command('hang') },
-    steps: [say('This one runs until you press Stop.'), { type: 'hang' }],
+    steps: [
+      plan(['Look at what is there', 'Work until you press Stop', 'Say what came out of it'], 0),
+      look('Glob', '**/*.md'),
+      say('This one runs until you press Stop.'),
+      plan(['Look at what is there', 'Work until you press Stop', 'Say what came out of it'], 1),
+      { type: 'hang' },
+    ],
   },
 ];
 

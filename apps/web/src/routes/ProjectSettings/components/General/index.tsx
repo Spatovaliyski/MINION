@@ -1,14 +1,17 @@
 import { Group } from 'components/Group';
 import { Row } from 'components/Row';
+import { Switch } from 'components/ui/Switch';
 import { TextField } from 'components/ui/TextField';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import cssClasses from '../shared.scss';
 
-/** Name and the hourly limit. They belong to the page's form, which its save bar submits. */
-export function General({ titleId, formId, name, turns, isNameValid, isCountValid, onName, onTurns }: General.Props) {
+/** Name and the hourly limit belong to the page's form, which its save bar submits. The switch counts at once. */
+export function General({ titleId, formId, name, turns, isNameValid, isCountValid, hasTodos, busy, onName, onTurns, onTodos }: General.Props) {
   const { t } = useTranslation();
   const turnsHintId = React.useId();
+  const todosId = React.useId();
+  const todosHintId = React.useId();
 
   return (
     <Group titleId={titleId} title={t('projectSettings.general.title')}>
@@ -40,6 +43,9 @@ export function General({ titleId, formId, name, turns, isNameValid, isCountVali
           onChange={event => onTurns(event.target.value)}
         />
       </Row>
+      <Row label={t('projectSettings.general.todos')} htmlFor={todosId} hint={t('projectSettings.general.todos_hint')} hintId={todosHintId}>
+        <Switch label={t('projectSettings.general.todos')} hideLabel id={todosId} describedBy={todosHintId} checked={hasTodos} disabled={busy} onChange={onTodos} />
+      </Row>
     </Group>
   );
 }
@@ -52,7 +58,10 @@ export namespace General {
     turns: string;
     isNameValid: boolean;
     isCountValid: boolean;
+    hasTodos: boolean;
+    busy: boolean;
     onName: (name: string) => void;
     onTurns: (turns: string) => void;
+    onTodos: (hasTodos: boolean) => void;
   }
 }

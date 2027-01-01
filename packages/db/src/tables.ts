@@ -43,10 +43,10 @@ import { defineTable, type Table } from './sql.ts';
 export const projectsTable = defineTable<ProjectRecord>(
   'projects',
   [
-    'id', 'name', 'rootPath', 'baseBranch', 'mode', 'mergePolicy', 'pushPolicy', 'leadReviews', 'approvalMode', 'maxTurnsPerHour', 'leadPausedReason',
+    'id', 'name', 'rootPath', 'baseBranch', 'mode', 'mergePolicy', 'pushPolicy', 'leadReviews', 'approvalMode', 'agentTodos', 'maxTurnsPerHour', 'leadPausedReason',
     'leadWait', 'leadNotBefore', 'config', 'rules', 'copyFiles', 'mainState', 'mainMachineId', 'mainEpoch', 'helperGates', 'createdAt', 'archivedAt',
   ],
-  { json: ['leadWait', 'config', 'copyFiles', 'helperGates'], bool: ['leadReviews'] },
+  { json: ['leadWait', 'config', 'copyFiles', 'helperGates'], bool: ['leadReviews', 'agentTodos'] },
 );
 
 export const accountsTable = defineTable<AccountRecord>(
@@ -73,10 +73,10 @@ export const tasksTable = defineTable<Omit<TaskRecord, 'dependsOn' | 'makers'>>(
 export const sessionsTable = defineTable<SessionRecord>(
   'sessions',
   [
-    'id', 'projectId', 'taskId', 'role', 'accountId', 'providerRef', 'tokenHash', 'title', 'handoff', 'costTotalUsd', 'context', 'skills',
+    'id', 'projectId', 'taskId', 'role', 'accountId', 'providerRef', 'tokenHash', 'title', 'handoff', 'costTotalUsd', 'context', 'skills', 'todo',
     'createdAt', 'endedAt', 'archivedAt',
   ],
-  { json: ['handoff', 'context', 'skills'] },
+  { json: ['handoff', 'context', 'skills', 'todo'] },
 );
 
 export const turnsTable = defineTable<TurnRecord>(
@@ -315,6 +315,7 @@ export const projectViewOf = (p: ProjectRow): ProjectView => ({
   pushPolicy: p.pushPolicy,
   leadReviews: p.leadReviews,
   approvalMode: p.approvalMode,
+  agentTodos: p.agentTodos,
   maxTurnsPerHour: p.maxTurnsPerHour,
   leadPausedReason: p.leadPausedReason,
   leadWait: p.leadWait,
@@ -399,6 +400,7 @@ export const sessionViewOf = (s: SessionRow): SessionView => ({
   ...(s.setup !== undefined && { setup: s.setup }),
   context: s.context,
   skills: s.skills,
+  ...(s.todo !== null && { todo: s.todo }),
   createdAt: s.createdAt,
   endedAt: s.endedAt,
   archivedAt: s.archivedAt,

@@ -8,6 +8,7 @@ import { mayCall, toolNames, type ToolName } from './mcp.ts';
 import { effortSchema, modelInfoSchema, turnSetupSchema } from './models.ts';
 import { pictureTypeSchema } from './pictures.ts';
 import { quotaWindowSchema } from './quota.ts';
+import { MAX_TODO_RAW_CHARS, MAX_TODO_STEPS, todoStateSchema } from './todo.ts';
 
 /**
  * All that two linked computers can say to each other. This list is closed, and it is the whole right of a linked
@@ -123,6 +124,11 @@ export const agentEventSchema = z.discriminatedUnion('type', [
     ok: z.boolean().optional(),
     picture: z.strictObject({ bytes: z.number().int().positive().max(MAX_PICTURE_BYTES) }).optional(),
     skills: z.array(z.string().max(200)).max(50).optional(),
+  }),
+  z.strictObject({
+    type: z.literal('todo'),
+    steps: z.array(z.strictObject({ text: z.string().max(MAX_TODO_RAW_CHARS), state: todoStateSchema })).max(MAX_TODO_STEPS),
+    usage: tokenUseSchema.optional(),
   }),
   /** Of the account on that helper. Never changes what is known of the main's own. */
   z.strictObject({ type: z.literal('quota'), windows: z.array(quotaWindowSchema).max(50) }),

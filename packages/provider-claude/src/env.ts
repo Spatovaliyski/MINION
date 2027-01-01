@@ -35,6 +35,8 @@ export const claudeEnv = (base: Record<string, string>, account: ProviderAccount
   env.CLAUDE_CONFIG_DIR = account.homeDir;
   // Named Anthropic profiles are otherwise shared by all accounts, and an active one outranks the login.
   env.ANTHROPIC_CONFIG_DIR = join(account.homeDir, 'anthropic');
+  // See TODO_TOOL in todo.ts. An agent gets that one only when its turn asks for it.
+  env.CLAUDE_CODE_ENABLE_TASKS = '0';
   env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
   env.DISABLE_AUTOUPDATER = '1';
   // How to commit and open pull requests. Here the app commits, and agents are told not to.

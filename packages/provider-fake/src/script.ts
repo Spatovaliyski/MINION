@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentRole, ErrorKind, ProviderId, ToolName, TurnAccess, TurnApprovalDetail, TurnRequest } from '@orc/contracts';
+import type { AgentEvent, AgentRole, ErrorKind, ProviderId, TodoStep, ToolName, TurnAccess, TurnApprovalDetail, TurnRequest } from '@orc/contracts';
 
 /*
  * Scripts are plain data, except for `next` steps, which work out the following steps while the
@@ -39,6 +39,8 @@ export type FakeStep =
   | { type: 'next'; steps(context: FakeContext): FakeStep[] | Promise<FakeStep[]> }
   /** A tool line only; nothing is executed. */
   | ({ type: 'tool'; name: string; summary: string; ms?: number; ok?: boolean } & Pick<Extract<AgentEvent, { type: 'tool' }>, 'picture' | 'skills'>)
+  /** The agent writes its to-do list, as a whole. Nothing happens in a turn that has none (`hasTodo`). */
+  | { type: 'todo'; steps: TodoStep[] }
   /** A real call to the server in `request.mcp`. `required` ends the turn as an error when the tool fails. */
   | { type: 'mcp'; tool: ToolName; input: Record<string, unknown>; saveAs?: string; required?: boolean }
   /** A real file inside `cwd`. Refused (tool line with ok: false) in a read-only turn. */

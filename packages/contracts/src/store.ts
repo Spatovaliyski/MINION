@@ -53,6 +53,7 @@ import type { PushChoice, PushFailure } from './push.ts';
 import type { Role, RoleInput } from './roles.ts';
 import type { SchedulerInput, WaitReason } from './scheduler.ts';
 import type { Settings, SettingsPatch } from './settings.ts';
+import type { TodoList } from './todo.ts';
 import type { TaskCore } from './transition.ts';
 import type {
   AccountView,
@@ -88,6 +89,8 @@ export interface ProjectRecord {
   /** False: the owner reviews the results, whatever the policy says. For every task without a choice of its own. */
   leadReviews: boolean;
   approvalMode: ApprovalMode;
+  /** See `ProjectView.agentTodos`. */
+  agentTodos: boolean;
   maxTurnsPerHour: number;
   leadPausedReason: string | null;
   leadWait: WaitReason[];
@@ -222,6 +225,8 @@ export interface SessionRecord {
   context: ContextUse | null;
   /** See `SessionView.skills`. */
   skills: string[];
+  /** See `SessionView.todo`. */
+  todo: TodoList | null;
   createdAt: Ms;
   endedAt: Ms | null;
   archivedAt: Ms | null;
@@ -498,7 +503,7 @@ export interface Inbox {
 export type NewProject = Pick<ProjectRecord, 'id' | 'name' | 'rootPath' | 'baseBranch' | 'config' | 'createdAt'> &
   Partial<Pick<ProjectRecord, 'mergePolicy' | 'maxTurnsPerHour'>>;
 export type ProjectPatch = Partial<
-  Pick<ProjectRecord, 'name' | 'baseBranch' | 'mode' | 'mergePolicy' | 'pushPolicy' | 'leadReviews' | 'approvalMode' | 'maxTurnsPerHour' | 'leadPausedReason' | 'leadNotBefore' | 'config' | 'rules' | 'copyFiles' | 'helperGates'>
+  Pick<ProjectRecord, 'name' | 'baseBranch' | 'mode' | 'mergePolicy' | 'pushPolicy' | 'leadReviews' | 'approvalMode' | 'agentTodos' | 'maxTurnsPerHour' | 'leadPausedReason' | 'leadNotBefore' | 'config' | 'rules' | 'copyFiles' | 'helperGates'>
 >;
 
 export type NewAccount = Pick<AccountRecord, 'id' | 'alias' | 'provider' | 'auth' | 'homeDir' | 'sandbox' | 'createdAt'> &
@@ -548,7 +553,7 @@ export type TaskPatch = Partial<
 
 export type NewSession = Pick<SessionRecord, 'id' | 'projectId' | 'taskId' | 'role' | 'accountId' | 'title' | 'createdAt'>;
 export type SessionPatch = Partial<
-  Pick<SessionRecord, 'title' | 'accountId' | 'providerRef' | 'tokenHash' | 'handoff' | 'costTotalUsd' | 'context' | 'skills' | 'endedAt' | 'archivedAt'>
+  Pick<SessionRecord, 'title' | 'accountId' | 'providerRef' | 'tokenHash' | 'handoff' | 'costTotalUsd' | 'context' | 'skills' | 'todo' | 'endedAt' | 'archivedAt'>
 >;
 
 export type NewMessage = Omit<MessageRecord, 'deliveredTurn' | 'attempts'>;

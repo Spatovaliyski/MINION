@@ -111,6 +111,14 @@ describe('turns', () => {
     expect(doneOf(events)).toMatchObject({ outcome: 'ok', text: 'hello there world' });
   });
 
+  it('reports a to-do list only in a turn that has one, and again after each call', async () => {
+    const steps = [{ text: 'Read', state: 'doing' as const }];
+    const lists = async (hasTodo: boolean) =>
+      (await collect(provider(script({ type: 'todo', steps }, { type: 'tool', name: 'Read', summary: 'a' })).run(request({ hasTodo }), allow))).filter(({ type }) => type === 'todo');
+    expect(await lists(true)).toEqual([1, 2].map(() => ({ type: 'todo', steps, usage: expect.any(Object) })));
+    expect(await lists(false)).toEqual([]);
+  });
+
   it('keeps the ref and a growing cost across resumed turns', async () => {
     const fake = provider(script({ type: 'done', text: 'x' }));
     const first = await collect(fake.run(request(), allow));

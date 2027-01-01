@@ -38,6 +38,7 @@ import { questionOptionSchema } from './question.ts';
 import { quotaReadingSchema } from './quota.ts';
 import { roleSchema } from './roles.ts';
 import { waitReasonSchema } from './scheduler.ts';
+import { todoListSchema } from './todo.ts';
 
 // Every view can be built from the database alone, so events and snapshots never disagree.
 // No view contains a folder of an account, a token, a token hash or a sign-in link.
@@ -73,6 +74,8 @@ export const projectViewSchema = z.object({
   /** False: the owner reviews the results, whatever the policy says. A task can differ, see `TaskView.leadReviews`. */
   leadReviews: z.boolean(),
   approvalMode: approvalModeSchema,
+  /** Whether its agents get a tool for a to-do list and are asked to keep one. */
+  agentTodos: z.boolean(),
   maxTurnsPerHour: z.number().int(),
   leadPausedReason: z.string().nullable(),
   /** Why the lead isn't running although it has something to read. Empty when it isn't waiting. */
@@ -189,6 +192,8 @@ export const sessionViewSchema = z.object({
   context: contextUseSchema.nullable(),
   /** The names of the skills its agent has used, in the order of their first use, as far as the provider reports that. */
   skills: z.array(z.string()),
+  /** Its agent's own plan, until the work is handed in or done. Left out: none. */
+  todo: todoListSchema.optional(),
   createdAt: msSchema,
   endedAt: msSchema.nullable(),
   archivedAt: msSchema.nullable(),

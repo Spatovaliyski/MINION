@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TurnAccess } from '@orc/contracts';
-import { checkToolCall } from '../guard.ts';
+import { checkToolCall, toolsFor } from '../guard.ts';
 
 let dir: string;
 let root: string;
@@ -26,6 +26,26 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const check = async (tool: string, input: unknown, access: TurnAccess = 'write', cwd = root) =>
   (await checkToolCall({ access, root, accountDir, dataDir, tempDir, checkCommand: () => null }, tool, input, cwd))?.decision ?? 'pass';
+
+describe('the to-do list', () => {
+  const todos = { todos: [{ content: 'Read', status: 'pending', activeForm: 'Reading' }] };
+  const ask = async (tool: string, input: unknown, access: TurnAccess, hasTodo: boolean) =>
+    (await checkToolCall({ access, hasTodo, root, accountDir, dataDir, tempDir, checkCommand: () => null }, tool, input, root))?.decision ?? 'pass';
+
+  it('is there only for a turn that has one', async () => {
+    for (const access of ['read', 'write', 'full'] as const) {
+      expect([access, await ask('TodoWrite', todos, access, true), await ask('TodoWrite', todos, access, false)]).toEqual([access, 'pass', 'deny']);
+    }
+  });
+
+  it('gives a role that may only read nothing else', async () => {
+    expect(toolsFor('read', false, true).filter(tool => !toolsFor('read').includes(tool))).toEqual(['TodoWrite']);
+    const more: [string, unknown][] = [['Write', { file_path: join(root, 'a.ts') }], ['Edit', { file_path: join(root, 'a.ts') }], ['Bash', { command: 'ls' }], ['TaskStop', {}], ['TaskCreate', { subject: 'x', description: 'x' }], ['Agent', {}]];
+    for (const [tool, input] of more) expect([tool, await ask(tool, input, 'read', true)]).toEqual([tool, 'deny']);
+    // Claude Code ignores a path here. Should it ever not, it is checked like any other.
+    expect(await ask('TodoWrite', { ...todos, file_path: join(accountDir, '.credentials.json') }, 'read', true)).toBe('deny');
+  });
+});
 
 describe('writing files', () => {
   it('is free inside the worktree', async () => {

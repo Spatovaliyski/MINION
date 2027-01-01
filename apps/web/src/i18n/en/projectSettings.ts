@@ -18,6 +18,8 @@ export default {
     turns: 'Agent turns per hour',
     turns_hint: 'Agents wait when the project reaches this many.',
     turns_range: 'Enter a whole number from 1 to 1000.',
+    todos: 'Agents write down their steps',
+    todos_hint: 'The chat of an agent then shows what is done, going on and to come. This is estimated to use about 2 % more tokens. Counts at once, from the next turn of each agent.',
   },
   merge: {
     title: 'Merging finished work',

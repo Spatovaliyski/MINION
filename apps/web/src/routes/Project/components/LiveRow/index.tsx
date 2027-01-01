@@ -1,25 +1,30 @@
-import type { Id, Ms, TimelineItem, WaitReason } from '@orc/contracts';
+import type { Id, Ms, TimelineItem, TokenUse, WaitReason } from '@orc/contracts';
 import { TaskState } from 'components/TaskState';
 import { Button } from 'components/ui/Button';
 import { useDecisions } from 'hooks/useDecisions';
 import { useNow } from 'hooks/useNow';
 import { useTranslation } from 'react-i18next';
-import { formatElapsed } from 'utils/quantity';
+import { formatElapsed, formatTokensShort } from 'utils/quantity';
 import { toolText } from 'utils/toolText';
 import { currentStep } from 'utils/transcript';
 import cssClasses from './LiveRow.scss';
 
-function Running({ turn, items, progressNote }: { turn: { id: Id; startedAt: Ms }; items: readonly TimelineItem[]; progressNote: string | null }) {
+function Running({ turn, items, progressNote, usage }: { turn: { id: Id; startedAt: Ms }; items: readonly TimelineItem[]; progressNote: string | null; usage: TokenUse | null }) {
   const { t } = useTranslation();
   const now = useNow(1000);
   const step = currentStep(items, turn.id);
   // The agent's own note says more than "thinking", but less than the call it is making.
   const text = step.kind === 'tool' ? step.summary || toolText(t, step.name) : step.kind === 'thinking' && progressNote ? progressNote : t(`session.live.${step.kind}`);
 
+  const tokens = usage && Object.values(usage).reduce((sum, count) => sum + count, 0);
+
   return (
     <div className={cssClasses.row}>
       <TaskState status="working" label={text} className={cssClasses.step} />
-      <span className={cssClasses.time}>{formatElapsed(now - turn.startedAt)}</span>
+      <span className={cssClasses.time}>
+        {formatElapsed(now - turn.startedAt)}
+        {tokens !== null && ` · ${t('todo.tokens', { number: formatTokensShort(tokens) })}`}
+      </span>
     </div>
   );
 }
@@ -51,7 +56,7 @@ function Paused({ projectId, role, name, reason }: LiveRow.PausedChat) {
 }
 
 /** The line above the composer: the step a turn is at and for how long, or why nothing runs. */
-export function LiveRow({ turn, items, progressNote, wait, paused, workers = null, silence = null }: LiveRow.Props) {
+export function LiveRow({ turn, items, progressNote, usage = null, wait, paused, workers = null, silence = null }: LiveRow.Props) {
   const { t } = useTranslation();
   // A clock that goes on would claim that the agent is heard.
   if (silence !== null) {
@@ -61,7 +66,7 @@ export function LiveRow({ turn, items, progressNote, wait, paused, workers = nul
       </div>
     );
   }
-  if (turn) return <Running turn={turn} items={items} progressNote={progressNote} />;
+  if (turn) return <Running turn={turn} items={items} progressNote={progressNote} usage={usage} />;
   if (paused) return <Paused {...paused} />;
   if (wait.length > 0) {
     return (
@@ -91,6 +96,8 @@ export namespace LiveRow {
     items: readonly TimelineItem[];
     /** The worker's last own words about its progress. */
     progressNote: string | null;
+    /** Of this turn so far. Left out while nobody has said it. */
+    usage?: TokenUse | null | undefined;
     wait: readonly WaitReason[];
     paused: PausedChat | null;
     /** Those the Manager waits for. Only in its chat. */

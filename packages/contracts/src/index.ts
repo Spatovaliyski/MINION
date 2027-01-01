@@ -29,6 +29,7 @@ export * from './scheduler.ts';
 export * from './settings.ts';
 export * from './skills.ts';
 export * from './store.ts';
+export * from './todo.ts';
 export * from './transition.ts';
 export * from './views.ts';
 export * from './app.ts';

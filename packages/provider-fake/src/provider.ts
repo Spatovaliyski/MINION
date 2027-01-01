@@ -25,6 +25,7 @@ import {
   type SandboxState,
   type SignIn,
   type SignInMethod,
+  type TodoStep,
   type TokenUse,
   type TurnApprovalDetail,
   type TurnRequest,
@@ -129,6 +130,7 @@ interface Turn {
   lastText: string;
   /** Of everything it has said. */
   chars: number;
+  todo: TodoStep[] | null;
   end: DoneEvent | null;
 }
 
@@ -316,6 +318,12 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
       : { inputTokens: fresh, cachedTokens, cacheWriteTokens: 0, outputTokens };
   };
 
+  /** Grows with each call, as with the real ones, and is less than what the end says. */
+  const todoLine = ({ calls, chars, request }: Turn, steps: TodoStep[]): AgentEvent => {
+    const fresh = tokensOf(request.prompt.length) + calls * CALL_TOKENS.in;
+    return { type: 'todo', steps, usage: { inputTokens: fresh, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: Math.max(1, tokensOf(chars) + calls * CALL_TOKENS.out) } };
+  };
+
   const connect = async (turn: Turn): Promise<McpSession> => {
     if (!turn.request.mcp) throw new TurnFailure(errorDone('other', 'This turn has no tools'));
     try {
@@ -394,8 +402,14 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
         yield line.start;
         if (step.ms) await wait(step.ms, signal);
         yield { ...line.end(step.ok ?? true), ...(step.picture && { picture: step.picture }), ...(step.skills && { skills: step.skills }) };
+        if (turn.todo) yield todoLine(turn, turn.todo);
         return;
       }
+      case 'todo':
+        if (!request.hasTodo) return;
+        turn.todo = step.steps;
+        yield todoLine(turn, step.steps);
+        return;
       case 'mcp': {
         const input = literal ? step.input : (fillAll(turn, step.input) as Record<string, unknown>);
         const session = await connect(turn);
@@ -567,6 +581,7 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
       calls: 0,
       lastText: '',
       chars: 0,
+      todo: null,
       end: null,
     };
     running.add(handle);

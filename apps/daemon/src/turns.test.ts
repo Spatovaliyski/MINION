@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LEAD_ROLE, MAX_START_FAILURES, type AgentEvent, type Approve, type DoneEvent, type Id, type TurnRequest } from '@orc/contracts';
+import { DIRECT_ROLE, LEAD_ROLE, MAX_START_FAILURES, roleAddress, type AgentEvent, type Approve, type DoneEvent, type Id, type TurnRequest } from '@orc/contracts';
 import { openStore } from '@orc/db';
 import type { FakeScript } from '@orc/provider-fake';
 import type { Core } from './core.ts';
@@ -132,6 +132,32 @@ describe('what an end says about the account', () => {
     const [end] = await waitFor('the end', () => bench!.events('turn.ended').length > 0 && bench!.events('turn.ended'));
     expect(end?.payload).toMatchObject({ errorKind: 'auth', reason: '"Claude" is no longer signed in. Sign in again in the settings. The provider said: token rejected' });
     expect(bench.app.store.read.account(bench.accountId)?.status).toBe('expired');
+  });
+});
+
+describe('the to-do list of an agent', () => {
+  const planned: FakeScript = {
+    name: 'planned',
+    steps: [{ type: 'todo', steps: [{ text: 'Read', state: 'done' }, { text: 'Build', state: 'doing' }] }, { type: 'text', text: 'Hm' }, { type: 'hang' }],
+  };
+  const chat = (one: Bench) => one.app.store.read.sessionViews({ projectId: one.projectId, archived: false }).find(session => session.role === DIRECT_ROLE);
+
+  it('is with its session while it works and after a stop, and the project can do without', async () => {
+    bench = await startBench([planned], { delayScale: 0 });
+    const one = bench;
+    const set = (body: { mode: 'direct' } | { agentTodos: boolean }) => one.browser.call('updateProject', { params: { id: one.projectId }, body });
+    const send = (body: string) => one.browser.call('sendMessage', { params: { id: one.projectId }, body: { idempotencyKey: `message-${body}`, to: roleAddress(DIRECT_ROLE), body, mode: 'queue' } });
+    await set({ mode: 'direct' });
+    await send('Go');
+    const { id } = await waitFor('the list', () => (chat(one)?.todo ? chat(one) : undefined));
+    expect(chat(one)).toMatchObject({ runningTurn: { id: chat(one)!.todo!.turnId }, todo: { steps: [{ text: 'Read', state: 'done' }, { text: 'Build', state: 'doing' }] } });
+    await one.browser.call('interruptSession', { params: { id } });
+    await waitFor('the stop', () => chat(one)?.runningTurn === null);
+    expect(chat(one)!.todo!.steps).toHaveLength(2);
+
+    await set({ agentTodos: false });
+    await send('Again');
+    expect((await waitFor('two turns', () => (one.fakes.claude.turns.length > 1 ? one.fakes.claude.turns : undefined))).map(({ request }) => request.hasTodo)).toEqual([true, undefined]);
   });
 });
 

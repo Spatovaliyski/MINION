@@ -28,6 +28,7 @@ import { sessionPlace } from 'utils/sessionPlace';
 import { lineText, workingSince } from 'utils/taskLine';
 import { setupOf, setupText } from 'utils/turnSetup';
 import { managerState } from 'utils/managerState';
+import { todoProgress } from 'utils/todoProgress';
 import { AskPicker } from './components/AskPicker';
 import { ChatSetup } from './components/ChatSetup';
 import { Composer } from './components/Composer';
@@ -38,6 +39,7 @@ import { OwnerDock } from './components/OwnerDock';
 import { PastDock } from './components/PastDock';
 import { PolicyLine } from './components/PolicyLine';
 import { SessionFacts } from './components/SessionFacts';
+import { TodoCard } from './components/TodoCard';
 import { Transcript } from './components/Transcript';
 import { Welcome } from './components/Welcome';
 import { useOwnerDock } from './hooks/useOwnerDock';
@@ -182,6 +184,8 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
   // Something that can be long is in view, which needs the height.
   const isBehindCard = dock.inView !== null && dock.inView !== 'task';
   const isShort = useMediaQuery(SHORT_OF_HEIGHT);
+  // Nobody knows whether its step still goes on while the PC or the agent's computer doesn't answer.
+  const todo = hasEnded || isAway || silence !== null ? null : todoProgress(session);
   // Reported by the composer: a picker outside of it mustn't let a message that is on its way be taken along.
   const [isSending, setIsSending] = React.useState(false);
   // Of a task that goes on, its own sessions show what was sent to it, also those that are over.
@@ -235,11 +239,17 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
         />
       )}
       <div className={classnames(cssClasses.dock, dock.inView !== null && cssClasses.waiting, isBehindCard && cssClasses.asking)}>
+        {todo && (
+          <div className={cssClasses.todo}>
+            <TodoCard progress={todo} isBehind={dock.inView !== null} />
+          </div>
+        )}
         <LiveRow
           // A clock that goes on would claim that somebody is watching.
           turn={isAway ? null : (session?.runningTurn ?? null)}
           items={timeline.items}
           progressNote={task?.progressNote ?? null}
+          usage={todo?.usage}
           wait={hasEnded ? [] : wait}
           workers={workers}
           silence={silence && lineText(silence, t)}
