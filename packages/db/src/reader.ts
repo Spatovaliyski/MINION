@@ -2,6 +2,7 @@ import {
   agentRoleOf,
   DIRECT_ROLE,
   LEAD_ROLE,
+  OrcError,
   type AccountRecord,
   type AccountState,
   type ApprovalRecord,
@@ -33,6 +34,7 @@ import {
   type WaitReason,
 } from '@orc/contracts';
 import { readMeta } from './meta.ts';
+import { readDeparting } from './moving.ts';
 import { groupBy, readInboxes, readRunningTurns, readSchedulerInput } from './scheduler-input.ts';
 import { readSettings } from './settings.ts';
 import { jsonList, where, type Sql } from './sql.ts';
@@ -614,6 +616,13 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
       ),
     releases: projectId =>
       many(releasesTable.decode, `SELECT ${releasesTable.select('r')} FROM handover_releases r WHERE r.project_id = @projectId ORDER BY r.epoch, r.rowid`, { projectId }),
+
+    departing: (projectId, departure, each) =>
+      sql.consistent(() => {
+        const project = projectRow(projectId);
+        if (!project) throw new OrcError('not_found', `There is no project "${projectId}"`);
+        readDeparting(sql, { project, roles: allRoles(projectId), account }, departure, each);
+      }),
 
     events: (after, limit) =>
       sql

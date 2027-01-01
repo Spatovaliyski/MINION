@@ -130,6 +130,8 @@ export interface Transfer {
    * usable branch: work happens in worktrees. `sample`: any commit of the project, for the kind of its ids.
    */
   makeCopy(folder: string, sample: Sha): Promise<void>;
+  /** Which of these commits are not in the history of `tips`, for a list that is too long to ask one by one. */
+  notIn(repo: string, tips: readonly Sha[], shas: Iterable<Sha>): Promise<Set<Sha>>;
   /** At the start: deletes what a crash has left in this quarantine, and nothing else. */
   clearTransfers(quarantine: string): Promise<void>;
 }
@@ -442,6 +444,15 @@ export const createTransfer = ({ platform, runner, worktrees, write }: TransferP
       });
       // The files are the same as in the commit, whatever computer it came from.
       await runner.run(folder, ['config', '--local', 'core.autocrlf', 'false']);
+    },
+
+    notIn: async (repo, tips, shas) => {
+      const missing = new Set(shas);
+      requireShas([...tips]);
+      if (missing.size === 0 || tips.length === 0) return missing;
+      const session = await runner.openSafely(repo);
+      await piper(session, {})(['rev-list', '--stdin'], { input: `${noRepeats(tips).join('\n')}\n`, onOutput: byLine(line => void missing.delete(line)) });
+      return missing;
     },
 
     clearTransfers: quarantine.clear,

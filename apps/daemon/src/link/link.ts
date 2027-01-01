@@ -35,13 +35,16 @@ import { openChannel, sayGoodbye, type Peer } from './channel.ts';
 import { createCopies, QUARANTINE } from './copies.ts';
 import { createDoor } from './door.ts';
 import { createFinder, type FinderParts } from './finding.ts';
+import { createHandover, type HandoverParts } from './handover.ts';
 import { createHelping, type Helping } from './helping.ts';
 import { createIdentities, machineIdOf } from './identity.ts';
 import { createJobs, type Jobs } from './jobs.ts';
 import { lendsToOthers, machineViews, offerTo } from './lending.ts';
+import { createMains } from './mains.ts';
 import { createTurns, TRANSFER_TIMING, type TransferTiming } from './packs.ts';
 import { createPairing } from './pairing.ts';
 import { createReach, type ReachParts } from './reach.ts';
+import { createReleases } from './releases.ts';
 import { refusalOf } from './rights.ts';
 import { createSessions, LINK_TIMING, type LinkTiming, type Receiver } from './sessions.ts';
 import { createSharing, type Sharing } from './sharing.ts';
@@ -61,7 +64,7 @@ const OFFER_EVERY_MS = 3000;
 const MAX_RECEIVING = 2;
 type EventArea = EventType extends `${infer Area}.${string}` ? Area : never;
 /** What can end a job, or change what others hear. */
-const MATTERS: ReadonlySet<string> = new Set(['project', 'roles', 'task', 'machine', 'settings'] satisfies EventArea[]);
+const MATTERS: ReadonlySet<string> = new Set(['project', 'roles', 'task', 'machine', 'settings', 'handover'] satisfies EventArea[]);
 /** What can change what is lent. */
 const LENDING_MATTERS: ReadonlySet<string> = new Set(['account', 'quota', 'settings'] satisfies EventArea[]);
 
@@ -80,6 +83,8 @@ export interface LinkOptions {
   version?: string;
   timing?: Partial<LinkTiming>;
   transfer?: { timing?: Partial<TransferTiming>; keepFree?: number; freeDisk?(): number; graceMs?: number };
+  /** The home folder of the owner. */
+  home?: string;
   find?: Pick<FinderParts, 'port' | 'bind' | 'newSocket'>;
   /** Gives a test what no route reaches. */
   onCreated?(link: Link): void;
@@ -97,6 +102,14 @@ export interface LinkParts {
   toolsOf: TasksThereParts['toolsOf'];
   /** Who may start can be another now. */
   kick(): void;
+  /** What a handover needs of the projects of this computer. */
+  readConfig: HandoverParts['readConfig'];
+  busy: HandoverParts['busy'];
+  handoffs: HandoverParts['handoffs'];
+  review: HandoverParts['review'];
+  /** Ends the agents that run for a project. */
+  interrupt(projectId: Id): void;
+  appFolder?: string;
   /** What this computer has room for now. */
   limits(): MachineLimits;
   /** How many jobs of others run here. */
@@ -143,7 +156,7 @@ export const linkPortFor = (mainPort: number): number => {
  * Links this MINION with those on other computers of the owner. A linked computer is no device: it reaches no route, and all it can say is
  * the closed list `linkMessages`. Off until the owner turns it on, and then only somebody with a known key gets further than the handshake.
  */
-export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, toolsOf, kick, limits: machineLimits, onWork, port: usualPort, defaultPort, version: realVersion, tailnet, options = {} }: LinkParts): Link => {
+export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, toolsOf, kick, readConfig, busy, handoffs, review, interrupt, appFolder, limits: machineLimits, onWork, port: usualPort, defaultPort, version: realVersion, tailnet, options = {} }: LinkParts): Link => {
   const { store, clock, log, dataDir, platform } = core;
   const { port = usualPort, bind = '0.0.0.0', version = realVersion } = options;
   const name = machineNameOf(options.name ?? platform.computerName());
@@ -286,8 +299,11 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     forgetOffer(id);
     jobs.look();
     const cut = sessions.cut(id, linkMessage('unlink', {}));
+    // Before the folder of that computer goes: what was made for a project that did not arrive is listed there.
+    const gone = handover.unlinked(id);
     offerAll();
     await cut;
+    await gone;
     await sweep();
   };
   const inBackground = (work: Promise<void>): void => void work.catch(error => log('error', 'Ending a link was not clean', describeError(error)));
@@ -303,6 +319,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
       if (sessions.state(id) !== 'connected') {
         forgetOffer(id);
         cutJobs(id);
+        handover.cut(id);
       }
       store.tx(w => emitMachine(w, id));
     },
@@ -310,6 +327,9 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
       // What was said on the connection before is lost.
       cutJobs(id);
       forgetOffer(id);
+      // First of all: whoever is no longer the main of a project has to learn it before it does anything for it.
+      mains.greet(id);
+      handover.ready(id);
       offer(id);
       sharing.greet(id);
       checksHere.ready(id);
@@ -336,7 +356,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
   // One for each computer, but no limit in all: one that never confirms anything would keep the others waiting.
   const sending = createTurns(Infinity);
   const space = createSpace({ core, folder, ...(keepFree !== undefined && { keepFree }), ...(freeDisk && { freeDisk }) });
-  const copies = createCopies({ core, git, jobs, space, folder, isConnected: id => sessions.state(id) === 'connected' });
+  const copies = createCopies({ core, git, jobs, space, folder, isConnected: id => sessions.state(id) === 'connected', isGivenUp: (read, by, projectId, epoch) => mains.isGivenUp(read, by, projectId, epoch) });
   const helping = createHelping({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending, idle: of => tasksHere.idle(of) });
   const tasksHere = createTasksHere({ core, providers, sessions, jobs, copies, folderOf: helping.folderOf, mcpUrl, onChange: jobsChanged });
   const sharing = createSharing({ core, git, gates, sessions, jobs, folder, limits, sending, graceMs });
@@ -354,11 +374,32 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
   };
   const tasks = createTasksThere({ ...asMain, callTool, toolsOf, kick });
   const checks = createChecksThere({ ...asMain, onResume: tasks.resumed });
+  const releases = createReleases(core, identities);
+  const handover = createHandover({
+    core,
+    git,
+    readConfig,
+    sessions,
+    jobs,
+    releases,
+    busy,
+    handoffs,
+    review,
+    kick,
+    folder,
+    graceMs,
+    answerMs: limits.timing.workMs,
+    ...(keepFree !== undefined && { keepFree }),
+    ...(appFolder !== undefined && { appFolder }),
+    ...(options.home !== undefined && { home: options.home }),
+  });
+  const mains = createMains({ core, identities, releases, sessions, jobs, copies, handoffs, review, interrupt, drop: handover.drop, recovered: handover.recovered, settle: handover.settle, kick, inBackground });
   let sweeper: NodeJS.Timeout | null = null;
   let unsubscribe = (): void => {};
   /** What a crash has left, before anybody is connected. */
   const tidy = async (): Promise<void> => {
     const steps = [
+      handover.start,
       sweep,
       async () => {
         for (const { id } of store.read.machines()) await git.clearTransfers(path.join(folder, id, QUARANTINE));
@@ -509,6 +550,8 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
 
   const handlers: Handlers = {
     ...sharing.handlers,
+    ...handover.handlers,
+    ...mains.handlers,
     deleteProjectCopy: async ({ params: { id, projectId } }) => {
       await copies.discard(id, projectId);
       return { ok: true };
@@ -580,9 +623,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
 
     unlinkMachine: async ({ params: { id } }) => {
       need(store.read.machine(id), 'computer');
-      if (store.read.handovers({ machineId: id, open: true }).some(handover => handover.state === 'released')) {
-        throw new OrcError('conflict', 'A project is moving to this computer right now, and that can no longer be undone. Wait until it has arrived');
-      }
+      handover.needNotReleased(id);
       await unlink(id, 'unlinked');
       return { ok: true };
     },
@@ -620,6 +661,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     lentTeam: tasksHere.team,
     start: () =>
       inTurn(async () => {
+        handover.recover();
         networkName = options.networkName === undefined ? homeName(await platform.localName()) : options.networkName;
         await tidy();
         checks.start();
@@ -631,6 +673,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
           if (isAbout(LENDING_MATTERS)) offerAll();
           if (!isAbout(MATTERS)) return;
           jobs.look();
+          mains.tell();
           sharing.tell();
           tasks.look();
         });
@@ -648,6 +691,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
         copies.stop();
         space.stop();
         await close();
+        await handover.stop();
         await checksHere.settled();
         await tasksHere.settled();
         await helping.settled();

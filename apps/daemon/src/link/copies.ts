@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
-import { KEEP_PROJECT_COPY_MS, OrcError, type Id, type LinkMessage, type Ms, type ProjectCopy, type ProjectCopyRecord, type Sha } from '@orc/contracts';
+import { KEEP_PROJECT_COPY_MS, OrcError, type Id, type LinkMessage, type Ms, type ProjectCopy, type ProjectCopyRecord, type Reader, type Sha } from '@orc/contracts';
 import type { Git } from '@orc/git';
 import type { Core } from '../core.ts';
 import { need } from '../emit.ts';
@@ -10,6 +10,7 @@ import { describeError } from '../log.ts';
 import { measureTree, namesIn } from '../machine/diskTree.ts';
 import type { Jobs } from './jobs.ts';
 import type { Space } from './space.ts';
+import { STAGING } from './staging.ts';
 
 /** In the folder of a computer, beside what it has here of its projects. */
 export const QUARANTINE = 'quarantine';
@@ -61,10 +62,12 @@ export interface CopiesParts {
   /** The folder for everything of other computers. */
   folder: string;
   isConnected(machineId: Id): boolean;
+  /** Whether that main has given this project to another one since, as the new one could prove. */
+  isGivenUp(read: Reader, by: Id, projectId: Id, epoch: number): boolean;
 }
 
 /** What this computer keeps of the projects of others, as a helper. Each main has a folder of its own, also for the same project. */
-export const createCopies = ({ core, git, jobs, space, folder, isConnected }: CopiesParts): Copies => {
+export const createCopies = ({ core, git, jobs, space, folder, isConnected, isGivenUp }: CopiesParts): Copies => {
   const { store, clock, log, platform } = core;
   const users = new Map<string, Set<Promise<unknown>>>();
   const leaving = new Map<string, Promise<void>>();
@@ -178,6 +181,7 @@ export const createCopies = ({ core, git, jobs, space, folder, isConnected }: Co
           // What this computer decides about itself can't be somebody else's as well.
           const own = w.project(projectId);
           if (own && own.mainState !== 'elsewhere') continue;
+          if (isGivenUp(w, machineId, projectId, mainEpoch)) continue;
           const known = before.find(copy => copy.projectId === projectId);
           shared.add(projectId);
           shares.set(keyOf(machineId, projectId), (shares.get(keyOf(machineId, projectId)) ?? 0) + 1);
@@ -221,7 +225,7 @@ export const createCopies = ({ core, git, jobs, space, folder, isConnected }: Co
         if (revokedAt !== null) continue;
         for (const name of await namesIn(path.join(folder, id))) {
           // Read again each time: a copy can arrive while this goes on.
-          const isKnown = name === QUARANTINE || name.startsWith(COLLECTED) || store.read.projectCopies(id).some(({ projectId }) => shortName(projectId) === name);
+          const isKnown = name === QUARANTINE || name.startsWith(COLLECTED) || name.startsWith(STAGING) || store.read.projectCopies(id).some(({ projectId }) => shortName(projectId) === name);
           if (!isKnown) await quietly(platform.removeDir(path.join(folder, id, name), folder));
         }
       }

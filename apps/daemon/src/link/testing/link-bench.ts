@@ -68,6 +68,8 @@ export const startComputer = async (name: string, link: LinkOptions = {}, { isOn
     hasTailnetRange: () => false,
     networkName: null,
     name,
+    // Temporary folders can lie in a hidden one of the real home folder.
+    home: path.join(dir, 'home'),
     find: { port: FIND_PORT, bind: '127.0.0.1' },
     ...link,
     timing: { ...QUICK, ...link.timing },

@@ -38,6 +38,8 @@ export interface Pushing {
   allow(taskId: Id, allowed: boolean): Promise<void>;
   /** A request to push belongs to no turn and no task, so it is decided here. */
   decide(next: Handler<'decideApproval'> | undefined): Handler<'decideApproval'>;
+  /** Whether Git may still be sending something of this project. */
+  isBusy(projectId: Id): boolean;
   handlers: Handlers;
   start(): void;
   /** Ends a running push. It is looked at again at the next start. */
@@ -391,6 +393,7 @@ export const createPushing = ({ store, clock, newId, log }: Core, git: Pick<Git,
       });
       return { ok: true };
     },
+    isBusy: projectId => running.has(projectId),
     handlers: {
       getPush: ({ params: { id } }) => view(id),
       push: ({ params: { id }, body }) => {

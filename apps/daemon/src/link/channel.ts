@@ -21,6 +21,8 @@ const MAX_REFUSALS = 20;
 const REFUSAL_WINDOW_MS = 60_000;
 /** One frame, however slow the network. */
 const FRAME_MS = 30_000;
+/** So much may wait to be sent, and then a sender with more waits too. */
+const MAX_WAITING_BYTES = 4 * 1024 ** 2;
 /** For the last message to arrive. */
 const GOODBYE_MS = 1000;
 
@@ -54,6 +56,8 @@ export interface Channel {
   isOpen(): boolean;
   listen(listener: Listener): void;
   send(message: LinkMessage, bytes?: Uint8Array): void;
+  /** Resolves when there is room for more, and at once when the connection is over. */
+  drained(): Promise<void>;
   /** Says no to a message. The connection goes on, unless that happens too often. */
   refuse(code: LinkRefusal | 'busy'): void;
   pause(): void;
@@ -203,6 +207,17 @@ export const openChannel = (socket: TLSSocket, peer: Peer, log: Log): Channel =>
       }
     },
     send,
+    drained: () =>
+      new Promise(resolve => {
+        if (!isOpen || socket.destroyed || socket.writableLength <= MAX_WAITING_BYTES) return resolve();
+        const done = (): void => {
+          socket.off('drain', done);
+          socket.off('close', done);
+          resolve();
+        };
+        socket.on('drain', done);
+        socket.on('close', done);
+      }),
     refuse,
     pause: () => {
       isPaused = true;

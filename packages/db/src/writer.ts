@@ -38,6 +38,7 @@ import {
   type PictureView,
 } from '@orc/contracts';
 import { writeMeta } from './meta.ts';
+import { storeArrived } from './moving.ts';
 import { OPEN_TASKS_OF_LEAD, storedEventOf } from './reader.ts';
 import { readRunningTurns, readWorkers } from './scheduler-input.ts';
 import { writeSettings } from './settings.ts';
@@ -277,6 +278,10 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       const project = need(read.project(id), 'project', id);
       if (epoch < project.mainEpoch) throw new OrcError('rule_broken', 'Another computer has decided about this project since then');
       projectsTable.update(sql, id, { mainState: state, mainMachineId: machineId, mainEpoch: epoch });
+    },
+    releaseHelpers: (projectId, epoch, at) => {
+      for (const { machineId } of read.projectHelpers(projectId)) addForget({ machineId, projectId, taskId: null, epoch, why: 'moved', createdAt: at });
+      sql.run('DELETE FROM project_machines WHERE project_id = @projectId', { projectId });
     },
     setProjectHelpers: (projectId, helpers, at) => {
       activeProject(projectId);
@@ -854,6 +859,14 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       const { projectId, epoch, handoverId } = release;
       const known = sql.value('SELECT 1 FROM handover_releases WHERE project_id = @projectId AND epoch = @epoch AND handover_id = @handoverId', { projectId, epoch, handoverId });
       if (known === undefined) releasesTable.insert(sql, release);
+    },
+
+    importProject: (rows, arrival) => {
+      const earlier = read.project(arrival.projectId);
+      if (earlier && earlier.mainState !== 'elsewhere') throw new OrcError('conflict', 'This computer decides about this project itself');
+      storeArrived(sql, rows, arrival);
+      // Whoever reads events from before would take old ones for news.
+      writeMeta(sql, 'replayFloor', String(read.latestSeq()));
     },
 
     // Events ----------------------------------------------------------------

@@ -106,6 +106,8 @@ export interface Lead {
   roleChanged(chat: Chat, before: Role | null): void;
   /** Ends its conversation. `busy` while it answers. */
   roleDeleted(w: Writer, chat: Chat, at: Ms): void;
+  /** What the open conversations of a project go on from on another computer. They stay open here. */
+  handoffs(read: Reader, projectId: Id, at: Ms): ReadonlyMap<Id, Handoff>;
   handlers: Handlers;
 }
 
@@ -140,7 +142,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
   /** Sessions that must end after their running turn, with the reason. */
   const outdated = new Map<Id, string>();
 
-  const handoffOf = (w: Writer, session: SessionRecord, why: string, at: Ms): Handoff => {
+  const handoffOf = (w: Reader, session: SessionRecord, why: string, at: Ms): Handoff => {
     const words = lastWords(w, session, OWNER_MESSAGES_IN_HANDOFF);
     return systemHandoff({
       goal: words.owner.length > 0 ? `The owner's last messages, oldest first:\n${words.owner.join('\n\n')}` : session.title,
@@ -467,6 +469,13 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
       // A new role of this name must not go on from it.
       dropSession(w, session, at);
     },
+    handoffs: (read, projectId, at) =>
+      new Map(
+        [...new Set([...read.roles(projectId).map(({ name }) => name), DIRECT_ROLE])].flatMap(role => {
+          const session = read.openRoleSession(projectId, role);
+          return session ? [[session.id, handoffOf(read, session, 'The project moved to another computer', at)] as const] : [];
+        }),
+      ),
     roleChanged: ({ projectId, role }, before) => {
       const after = need(store.read.role(projectId, role), 'role');
       const retire = (session: SessionRecord | null, changeIn: (session: SessionRecord) => string | null): void => {

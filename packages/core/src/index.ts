@@ -1,4 +1,5 @@
 // Pure: no I/O, no clock and no random numbers. Every time and every random value is passed in.
+export { createRowCheck, type CheckedRows, type RowCheck, type RowCheckOptions } from './arriving.ts';
 export { createCommandCheck, type Surroundings } from './danger/index.ts';
 export { clockTime } from './format.ts';
 export { renderHandoff, systemHandoff } from './handoff.ts';

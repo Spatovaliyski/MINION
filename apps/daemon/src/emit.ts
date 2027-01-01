@@ -1,4 +1,4 @@
-import { DIRECT_ROLE, OrcError, type EventMap, type EventType, type Id, type MainState, type Ms, type Reader, type Writer } from '@orc/contracts';
+import { DIRECT_ROLE, OrcError, type EventMap, type EventType, type Id, type MainState, type Ms, type ProjectRecord, type Reader, type Writer } from '@orc/contracts';
 
 // Views are read inside the transaction, after the change, so an event can't disagree with the database.
 
@@ -21,16 +21,21 @@ const NOT_MAIN: Partial<Record<MainState, string>> = {
   conflict: 'Two computers claim this project. Choose first which one it belongs to',
 };
 
+/** What has gone over already would not have what is changed here now, and the new main would never learn of it. */
+const isLeaving = (read: Reader, id: Id): boolean => read.handovers({ projectId: id, open: true }).some(({ direction, state }) => direction === 'out' && (state === 'copying' || state === 'prepared'));
+const refusalOf = (read: Reader, { id, mainState }: ProjectRecord): string | undefined =>
+  mainState === 'moving' && isLeaving(read, id) ? 'This project is being copied to another computer right now. Stop the move first, or go on there' : NOT_MAIN[mainState];
+
 /** False when `needMainProject` would refuse because of another computer. For work under way, which then leaves everything as it is. */
 export const isDecidedHere = (read: Reader, id: Id): boolean => {
   const project = read.project(id);
-  return project !== null && NOT_MAIN[project.mainState] === undefined;
+  return project !== null && refusalOf(read, project) === undefined;
 };
 
 /** For everything that changes a project or does something in its name. */
 export const needMainProject = (read: Reader, id: Id) => {
   const project = needProject(read, id);
-  const refusal = NOT_MAIN[project.mainState];
+  const refusal = refusalOf(read, project);
   if (refusal !== undefined) throw new OrcError('rule_broken', refusal);
   return project;
 };

@@ -81,6 +81,13 @@ export interface SharingParts {
   graceMs?: number;
 }
 
+/** Large files that Git keeps elsewhere are not in any commit, so the other computer would work with empty stand-ins and could not get the real ones. */
+export const needNoLfs = async (git: Pick<Git, 'readFileAt'>, { rootPath }: ProjectRecord, sha: Sha): Promise<void> => {
+  const attributes = await git.readFileAt(rootPath, sha, '.gitattributes');
+  if (attributes === null || !/^[^#\n]*\sfilter=lfs\b/m.test(attributes)) return;
+  throw new OrcError('rule_broken', 'This project keeps large files in Git LFS. Those are not sent to other computers, so it can only be worked on here', { reason: 'lfs' });
+};
+
 export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits, sending, graceMs = HELPER_GRACE_MS }: SharingParts): Sharing => {
   const { store, clock, log, platform } = core;
   const { timing, keepFree } = limits;
@@ -133,13 +140,6 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
   };
   sessions.receive('project.forgotten', (machineId, { projectId, mainEpoch }) => store.tx(w => w.confirmForget({ machineId, projectId, taskId: null, epoch: mainEpoch })));
   sessions.receive('task.forgotten', (machineId, { projectId, taskId, epoch }) => store.tx(w => w.confirmForget({ machineId, projectId, taskId, epoch })));
-
-  /** Large files that Git keeps elsewhere are not in any commit, so the helper would work with empty stand-ins and could not get the real ones. */
-  const needNoLfs = async ({ rootPath }: ProjectRecord, sha: Sha): Promise<void> => {
-    const attributes = await git.readFileAt(rootPath, sha, '.gitattributes');
-    if (attributes === null || !/^[^#\n]*\sfilter=lfs\b/m.test(attributes)) return;
-    throw new OrcError('rule_broken', 'This project keeps large files in Git LFS. Those are not sent to other computers, so it can only be worked on here', { reason: 'lfs' });
-  };
 
   // For one job -------------------------------------------------------------------
 
@@ -318,7 +318,7 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
       setProjectMachines: async ({ params: { id }, body: { helpers, helperGates } }) => {
         const project = needMainProject(store.read, id);
         const before = new Set(store.read.projectHelpers(id).map(({ machineId }) => machineId));
-        if (helpers.some(({ machineId }) => !before.has(machineId))) await needNoLfs(project, await git.head(project.rootPath, project.baseBranch));
+        if (helpers.some(({ machineId }) => !before.has(machineId))) await needNoLfs(git, project, await git.head(project.rootPath, project.baseBranch));
         const view = store.tx(w => {
           const at = clock();
           needMainProject(w, id);
@@ -335,18 +335,18 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
     },
     send: (ref, commits, signal) => {
       const { project } = jobOf(ref);
-      return inWords('project', needNoLfs(project, commits.head ?? commits.base).then(() => jobs.lasting(ref, signal, graceMs, () => sendOnce(ref, project, commits, signal))));
+      return inWords('project', needNoLfs(git, project, commits.head ?? commits.base).then(() => jobs.lasting(ref, signal, graceMs, () => sendOnce(ref, project, commits, signal))));
     },
     sendCheck: (ref, commits, signal) => {
       const { project } = jobOf(ref);
-      return inWords('project', needNoLfs(project, commits.head ?? commits.base).then(() => jobs.lasting(ref, signal, graceMs, () => sendCheckOnce(ref, project, commits, signal))));
+      return inWords('project', needNoLfs(git, project, commits.head ?? commits.base).then(() => jobs.lasting(ref, signal, graceMs, () => sendCheckOnce(ref, project, commits, signal))));
     },
     prepare: (ref, signal) => {
       const begin = async (): Promise<void> => {
         const { job, project } = jobOf(ref);
         const task = taskOf(job);
         const base = task.baseSha ?? (await git.head(project.rootPath, project.baseBranch));
-        await needNoLfs(project, base);
+        await needNoLfs(git, project, base);
         await giveUpFolder(project, task);
         if (job.kind !== 'report' && (task.branch === null || task.baseSha === null)) {
           // Chosen here and stored before anything is sent, or a crash would leave work that nobody finds.

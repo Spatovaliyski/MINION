@@ -7,6 +7,8 @@ export interface Sql {
   readonly db: Database;
   all<R>(text: string, params?: Params): R[];
   get<R>(text: string, params?: Params): R | undefined;
+  /** One row after the other, for a table that is too large for the memory. `visit` may only read. */
+  each<R>(text: string, params: Params, visit: (row: R) => void): void;
   /** First column of the first row. */
   value<V>(text: string, params?: Params): V | undefined;
   /** Returns the number of changed rows. */
@@ -32,6 +34,10 @@ export const createSql = (db: Database): Sql => {
     db,
     all: <R>(text: string, params: Params = {}) => prepare(text).all(params) as R[],
     get: <R>(text: string, params: Params = {}) => prepare(text).get(params) as R | undefined,
+    // A statement of its own: the kept ones can't run twice at the same time.
+    each: <R>(text: string, params: Params, visit: (row: R) => void) => {
+      for (const row of db.prepare<[Params]>(text).iterate(params)) visit(row as R);
+    },
     value: <V>(text: string, params: Params = {}) => {
       const row = prepare(text).get(params) as Record<string, V> | undefined;
       return row === undefined ? undefined : Object.values(row)[0];

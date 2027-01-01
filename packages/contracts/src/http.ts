@@ -661,7 +661,11 @@ export const routes = {
   /** Looks for LINK_FIND_MS in the home network for computers that show a code. Connects to none of them. */
   findMachines: route({ method: 'POST', path: '/api/link/find', access: 'local', response: findingSchema }),
   foundMachines: route({ method: 'GET', path: '/api/link/find', access: 'local', response: findingSchema }),
-  /** At once, from either side: ends the jobs of both directions and deletes what is here of its projects. `conflict` while a handover to it can't be undone. */
+  /**
+   * At once, from either side: ends the jobs of both directions and deletes what is here of its projects. `conflict` while that computer is
+   * there and a handover to it can't be undone, because then it ends by itself. Once it is away, the owner may give up on it: nothing starts
+   * here by itself afterwards, and `recoverMain` takes the project back.
+   */
   unlinkMachine: route({ method: 'DELETE', path: '/api/machines/:id', access: 'local', params: byId, response: ok }),
   /**
    * What this computer does for that one. Replaces all of it, and ends running jobs that it no longer covers.
@@ -741,8 +745,9 @@ export const routes = {
   /** The owner has looked at it. From now on the project may run here. */
   confirmHandover: route({ method: 'POST', path: '/api/handovers/:id/confirm', access: 'local', params: byId, response: projectViewSchema }),
   /**
-   * Makes this computer the main again although the other one has the project. Only after unlinking that one, and only when it never
-   * runs again: otherwise both would merge and push. `name`: that of the project, typed by the owner.
+   * Makes this computer the main again although the other one has the project, or was given it and never said that it took it. Only after
+   * unlinking that one, and only when it never runs again: otherwise both would merge and push until they meet. Then both rest, see
+   * `chooseMain`. Ends a handover that is still open. `name`: that of the project, typed by the owner.
    */
   recoverMain: route({
     method: 'POST',

@@ -2,13 +2,13 @@ import path from 'node:path';
 import { DIRECT_ROLE, isTaskOver, LEAD_ROLE, newRole, OrcError, takesOver, TEAM_TEMPLATE, type Id, type Ms, type NewTeam, type ProjectPatch, type ProjectView, type Reader, type Role, type Writer } from '@orc/contracts';
 import type { Git } from '@orc/git';
 import type { Core } from '../core.ts';
-import { emitProject, emitRoles, need, needMainProject, needProject, startsHere } from '../emit.ts';
+import { emitProject, emitRoles, isDecidedHere, need, needMainProject, needProject, startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import type { Lead } from '../lead/lead.ts';
 import { requireStricter } from '../tasks/steps.ts';
 import type { Tasks } from '../tasks/tasks.ts';
 import { createLocate, refusal } from './locate.ts';
-import { APP_FOLDER, holdsApp } from './ownFolder.ts';
+import { APP_FOLDER, holds, holdsApp } from './ownFolder.ts';
 import { summaryOf, type ConfigReader } from './projectConfig.ts';
 import { makeDirect, rolesMoved } from './roles.ts';
 
@@ -90,6 +90,10 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
     // Last, so that the owner is only asked about a folder that can be added.
     if (!acceptRunsApp && holdsApp(root, appFolder)) throw refusal('rule_broken', 'runs_app', 'The app itself runs from this folder, so every merge would change the running program');
 
+    // Another computer is bringing its project there.
+    const isReserved = store.read.handovers({ open: true }).some(({ rootPath: wanted }) => wanted !== null && holds(wanted, root) && holds(root, wanted));
+    if (isReserved) throw new OrcError('conflict', 'A project of another computer is on its way into this folder');
+
     const at = clock();
     const { view, replaced } = store.tx(w => {
       const fresh = newId();
@@ -102,8 +106,8 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
         createdAt: at,
       });
       const before = w.roles(id);
-      // A folder that was in the app before comes back with the team it had.
-      const isNewTeam = id === fresh || copyTeamFrom !== undefined || team !== undefined;
+      // A folder that was in the app before comes back with the team it had. So does a copy to read, whatever was chosen.
+      const isNewTeam = id === fresh || (isDecidedHere(w, id) && (copyTeamFrom !== undefined || team !== undefined));
       if (isNewTeam) giveTeam(w, id, { copyTeamFrom, team });
       emitProject(w, id, at, 'project.created');
       emitRoles(w, id, at);
@@ -180,7 +184,11 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
         return { rules };
       },
       removeProject: ({ params: { id } }) => {
-        needMainProject(store.read, id);
+        // A copy to read can go too. That changes nothing on the computer that decides about it.
+        if (needProject(store.read, id).mainState !== 'elsewhere') needMainProject(store.read, id);
+        else if (store.read.handovers({ projectId: id, open: true }).length > 0) {
+          throw new OrcError('conflict', 'The other computer has not taken this project yet. Until then this may be the only copy');
+        }
         const at = clock();
         store.tx(w => {
           // A task is at work too while its folder is prepared or its result is stored.

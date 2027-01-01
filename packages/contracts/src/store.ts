@@ -43,7 +43,7 @@ import type {
   ProjectHelper,
   RemoteJobState,
 } from './link.ts';
-import type { HandoverReview } from './handover.ts';
+import type { HandoverReview, HandoverRow } from './handover.ts';
 import type { HandoverRelease, OfferedAccount } from './linkMessages.ts';
 import type { ProcOwner, ProcRef } from './platform.ts';
 import type { QuotaReading } from './quota.ts';
@@ -566,6 +566,38 @@ export type RemoteJobPatch = Partial<Pick<RemoteJobRecord, 'turnId' | 'lastSeq' 
 export type NewHandover = Pick<HandoverRecord, 'id' | 'projectId' | 'projectName' | 'direction' | 'machineId' | 'epoch' | 'expiresAt' | 'createdAt'>;
 export type HandoverPatch = Partial<Pick<HandoverRecord, 'state' | 'problem' | 'rootPath' | 'digest' | 'review' | 'confirmedAt' | 'expiresAt'>>;
 
+/** What the rows of a project that moves away need and the database doesn't know. */
+export interface Departure {
+  /** Ends the conversations that are still open, for the copy that moves. */
+  at: Ms;
+  /** What the next conversation of these sessions starts from. */
+  handoffs: ReadonlyMap<Id, Handoff>;
+  /** See `accountKeySchema`. */
+  accountKeyOf(account: AccountRecord): string | null;
+  /** Whether their files are still there. */
+  hasPicture(id: Id): boolean;
+  hasLog(logPath: string): boolean;
+}
+
+/** What a project that arrives gets on this computer, instead of what the rows could claim. */
+export interface Arrival {
+  projectId: Id;
+  /** The old main. */
+  machineId: Id;
+  epoch: number;
+  /** Free here. */
+  name: string;
+  rootPath: string;
+  config: ProjectConfigSummary;
+  at: Ms;
+  newId(): Id;
+  /** The account of this computer with that key. */
+  accountOf(accountKey: string): Id | null;
+  /** The id that its file has here. Null when it isn't kept. */
+  pictureOf(id: Id): Id | null;
+  runOf(id: Id): { id: Id; logPath: string };
+}
+
 /** What the scheduler needs to know that isn't in the database. */
 export interface MachineLimits {
   leadSlots: number;
@@ -771,6 +803,8 @@ export interface Reader {
   handovers(filter?: { projectId?: Id; machineId?: Id; open?: boolean }): HandoverRecord[];
   /** The first change of the main first. */
   releases(projectId: Id): ReleaseRecord[];
+  /** Everything that moves with a project, as it is at this moment. What a row refers to comes before it. Never an approval, a token or a path. */
+  departing(projectId: Id, departure: Departure, each: (row: HandoverRow) => void): void;
 
   /** Events after `after`, without gaps. */
   events(after: number, limit: number): StoredEvent[];
@@ -807,6 +841,8 @@ export interface Writer extends Reader {
   archiveProject(id: Id, at: Ms): void;
   /** `rule_broken` for an older epoch: who has given a project up must not get it back by mistake. */
   setProjectMain(id: Id, main: { state: MainState; machineId: Id | null; epoch: number }): void;
+  /** Another computer decides about it now. Stops sharing it, and its helpers have to delete their copy, see `moved`. `epoch`: that of the main so far. */
+  releaseHelpers(id: Id, epoch: number, at: Ms): void;
   /**
    * Replaces the helpers of a project. One that is left out gets a `forget`. `rule_broken` for a project that this computer
    * isn't the main of, and for a computer that is no longer linked.
@@ -974,6 +1010,11 @@ export interface Writer extends Reader {
   updateHandover(id: Id, patch: HandoverPatch, at: Ms): void;
   /** Saved again, it stays as it was. */
   saveRelease(release: ReleaseRecord): void;
+  /**
+   * Stores a project that came from another computer, as `arrived`. In place of the copy to read that this computer may have of it, and
+   * `conflict` when it has more than that. The caller has checked the rows, see `createRowCheck`. Raises `replayFloor`.
+   */
+  importProject(rows: Iterable<HandoverRow>, arrival: Arrival): void;
 
   /** Returns the event's seq. Refuses a payload that doesn't match its schema. */
   emit<K extends EventType>(event: EmitInput<K>): number;

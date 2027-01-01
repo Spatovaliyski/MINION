@@ -46,6 +46,8 @@ export interface Merging {
   pause(taskId: Id): boolean;
   /** "Merge again": the owner doesn't want to wait until the app notices or tries by itself. */
   retry(w: Writer, taskId: Id, at: Ms): void;
+  /** Whether a check or merge of this project still runs, also one that is just being ended. */
+  isBusy(projectId: Id): boolean;
   /** Free worker slots that a waiting check may have before the next agent. */
   reservedSlots(): number;
   /** Looks at everything again, for example because memory is free again. */
@@ -380,6 +382,7 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
       }
       kick();
     },
+    isBusy: projectId => jobs.all().some(job => job.projectId === projectId),
     reservedSlots: slots.reserved,
     kick,
     handlers: { gateRunLog: createLogHandler(core) },

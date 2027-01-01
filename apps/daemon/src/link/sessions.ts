@@ -115,6 +115,8 @@ export interface Sessions {
   lastHeard(machineId: Id, jobId: Id): number;
   /** Throws `unavailable` with a readable reason when it isn't there. */
   send(machineId: Id, message: LinkMessage, bytes?: Uint8Array): void;
+  /** For a sender of thousands of pieces that nobody confirms: resolves when the network has taken most of them, or the connection is gone. */
+  drained(machineId: Id): Promise<void>;
   /** The one that handles this kind of message. */
   receive<N extends LinkMessageName>(name: N, receiver: Receiver<N>): void;
   /** Ends its connections at once, with these last words. Resolves when they are gone. */
@@ -354,7 +356,9 @@ export const createSessions = (parts: SessionParts): Sessions => {
     ((message.t === 'turn.picture' || message.t === 'turn.image') && message.bytes === LINK_MAX_BINARY_BYTES) ||
     // `checksThere.ts` takes only so many bytes of each gate.
     (message.t === 'check.log' && message.bytes === LINK_MAX_BINARY_BYTES) ||
-    (message.t === 'prepare.file' && (message.isLast || message.bytes === LINK_MAX_BINARY_BYTES));
+    (message.t === 'prepare.file' && (message.isLast || message.bytes === LINK_MAX_BINARY_BYTES)) ||
+    // `arriving.ts` takes only what was announced, and each file once.
+    (message.t === 'handover.chunk' && (message.isLast || message.bytes === LINK_MAX_BINARY_BYTES) && store.read.handover(message.handoverId)?.state === 'copying');
 
   const hear = (session: Session, message: LinkMessage, bytes: Buffer | null): void => {
     const { machineId, channel } = session;
@@ -409,7 +413,7 @@ export const createSessions = (parts: SessionParts): Sessions => {
       const why = refusalOf(linked(machineId)!.lending, message) ?? (store.read.projectCopies(machineId).some(({ projectId }) => projectId === message.projectId) ? null : 'project');
       if (why) return channel.send(linkMessage('job.refused', { jobId: message.jobId, epoch: message.epoch, seq: 1, why }));
     }
-    if ((message.t === 'offer' || message.t === 'projects' || message.t === 'mains') && isTooMuch(session)) return channel.refuse('busy');
+    if ((message.t === 'offer' || message.t === 'projects' || message.t === 'mains' || message.t === 'handover.propose') && isTooMuch(session)) return channel.refuse('busy');
     // Before it is handled: after a crash it is better lost than done twice.
     // The number in an `ack` is one of this side.
     if (verdict.is === 'ok' && verdict.job && 'seq' in message && message.t !== 'ack') {
@@ -458,6 +462,7 @@ export const createSessions = (parts: SessionParts): Sessions => {
       if (!session.isSameVersion) throw new OrcError('unavailable', mismatchText(name, session.hello!.version, version));
       session.channel.send(message, bytes);
     },
+    drained: async id => active.get(id)?.channel.drained(),
     receive: (name, receiver) => void receivers.set(name, receiver as Receiver),
     cut: async (id, last) => {
       stopLooking(id);

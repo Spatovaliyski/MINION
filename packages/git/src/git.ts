@@ -1,6 +1,6 @@
 import { lstat, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { APP_NAME, APP_SLUG, OrcError, type GitPort, type Platform, type PushChoice, type Sha } from '@orc/contracts';
+import { APP_NAME, APP_SLUG, OrcError, type FfResult, type GitPort, type Platform, type PushChoice, type Sha } from '@orc/contracts';
 import { clone, type CloneOptions, type CloneResult } from './clone.ts';
 import { DEFAULT_PAGE_CHARS, diffPage, listFiles } from './diff.ts';
 import { dirtyFiles, dropMerge, isHeldOpen, putBack, refuseLinksOut, settleFolders, statusOf } from './files.ts';
@@ -62,6 +62,11 @@ export interface Git extends GitPort, Transfer {
   unpushed(repo: string, from: Sha | null, to: Sha, limit: number): Promise<{ commits: { sha: Sha; parents: Sha[]; subject: string }[]; count: number }>;
   /** The only thing here that sends anything away. Exactly what the owner was shown, never with force. Never asks for anything. */
   push(repo: string, branch: string, choice: PushChoice, options: PushOptions): Promise<PushResult>;
+  /**
+   * After `receiveCommits`, for a project that now belongs to this computer: its base branch is at `to`. In a repository without a commit it is
+   * made and checked out. Otherwise it only moves forward, as with `fastForward`.
+   */
+  settleBase(repo: string, branch: string, to: Sha): Promise<FfResult>;
   /** Whether the repository whose top folder this is has no commit at all. */
   isUnborn(folder: string): Promise<boolean>;
   /** Of a folder without a repository or without a commit, which stays as it is. Null when there is too much to list. */
@@ -190,6 +195,73 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
     if (name !== file || type !== 'blob' || !blob) return null;
     return (await runner.run(repo, ['cat-file', 'blob', blob])).stdout;
   };
+
+  const fastForward: GitPort['fastForward'] = (repo, branch, from, to) =>
+    write(repo, async session => {
+      requireSha(from, to);
+      requireBranch(branch);
+      const ref = `refs/heads/${branch}`;
+      const current = async (): Promise<Sha> => {
+        const sha = await refSha(session, ref);
+        if (sha === null) throw new OrcError('not_found', `There is no branch ${branch}`);
+        return sha;
+      };
+      const before = await current();
+      // Also when a call before a crash had already done it.
+      if (before === to) return { ok: true };
+      const isForward = await isAncestor(session, from, to);
+      if (before !== from) {
+        // The owner may have committed on top of what an earlier call had already done.
+        if (isForward && (await isAncestor(session, to, before))) return { ok: true };
+        return { ok: false, why: 'base_moved', actual: before };
+      }
+      if (!isForward) throw new OrcError('invalid', `This is not a fast-forward of ${branch}`);
+
+      const all = await worktrees.list(session);
+      const rebasing = await worktrees.rebasing(session, all, branch);
+      if (rebasing) {
+        const inside = await runner.openSafely(rebasing.path).catch(ifNotFound);
+        if (!inside) throw new OrcError('conflict', `${branch} is being rebased in a folder that is not usable now: ${rebasing.path}`);
+        return { ok: false, why: 'dirty_checkout', files: await dirtyFiles(runner, inside), checkout: rebasing.path };
+      }
+      const holders = all.filter(entry => entry.branch === branch);
+      const present: WorktreeEntry[] = [];
+      for (const entry of holders) {
+        if ((await folderKey(entry.path)) !== null) present.push(entry);
+        else if (entry.locked !== null) throw new OrcError('conflict', `${branch} is checked out in a folder that can't be reached now: ${entry.path}`);
+      }
+      if (present.length > 1) throw new OrcError('conflict', `${branch} is checked out in more than one folder: ${present.map(entry => entry.path).join(', ')}`);
+      const checkout = present[0]?.path;
+
+      if (checkout === undefined) {
+        const moved = await session.run(['update-ref', '-m', `${APP_SLUG}: merge`, ref, to, from], { allow: 'any' });
+        if (moved.code === 0) return { ok: true };
+        const actual = await current();
+        if (actual !== from) return { ok: false, why: 'base_moved', actual };
+        throw failure(`move ${branch}`, moved);
+      }
+
+      const owner = await runner.openSafely(checkout);
+      const dirtyBefore = await dirtyFiles(runner, owner);
+      const merge = await owner.run(
+        // Without --no-overwrite-ignore Git replaces ignored files, such as the owner's .env, without a word.
+        ['merge', '--ff-only', '--no-overwrite-ignore', '--no-autostash', '--no-stat', '--no-verify-signatures', to],
+        { ...WRITE, allow: 'any' },
+      );
+      const after = await current();
+      if (after === to) return { ok: true };
+      if (after !== from) return { ok: false, why: 'base_moved', actual: after };
+      if (merge.code === 0) throw new OrcError('conflict', `Another branch was checked out in ${checkout} during the merge`);
+
+      const files = filesInMessage(merge.stderr);
+      if (files.length > 0) return { ok: false, why: 'dirty_checkout', files, checkout };
+      if (await inProgress(owner)) return { ok: false, why: 'dirty_checkout', files: dirtyBefore, checkout };
+      await putBack(owner, await listFiles(owner.run, from, to), to, new Set(dirtyBefore));
+      if (isHeldOpen(merge.stderr)) {
+        throw new OrcError('busy', `Another program holds files open in ${checkout}. ${failure('update them', merge).message}`);
+      }
+      throw failure(`fast-forward ${branch}`, merge);
+    });
 
   return {
     ...createTransfer({ platform, runner, worktrees, write }),
@@ -472,72 +544,24 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
         await dropMerge(session, await headSha(session), base);
       }),
 
-    fastForward: (repo, branch, from, to) =>
-      write(repo, async session => {
-        requireSha(from, to);
-        requireBranch(branch);
+    fastForward,
+
+    settleBase: async (repo, branch, to) => {
+      requireSha(to);
+      requireBranch(branch);
+      const from = await write(repo, async session => {
         const ref = `refs/heads/${branch}`;
-        const current = async (): Promise<Sha> => {
-          const sha = await refSha(session, ref);
-          if (sha === null) throw new OrcError('not_found', `There is no branch ${branch}`);
-          return sha;
-        };
-        const before = await current();
-        // Also when a call before a crash had already done it.
-        if (before === to) return { ok: true };
-        const isForward = await isAncestor(session, from, to);
-        if (before !== from) {
-          // The owner may have committed on top of what an earlier call had already done.
-          if (isForward && (await isAncestor(session, to, before))) return { ok: true };
-          return { ok: false, why: 'base_moved', actual: before };
-        }
-        if (!isForward) throw new OrcError('invalid', `This is not a fast-forward of ${branch}`);
-
-        const all = await worktrees.list(session);
-        const rebasing = await worktrees.rebasing(session, all, branch);
-        if (rebasing) {
-          const inside = await runner.openSafely(rebasing.path).catch(ifNotFound);
-          if (!inside) throw new OrcError('conflict', `${branch} is being rebased in a folder that is not usable now: ${rebasing.path}`);
-          return { ok: false, why: 'dirty_checkout', files: await dirtyFiles(runner, inside), checkout: rebasing.path };
-        }
-        const holders = all.filter(entry => entry.branch === branch);
-        const present: WorktreeEntry[] = [];
-        for (const entry of holders) {
-          if ((await folderKey(entry.path)) !== null) present.push(entry);
-          else if (entry.locked !== null) throw new OrcError('conflict', `${branch} is checked out in a folder that can't be reached now: ${entry.path}`);
-        }
-        if (present.length > 1) throw new OrcError('conflict', `${branch} is checked out in more than one folder: ${present.map(entry => entry.path).join(', ')}`);
-        const checkout = present[0]?.path;
-
-        if (checkout === undefined) {
-          const moved = await session.run(['update-ref', '-m', `${APP_SLUG}: merge`, ref, to, from], { allow: 'any' });
-          if (moved.code === 0) return { ok: true };
-          const actual = await current();
-          if (actual !== from) return { ok: false, why: 'base_moved', actual };
-          throw failure(`move ${branch}`, moved);
-        }
-
-        const owner = await runner.openSafely(checkout);
-        const dirtyBefore = await dirtyFiles(runner, owner);
-        const merge = await owner.run(
-          // Without --no-overwrite-ignore Git replaces ignored files, such as the owner's .env, without a word.
-          ['merge', '--ff-only', '--no-overwrite-ignore', '--no-autostash', '--no-stat', '--no-verify-signatures', to],
-          { ...WRITE, allow: 'any' },
-        );
-        const after = await current();
-        if (after === to) return { ok: true };
-        if (after !== from) return { ok: false, why: 'base_moved', actual: after };
-        if (merge.code === 0) throw new OrcError('conflict', `Another branch was checked out in ${checkout} during the merge`);
-
-        const files = filesInMessage(merge.stderr);
-        if (files.length > 0) return { ok: false, why: 'dirty_checkout', files, checkout };
-        if (await inProgress(owner)) return { ok: false, why: 'dirty_checkout', files: dirtyBefore, checkout };
-        await putBack(owner, await listFiles(owner.run, from, to), to, new Set(dirtyBefore));
-        if (isHeldOpen(merge.stderr)) {
-          throw new OrcError('busy', `Another program holds files open in ${checkout}. ${failure('update them', merge).message}`);
-        }
-        throw failure(`fast-forward ${branch}`, merge);
-      }),
+        const there = await refSha(session, ref);
+        if (there !== null) return there;
+        await session.run(['check-ref-format', ref]);
+        const isNew = (await refSha(session, 'HEAD')) === null;
+        await session.run(['update-ref', '-m', `${APP_SLUG}: received`, ref, to, '0'.repeat(to.length)]);
+        // The owner's files stay on the branch they are on.
+        if (isNew) await session.run(['checkout', '--quiet', '--no-overwrite-ignore', branch, '--'], WRITE);
+        return to;
+      });
+      return fastForward(repo, branch, from, to);
+    },
 
     isAncestor: async (repo, ancestor, descendant) => {
       requireSha(ancestor, descendant);
