@@ -17,6 +17,10 @@ export const useMainComputer: () => {
   accept: (handoverId: Id, folder: string) => Promise<boolean>;
   /** Also declines one that was proposed here. */
   stop: (handoverId: Id) => Promise<boolean>;
+  /** Of a copy that waits here for a computer that is gone. */
+  take: (handoverId: Id, name: string) => Promise<boolean>;
+  /** Deletes all copies of that computer that wait here, and unlinks it. */
+  deleteWaiting: (machineId: Id) => Promise<boolean>;
   confirmArrival: (handoverId: Id) => Promise<boolean>;
   recover: (projectId: Id, name: string) => Promise<boolean>;
   choose: (projectId: Id, main: 'here' | 'there') => Promise<boolean>;
@@ -45,6 +49,9 @@ export const useMainComputer: () => {
         'mainComputer.proposal.accepted',
       ),
     stop: handoverId => attempt(() => service.cancelHandover(handoverId), { conflict: 'mainComputer.move.gone' }),
+    take: (handoverId, name) =>
+      attempt(() => service.take(handoverId, name), { conflict: 'mainComputer.take.conflict', rule_broken: 'mainComputer.take.link_off', invalid: 'mainComputer.take.wrong_name' }, 'mainComputer.take.done'),
+    deleteWaiting: machineId => attempt(() => service.unlink(machineId, true), { conflict: 'linked.unlink.moving' }, 'mainComputer.waiting.deleted'),
     confirmArrival: handoverId => attempt(() => service.confirmArrival(handoverId), {}, 'mainComputer.arrived.done'),
     recover: (projectId, name) => attempt(() => service.recoverMain(projectId, name), { conflict: 'mainComputer.recover.conflict', rule_broken: 'mainComputer.recover.conflict' }),
     choose: (projectId, main) => attempt(() => service.chooseMain(projectId, main), {}),

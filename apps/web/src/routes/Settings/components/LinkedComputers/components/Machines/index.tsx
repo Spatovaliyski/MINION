@@ -5,63 +5,107 @@ import { StatusMark } from 'components/StatusMark';
 import { Badge } from 'components/ui/Badge';
 import { Button } from 'components/ui/Button';
 import { Dialog } from 'components/ui/Dialog';
+import { Choice } from 'components/WaitingCopy/components/Choice';
+import { DeleteCopies } from 'components/WaitingCopy/components/DeleteCopies';
+import { TakeOver } from 'components/WaitingCopy/components/TakeOver';
 import { useAction } from 'hooks/useAction';
 import { useMachines } from 'hooks/useMachines';
 import { useSystem } from 'hooks/useSystem';
+import { useToast } from 'hooks/useToast';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkService } from 'services/Link';
 import { formatDateTime } from 'utils/dateFormat';
-import { isGivenUp } from 'utils/mainNeed';
+import { isCopyRefusal, isGivenUp, isWaitingHere, waitReason } from 'utils/mainNeed';
 import { linkedMachines, offeredBy, partsOf } from 'utils/machines';
 import shared from '../../../shared.scss';
 import { Lending } from '../Lending';
 import cssClasses from './Machines.scss';
 
-/** What ends with the link, in numbers as far as something runs. */
+/**
+ * What ends with the link, in numbers as far as something runs. While a project of that computer waits here complete, it can't be
+ * unlinked like this: the owner takes the project over, or deletes the copy in a question of its own.
+ */
 function Unlink({ machine, onClose }: { machine: MachineView | null; onClose: () => void }) {
   const { t } = useTranslation();
+  const { addToast } = useToast();
   const { busy, run } = useAction();
   const [service] = React.useState(() => new LinkService());
+  const [step, setStep] = React.useState<{ take: Id } | 'delete' | null>(null);
   const name = machine?.name ?? '';
   const { machines, handovers, reload } = useMachines();
   // Projects that one of the two has given up and the other one has not taken yet.
   const released = handovers.filter(({ machineId, state }) => machineId === machine?.id && state === 'released');
-  const state = machines.find(({ id }) => id === machine?.id)?.state ?? machine?.state;
-  const mustWait = released.length > 0 && state === 'connected';
+  const waiting = handovers.filter(handover => handover.machineId === machine?.id && isWaitingHere(handover));
+  const latest = machines.find(({ id }) => id === machine?.id) ?? machine;
+  const state = latest?.state;
+  const mustWait = released.length + waiting.length > 0 && state === 'connected';
+  const isBlocked = !mustWait && waiting.length > 0;
+  const reason = waitReason(waiting[0], latest ?? undefined);
+  const taking = step !== null && step !== 'delete' ? handovers.find(({ id }) => id === step.take) : undefined;
   const given = released.filter(isGivenUp);
   const coming = released.filter(handover => !isGivenUp(handover));
   const namesOf = (list: typeof released) => list.map(({ projectName }) => projectName).join(', ');
   const { there, here } = machine?.running ?? { there: 0, here: 0 };
+  const close = () => {
+    setStep(null);
+    onClose();
+  };
 
-  return (
+  const unlink = async () => {
+    if (!machine) return;
+    const result = await run(
+      async () => {
+        try {
+          await service.unlink(machine.id);
+          return true;
+        } catch (error) {
+          if (isCopyRefusal(error)) return false;
+          throw error;
+        }
+      },
+      { conflict: 'linked.unlink.moving' },
+    );
+    if (result && !result.value) addToast({ kind: 'error', message: t('mainComputer.waiting.refused') });
+    // Also after a refusal: it can have come back just before, or a copy was not known here yet.
+    void reload();
+    if (result?.value) close();
+  };
+
+  const question = (
     <Dialog
-      open={machine !== null}
+      open={machine !== null && step === null}
       title={t('linked.unlink.title', { name })}
-      onClose={onClose}
+      onClose={close}
       actions={
         <>
-          <Button onClick={onClose}>{t('linked.cancel')}</Button>
-          <Button
-            kind="danger"
-            loading={busy}
-            disabled={mustWait}
-            onClick={async () => {
-              if (!machine) return;
-              const isDone = await run(() => service.unlink(machine.id), { conflict: 'linked.unlink.moving' });
-              // Also after a refusal: it can have come back just before.
-              void reload();
-              if (isDone) onClose();
-            }}
-          >
-            {t('linked.unlink.action')}
-          </Button>
+          <Button onClick={close}>{t('linked.cancel')}</Button>
+          {!isBlocked && (
+            <Button kind="danger" loading={busy} disabled={mustWait} onClick={() => void unlink()}>
+              {t('linked.unlink.action')}
+            </Button>
+          )}
         </>
       }
     >
       <div className={cssClasses.ends}>
         {/* Always there, so that a screen reader notices when it comes back. */}
-        <div role="status">{mustWait && <p>{t('linked.unlink.wait', { projects: namesOf(released), name })}</p>}</div>
+        <div role="status">{mustWait && <p>{t('linked.unlink.wait', { projects: namesOf([...released, ...waiting]), name })}</p>}</div>
+        {isBlocked && reason && (
+          <>
+            <p className={cssClasses.warning}>{t('mainComputer.waiting.why', { projects: namesOf(waiting), name })}</p>
+            <p>{t(`mainComputer.waiting.${reason}`, { name })}</p>
+            {reason !== 'update' && (
+              <>
+                <p>{t('mainComputer.waiting.lost', { name })}</p>
+                {waiting.map(({ id, projectName }) => (
+                  <Choice key={id} hint={projectName} label={t('mainComputer.waiting.take_name', { project: projectName })} action={t('mainComputer.waiting.take')} onClick={() => setStep({ take: id })} />
+                ))}
+              </>
+            )}
+            <Choice isDanger hint={t('mainComputer.waiting.delete_hint')} action={t('mainComputer.waiting.delete')} onClick={() => setStep('delete')} />
+          </>
+        )}
         {!mustWait && coming.length > 0 && <p>{t('linked.unlink.coming', { projects: namesOf(coming), name })}</p>}
         {!mustWait && given.length > 0 && (
           <>
@@ -72,17 +116,29 @@ function Unlink({ machine, onClose }: { machine: MachineView | null; onClose: ()
             <p>{t('mainComputer.given.back')}</p>
           </>
         )}
-        <p>{t('linked.unlink.ends')}</p>
-        <ul>
-          {there > 0 && <li>{t('linked.unlink.there', { count: there, name })}</li>}
-          {here > 0 && <li>{t('linked.unlink.here', { count: here, name })}</li>}
-          {there + here === 0 && <li>{t('linked.unlink.both_ways', { name })}</li>}
-        </ul>
-        <p>{t('linked.unlink.copies', { name })}</p>
-        {machine?.state !== 'connected' && <p>{t('linked.unlink.offline', { name })}</p>}
-        <p>{t('linked.unlink.stays', { name })}</p>
+        {!isBlocked && (
+          <>
+            <p>{t('linked.unlink.ends')}</p>
+            <ul>
+              {there > 0 && <li>{t('linked.unlink.there', { count: there, name })}</li>}
+              {here > 0 && <li>{t('linked.unlink.here', { count: here, name })}</li>}
+              {there + here === 0 && <li>{t('linked.unlink.both_ways', { name })}</li>}
+            </ul>
+            <p>{t('linked.unlink.copies', { name })}</p>
+            {machine?.state !== 'connected' && <p>{t('linked.unlink.offline', { name })}</p>}
+            <p>{t('linked.unlink.stays', { name })}</p>
+          </>
+        )}
       </div>
     </Dialog>
+  );
+
+  return (
+    <>
+      {question}
+      {taking && <TakeOver handover={taking} open={machine !== null} onClose={close} />}
+      {machine && <DeleteCopies machineId={machine.id} open={step === 'delete'} onClose={close} />}
+    </>
   );
 }
 

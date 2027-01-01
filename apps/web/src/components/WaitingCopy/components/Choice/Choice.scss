@@ -1,0 +1,22 @@
+@use 'styles/variables' as *;
+
+// Where both don't fit beside each other, the button goes below.
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-sm $space-md;
+
+  > p {
+    flex: 1 1 $row-about-width;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.danger {
+  padding-top: $space-md;
+  border-top: $border-width solid $color-border;
+  color: $color-warn-ink;
+}

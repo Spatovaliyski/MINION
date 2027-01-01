@@ -3,7 +3,7 @@ import { useMachineName, useMachines } from 'hooks/useMachines';
 import { ArrowRightLeft, BookOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, type LinkProps } from 'react-router';
-import { isGoingOn, isMoving } from 'utils/mainNeed';
+import { isGoingOn, isMoving, waitReason } from 'utils/mainNeed';
 import { paths } from 'utils/paths';
 import cssClasses from './MainStrip.scss';
 
@@ -36,7 +36,7 @@ export function MainStrip({ project }: MainStrip.Props) {
   };
   const coming = (handover: HandoverView): Line => ({
     key: handover.id,
-    text: t('mainComputer.strip.coming', { project: handover.projectName, name: nameOf(handover.machineId) }),
+    text: t(`mainComputer.strip.${waitReason(handover, machines.find(({ id }) => id === handover.machineId)) ? 'waits' : 'coming'}`, { project: handover.projectName, name: nameOf(handover.machineId) }),
     to: paths.linkedSettings,
     isMoving: true,
   });

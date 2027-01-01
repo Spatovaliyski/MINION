@@ -9,7 +9,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { linkedMachines } from 'utils/machines';
-import { isGivenUp, isGoingOn, mainNeeds } from 'utils/mainNeed';
+import { isGivenUp, isGoingOn, isWaitingHere, mainNeeds } from 'utils/mainNeed';
 import { paths } from 'utils/paths';
 import cssClasses from '../shared.scss';
 import { ChooseMain } from './components/ChooseMain';
@@ -71,7 +71,8 @@ export function MainComputer({ titleId, project, isLocal }: MainComputer.Props) 
       {isGiven && other && !isUnlinked && (
         <p className={cssClasses.text}>{t(`mainComputer.given.${GIVEN[other.state] ?? 'turn_on'}`, { name })}</p>
       )}
-      {state === 'elsewhere' && (
+      {/* With a newer copy waiting here, taking back the old one would be the wrong way. */}
+      {state === 'elsewhere' && !(going && isWaitingHere(going)) && (
         <>
           {!isGiven && <Row label={name} hint={`${t('mainComputer.elsewhere.hint')} ${t('mainComputer.elsewhere.take_back', { name })}`} />}
           {/* Known to be unlinked: one that was not read yet must not open the way back. */}
