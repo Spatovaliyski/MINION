@@ -2,6 +2,7 @@ import { isOwnersRole, LEAD_ROLE, letteredOptions, readingApplies, roleAddress, 
 import { clockTime } from '@orc/core';
 import { need, needProject } from '../emit.ts';
 import { choicesOf, effortsOf, latestOf, modelFacts } from '../tasks/models.ts';
+import { holdsOn } from '../tasks/holds.ts';
 import { isOver, isOwnersTask } from '../tasks/steps.ts';
 import { cut } from '../tasks/text.ts';
 
@@ -32,7 +33,18 @@ const compact = (fields: Record<string, unknown>): Record<string, unknown> =>
 
 const dateOf = (at: Ms): string => new Date(at).toISOString().slice(0, 10);
 
-const taskLine = (read: Reader, task: TaskView): Record<string, unknown> => {
+/** What a check or merge does or waits for. In a few words, because this is on every board. The reason of a hold is listed with the holds. */
+const checkLine = (read: Reader, task: TaskView, now: Ms): { doing?: string; waitsFor?: string[] } => {
+  if (task.state !== 'verifying' && task.state !== 'merging') return {};
+  if (read.pendingApprovals({ taskId: task.id }).length > 0) return { waitsFor: ["the owner's approval of the merge"] };
+  if (holdsOn(read, task, now).length > 0) return { waitsFor: ['its hold, see holds'] };
+  const run = read.runningGateRuns().find(({ taskId, sha }) => taskId === task.id || (task.stackTopSha !== null && sha === task.stackTopSha));
+  // A gate that has to let another one go first has started as well.
+  if (run && task.wait.length === 0) return { doing: run.taskId === task.id ? run.gate : `${run.gate}, together with other tasks` };
+  return task.wait.length > 0 ? {} : { doing: task.state === 'merging' ? 'merging' : 'preparing the checks' };
+};
+
+const taskLine = (read: Reader, task: TaskView, now: Ms): Record<string, unknown> => {
   const { id, title, role, kind, state, priority, dependsOn, headSha, wait, progressNote, lastError, correctivePasses } = task;
   return {
     id,
@@ -50,6 +62,7 @@ const taskLine = (read: Reader, task: TaskView): Record<string, unknown> => {
       ...(!isOver(task) && modelFacts(read, task)),
       dependsOn,
       waitsFor: wait.map(reason => cut(reason.text, SHORT)),
+      ...checkLine(read, task, now),
       workerSays: progressNote,
       lastError: lastError && cut(lastError, SHORT),
       correctivePassesUsed: correctivePasses === 0 ? null : correctivePasses,
@@ -131,7 +144,7 @@ export const boardAnswer = (read: Reader, projectId: Id, reader: AgentRole, now:
       })),
       ...([...efforts.values()].some(lines => lines.length > 0) && { aboutEfforts: EFFORT_HINT }),
     }),
-    tasks: [...shownFinished, ...open.slice(0, MAX_OPEN)].map(task => taskLine(read, task)),
+    tasks: [...shownFinished, ...open.slice(0, MAX_OPEN)].map(task => taskLine(read, task, now)),
     ...(open.length > MAX_OPEN && { openTasksLeftOut: open.length - MAX_OPEN }),
     ...(finished.length > shownFinished.length && { olderFinishedTasksLeftOut: finished.length - shownFinished.length }),
     ...some('holds', read.activeHolds({ projectId }, now), MAX_LIST, ({ taskId, kind, reason, expiresAt }) =>
@@ -155,7 +168,7 @@ export const taskAnswer = (read: Reader, taskId: Id, now: Ms): Record<string, un
   const gates = task.state === 'review' && task.headSha !== null ? need(read.project(task.projectId), 'project').config.gates : [];
   const lastMessages = messages.slice(-MAX_MESSAGES);
   return {
-    ...taskLine(read, task),
+    ...taskLine(read, task, now),
     title: task.title,
     brief,
     acceptance,

@@ -7,8 +7,10 @@ import { step } from '../tasks/steps.ts';
 import type { ReadBase } from './baseConfig.ts';
 import type { CheckCommit, Verdict } from './checkRun.ts';
 import type { ReadFlags } from './flags.ts';
+import type { Report } from './jobs.ts';
 import type { Outcomes } from './outcomes.ts';
 import type { Review } from './review.ts';
+import { mayPass, type Setbacks } from './setbacks.ts';
 
 export interface VerifyParts {
   core: Core;
@@ -18,6 +20,8 @@ export interface VerifyParts {
   check: CheckCommit;
   outcomes: Outcomes;
   review: Review;
+  setbacks: Setbacks;
+  report: Report;
 }
 
 export const BROKEN_CONFIG = "The checks can't run, because the project's configuration is broken";
@@ -65,6 +69,8 @@ export const createVerify = ({ core, git, readBase, readFlags, check, outcomes, 
         verdict = { kind: 'unavailable', reason: `${BROKEN_CONFIG}. ${error}` };
       }
     } catch (error) {
+      // It is tried again.
+      if (!signal.aborted && mayPass(error)) throw error;
       verdict = signal.aborted ? { kind: 'aborted' } : { kind: 'unavailable', reason: `The checks can't run. ${reasonOf(core, error, taskId)}` };
     }
     if (verdict.kind === 'aborted') return;

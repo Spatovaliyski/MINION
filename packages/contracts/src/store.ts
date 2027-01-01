@@ -119,6 +119,10 @@ export interface AccountRecord {
   removedAt: Ms | null;
 }
 
+/** `failed`: it broke off. `hung`: it came to no end. `moved`: the base branch kept moving. */
+export type SetbackKind = 'failed' | 'hung' | 'moved';
+export type Setbacks = Partial<Record<SetbackKind, number>>;
+
 export interface TaskRecord extends TaskCore {
   id: Id;
   projectId: Id;
@@ -156,6 +160,8 @@ export interface TaskRecord extends TaskCore {
   stackBaseSha: Sha | null;
   /** The last merge of that stack. The same for all its tasks. */
   stackTopSha: Sha | null;
+  /** How often its check or merge had to begin again, by what was wrong. Counted until the task changes its state, so that it ends. */
+  setbacks: Setbacks;
   flags: ReviewFlag[];
   handoff: Handoff | null;
   wait: WaitReason[];
@@ -346,6 +352,7 @@ export type TaskPatch = Partial<
     | 'stackSha'
     | 'stackBaseSha'
     | 'stackTopSha'
+    | 'setbacks'
     | 'flags'
     | 'handoff'
     | 'progressNote'

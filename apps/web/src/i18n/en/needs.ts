@@ -128,7 +128,7 @@ export default {
   hold: {
     owner_testing: "You're testing",
     owner_paused: 'Paused by you',
-    base_blocked: 'Your own changes keep a merge waiting',
+    base_blocked: 'A merge waits for you',
     owner_question: 'Waits for your answer',
     lead_question: "Waits for the Manager's answer",
   },

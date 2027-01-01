@@ -1,9 +1,9 @@
-import type { DiffFile, GatesPort, Platform, ProjectConfig, ReviewFlag } from '@orc/contracts';
+import type { DiffFile, GateDef, GatesPort, Platform, ProjectConfig, ReviewFlag } from '@orc/contracts';
 import { parseConfig } from './config.ts';
 import { findFlags } from './flags.ts';
 import { createMachineLock, defaultLockPath } from './lock.ts';
 import { DEFAULT_MAX_LOG_BYTES } from './output.ts';
-import { createRunner, type CommandOptions, type GateResult } from './run.ts';
+import { createRunner, type CommandOptions, type GateOptions, type GateResult } from './run.ts';
 
 export { TAIL_LINES } from './output.ts';
 export type { CommandOptions, GateOptions, GateResult } from './run.ts';
@@ -18,6 +18,7 @@ export interface GatesOptions {
 }
 
 export interface Gates extends GatesPort {
+  run(gate: GateDef, options: GateOptions): Promise<GateResult>;
   /**
    * `manifests`: the text of each package.json by its path, as the base branch has it. With them,
    * a file that a gate starts through a script such as `pnpm test` is flagged as well.

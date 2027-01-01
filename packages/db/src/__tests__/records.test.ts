@@ -508,6 +508,19 @@ describe('tasks', () => {
     expect(wait([reason()])).toBe(true);
   });
 
+  it('counts the setbacks of a check or merge until the state changes', () => {
+    const store = seeded();
+    store.tx(w => {
+      w.createTask(newTask('t1'));
+      w.applyTransition('t1', 'ready', core('merging'), NOW);
+      w.updateTask('t1', { setbacks: { failed: 2, moved: 1 } }, NOW);
+      w.applyTransition('t1', 'merging', core('merging', { mergeRecorded: true }), NOW);
+    });
+    expect(store.read.task('t1')!.setbacks).toEqual({ failed: 2, moved: 1 });
+    store.tx(w => w.applyTransition('t1', 'merging', core('ready'), NOW));
+    expect(store.read.task('t1')!.setbacks).toEqual({});
+  });
+
   it('keeps every field of a patch and leaves the others alone', () => {
     const store = seeded();
     const handoff = { goal: 'g', decisions: [], done: ['x'], checks: [], remaining: [], risks: [], commits: [{ sha: SHA, subject: 's' }], by: 'agent' as const, at: NOW };

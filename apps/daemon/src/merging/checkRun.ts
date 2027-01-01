@@ -5,10 +5,13 @@ import { createSetup, runGateChecked, type GateResult, type Gates } from '@orc/g
 import { worktreeEnv, type Git } from '@orc/git';
 import { OrcError, type GateDef, type GatePhase, type GateRunRecord, type GateStatus, type Id, type Ms, type ProjectConfig, type ProjectRecord, type Sha, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
+import { describeError } from '../log.ts';
 import { redact } from '../redact.ts';
+import { setWait } from '../tasks/steps.ts';
 import { cutStart } from '../tasks/text.ts';
 import { createExclusive } from './exclusive.ts';
 import type { Folders } from './folders.ts';
+import type { Report } from './jobs.ts';
 import { logFolder, logPathOf } from './logs.ts';
 import { findMissingProgram } from './programs.ts';
 import type { Slots } from './slots.ts';
@@ -55,10 +58,12 @@ export interface CheckInput {
 
 export type CheckCommit = (input: CheckInput, signal: AbortSignal) => Promise<Verdict>;
 
-export const isBusy = (error: unknown): boolean => error instanceof OrcError && error.code === 'busy';
+const isBusy = (error: unknown): boolean => error instanceof OrcError && error.code === 'busy';
 
 /** Repeats what failed only because another program was in the way. */
 export const patiently = async <T>(signal: AbortSignal, job: () => Promise<T>): Promise<T> => {
+  // One that was given up as hung may wake up again, and somebody else does its work by then.
+  signal.throwIfAborted();
   for (const wait of BUSY_RETRIES_MS) {
     try {
       return await job();
@@ -78,9 +83,9 @@ const end = (tail: string): string => (tail.trim() === '' ? 'It printed nothing.
  * Runs the project's gates on one commit, in a checkout made for this alone. In the folder of the
  * worker, a change to an ignored file such as node_modules could make every gate pass, unseen by Git.
  */
-export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; folders: Folders; slots: Slots }): CheckCommit => {
-  const { core, git, gates, folders, slots } = parts;
-  const { store, platform, clock, newId, dataDir } = core;
+export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; folders: Folders; slots: Slots; report: Report }): CheckCommit => {
+  const { core, git, gates, folders, slots, report } = parts;
+  const { store, platform, clock, newId, dataDir, log } = core;
   const setup = createSetup({ platform });
   const exclusive = createExclusive();
 
@@ -112,6 +117,16 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
     };
   };
 
+  /** Shown with the task while its gate has to let others go first. Only to be read, so a failure here must not end a check. */
+  const queued = (taskId: Id, isWaiting: boolean, signal: AbortSignal): void => {
+    if (signal.aborted) return;
+    try {
+      store.tx(w => setWait(w, taskId, isWaiting ? [{ code: 'queue', text: 'Waits for an exclusive gate of somebody else, because only one may run on this computer', until: null }] : [], null, clock()));
+    } catch (error) {
+      log('warn', 'Why a gate waits could not be stored', { taskId, ...describeError(error) });
+    }
+  };
+
   const snapshotOf = (dir: string) => async () => ({ head: await git.head(dir), dirty: (await git.status(dir)).dirty });
 
   /** Makes the folder and runs the project's setup in it. The folder must be exactly the commit afterwards. */
@@ -120,6 +135,7 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
     dirs.push(dir);
     const { skipped } = project.copyFiles.length > 0 ? await git.copyIgnored(project.rootPath, dir, project.copyFiles) : { skipped: [] };
     signal.throwIfAborted();
+    report(signal, 'the setup of its folder', config.setupTimeoutSec * 1000);
     const runSetup = async (): Promise<GateResult> => {
       const result = await setup(config, { cwd: dir, env: { ...worktreeEnv }, logPath: run.logPath, signal });
       if (result) return result;
@@ -146,7 +162,7 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
   };
 
   const check = async (input: CheckInput, runs: ReturnType<typeof createRuns>, first: { id: Id; logPath: string }, dirs: string[], signal: AbortSignal): Promise<Verdict> => {
-    const { config, sha, base, project } = input;
+    const { config, sha, base, project, taskId } = input;
     const { dir, result } = await prepare(input, sha, first, dirs, signal);
     if (result.status === 'aborted') return { kind: 'aborted' };
     if (result.status !== 'passed') {
@@ -165,8 +181,22 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
     let before = result;
     for (const [i, gate] of config.gates.entries()) {
       const run = runs.next(gate.name, sha, before);
-      if (gate.exclusive && input.phase === 'verify') await exclusive.turn(signal);
-      const options = { gateRunId: run.id, cwd: dir, env: { ...worktreeEnv }, logPath: run.logPath, signal };
+      const begins = (): void => report(signal, `the gate "${gate.name}"`, gate.timeoutSec * 1000);
+      if (gate.exclusive && input.phase === 'verify' && exclusive.isTaken()) {
+        // Those merges are watched themselves, so they come to an end.
+        report(signal, 'waiting for merges', null);
+        queued(taskId, true, signal);
+        await exclusive.turn(signal);
+        queued(taskId, false, signal);
+      }
+      begins();
+      const onQueue = (isWaiting: boolean): void => {
+        queued(taskId, isWaiting, signal);
+        // The holder can be another program, which nobody here watches. All gates of a project like this one should be through by then.
+        if (isWaiting) report(signal, `waiting for another exclusive gate before "${gate.name}"`, config.gates.reduce((sum, { timeoutSec }) => sum + timeoutSec * 1000, 0));
+        else begins();
+      };
+      const options = { gateRunId: run.id, cwd: dir, env: { ...worktreeEnv }, logPath: run.logPath, signal, onQueue };
       before = await runGateChecked(gates, gate, options, snapshotOf(dir));
       if (before.status === 'aborted') return { kind: 'aborted' };
       if (before.status === 'passed') continue;
@@ -195,16 +225,20 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
     if (gateEvidence(config, sha, store.read.gateRuns({ taskId, sha })).passed) return { kind: 'passed' };
     mkdirSync(logFolder(dataDir), { recursive: true });
     const runs = createRuns(input);
+    // Why it waits is stored with the task, and the slots are looked at again all the time.
+    report(signal, 'waiting for a free slot', null);
     const first = await slots.take({ taskId, projectId: project.id, phase, priority }, () => runs.next(PREPARATION, sha, null), signal);
     if (!first) return { kind: 'aborted' };
+    report(signal, 'making a folder for the gates');
     const dirs: string[] = [];
-    const letOthers = phase === 'merge' && config.gates.some(gate => gate.exclusive) ? exclusive.merging() : null;
+    const letOthers = phase === 'merge' && config.gates.some(gate => gate.exclusive) ? exclusive.merging(signal) : null;
     try {
       return await check(input, runs, first, dirs, signal);
     } catch (error) {
       if (signal.aborted) return { kind: 'aborted' };
       throw error;
     } finally {
+      report(signal, 'the steps after the gates');
       // First the folders: with a full disk, storing the end fails until they are gone.
       await Promise.all(dirs.map(folders.giveBack));
       letOthers?.();

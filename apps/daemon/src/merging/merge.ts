@@ -1,24 +1,21 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { canMerge, clockTime } from '@orc/core';
+import { canMerge } from '@orc/core';
 import { OrcError, type GateRunRecord, type Id, type Ms, type ProjectConfig, type ProjectRecord, type Sha, type TaskPatch, type TaskRecord, type Writer } from '@orc/contracts';
 import { commitSubject, worktreeDir } from '@orc/git';
 import { need, needProject } from '../emit.ts';
 import { afterMerge } from '../pushing/pushing.ts';
 import { openHold } from '../tasks/holds.ts';
 import { emitTask, isOver, isReviewedByOwner, step, tellEnded } from '../tasks/steps.ts';
-import { isBusy, patiently, type Verdict } from './checkRun.ts';
+import { patiently, type Verdict } from './checkRun.ts';
 import type { CheckoutWatch } from './checkoutWatch.ts';
 import type { Folders } from './folders.ts';
+import { mayPass } from './setbacks.ts';
 import { named, titled } from './texts.ts';
 import { BROKEN_CONFIG, reasonOf, type VerifyParts } from './verify.ts';
 
 /** Each one costs a complete run of the gates. */
 export const MAX_MOVES = 3;
-/** By then, whoever keeps moving the base branch may have finished. */
-const MOVES_PAUSE_MS: Ms = 10 * 60_000;
-/** For a program that holds a file open. */
-const BUSY_PAUSE_MS: Ms = 2 * 60_000;
 /** More commits than any task has. */
 const ALL = 100_000;
 
@@ -49,7 +46,7 @@ export interface MergeParts extends VerifyParts {
  * what is stored.
  */
 export const createMerge = (parts: MergeParts) => {
-  const { core, git, readBase, readFlags, check, outcomes, review, folders, watch, closing } = parts;
+  const { core, git, readBase, readFlags, check, outcomes, review, setbacks, folders, watch, closing } = parts;
   const { store, clock, newId, dataDir, log } = core;
   /** Checks of a stack that did not pass, so that a task which is left alone with one isn't checked twice. */
   const failed = new Map<Sha, { projectId: Id; verdict: Verdict }>();
@@ -76,13 +73,11 @@ export const createMerge = (parts: MergeParts) => {
       return true;
     });
 
-  /** The task stays in the queue and says why it waits. Without `until`, the owner has to do something. */
-  const block = (w: Writer, task: TaskRecord, reason: string, until: Ms | null, at: Ms): void => {
-    step(w, task.id, { t: 'base_blocked' }, at);
-    wait(w, task, reason, until, at);
+  /** The task stays in the queue and says what the owner has to do. */
+  const block = (w: Writer, { id: taskId, projectId }: TaskRecord, reason: string, at: Ms): void => {
+    step(w, taskId, { t: 'base_blocked' }, at);
+    openHold(w, { id: newId(), projectId, taskId, questionId: null, kind: 'base_blocked', createdBy: 'system', reason, expiresAt: null, createdAt: at });
   };
-  const wait = (w: Writer, { id: taskId, projectId }: TaskRecord, reason: string, until: Ms | null, at: Ms): void =>
-    openHold(w, { id: newId(), projectId, taskId, questionId: null, kind: 'base_blocked', createdBy: 'system', reason, expiresAt: until, createdAt: at });
 
   /** Other commits on the branch than the one that was approved and those the app made itself. */
   const changed = async (task: TaskRecord, project: ProjectRecord): Promise<'over'> => {
@@ -332,7 +327,7 @@ export const createMerge = (parts: MergeParts) => {
       const blocked = new Set((files.length > 0 ? await inTheWay(tasks, rootPath, files) : tasks).map(({ id }) => id));
       settleAll((w, now, at) => {
         if (!blocked.has(now.id)) return void step(w, now.id, { t: 'base_moved' }, at);
-        block(w, now, `${what}. The merge goes on by itself once that is cleared up`, null, at);
+        block(w, now, `${what}. The merge goes on by itself once that is cleared up`, at);
         w.emit({ type: 'merge.blocked', payload: { taskId: now.id, files, checkout }, projectId: project.id, at });
       });
       for (const id of blocked) await watch.add(id, { files, checkout, branch: baseBranch });
@@ -345,12 +340,16 @@ export const createMerge = (parts: MergeParts) => {
         .then(head => git.isAncestor(rootPath, sha, head))
         .catch(() => null);
       if (hasLanded) return finish();
-      return settleAll((w, now, at) => {
-        const until = at + (isBusy(error) ? BUSY_PAUSE_MS : MOVES_PAUSE_MS);
+      store.tx(w => {
+        const at = clock();
+        const left = ids.flatMap(id => inMerge(w, id) ?? []);
+        if (left.length === 0) return;
         // Such as a branch that was renamed after it had moved. The merge stays recorded, because nothing may say that it didn't land.
-        if (hasLanded === null) wait(w, now, `Nobody can tell whether this work has reached ${baseBranch}. ${reason}. The next look is at ${clockTime(until, at)}`, until, at);
-        else block(w, now, `${baseBranch} could not be moved. ${reason}. The next try is at ${clockTime(until, at)}`, until, at);
+        if (hasLanded === null) return setbacks.add(w, left, 'failed', `Nobody can tell whether this work has reached ${baseBranch}. ${reason}`, at, 'The next look');
+        for (const { id } of left) step(w, id, { t: 'base_blocked' }, at);
+        setbacks.add(w, left, 'failed', `${baseBranch} could not be moved. ${reason}`, at);
       });
+      return 'over';
     }
   };
 
@@ -358,20 +357,17 @@ export const createMerge = (parts: MergeParts) => {
   const stopped = (taskId: Id, error: unknown): void => {
     const reason = reasonOf(core, error, taskId);
     settle(taskId, (w, now, at) => {
-      if (!isBusy(error)) return outcomes.unavailable(w, now, `The merge can't go on. ${reason}`, at);
-      const until = at + BUSY_PAUSE_MS;
-      block(w, now, `${reason}. The next try is at ${clockTime(until, at)}`, until, at);
+      if (!mayPass(error)) return outcomes.unavailable(w, now, `The merge can't go on. ${reason}`, at);
+      setbacks.add(w, [now], 'failed', `The merge could not go on. ${reason}`, at);
     });
   };
 
   const keepsMoving = (taskIds: readonly Id[], { baseBranch }: ProjectRecord): void => {
     log('info', 'A merge waits, because the base branch keeps moving', { taskIds });
-    for (const taskId of taskIds) {
-      settle(taskId, (w, now, at) => {
-        const until = at + MOVES_PAUSE_MS;
-        block(w, now, `${baseBranch} has moved ${MAX_MOVES} times while this task was checked together with it. The next try is at ${clockTime(until, at)}`, until, at);
-      });
-    }
+    store.tx(w => {
+      const left = taskIds.flatMap(id => inMerge(w, id) ?? []);
+      if (left.length > 0) setbacks.add(w, left, 'moved', `${baseBranch} has moved ${MAX_MOVES} times while this task was checked together with it`, clock());
+    });
   };
 
   const one = async (taskId: Id, signal: AbortSignal): Promise<void> => {

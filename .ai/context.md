@@ -40,6 +40,8 @@ What it does for its owner, and why: `docs/PLAN.md`. The packages and who change
 5. `apps/daemon/src/merging/flags.ts` marks what needs the owner. The Manager or the owner reviews exactly that commit.
 6. `apps/daemon/src/merging/merge.ts` merges it with the latest base branch, and runs all gates on the result, unless every one of them has already passed on that very commit (`gateEvidence` in `packages/core/src/merge.ts`). When several tasks of a project are ready, `apps/daemon/src/merging/stacks.ts` merges them on top of each other, checks the last merge once and lands all of them. Which part of a stack comes next is decided in `packages/core/src/stack.ts`.
 
+`apps/daemon/src/merging/merging.ts` looks at all tasks in `verifying` and `merging` every 5 seconds and after each change. Each one gets a job (`jobs.ts`, which also watches for hanging ones), or has a stored reason why it waits: a hold, an open approval, or `task.wait`. A job needn't say why it ended: `settleEnded` finds tasks that nobody explained, and `setbacks.ts` decides when they are tried again and when the owner is asked.
+
 What each state leads to: "States of a task" in `docs/PLAN.md`, decided in `packages/core/src/transition.ts`.
 
 ## How a change reaches the page

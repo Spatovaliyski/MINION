@@ -297,6 +297,20 @@ describe('setup', () => {
 });
 
 describe('exclusive gates', () => {
+  it('say when they begin and stop to wait for another one', async () => {
+    const gates = createGates({ platform, lockPath });
+    const release = await createMachineLock(lockPath).acquire(new AbortController().signal);
+    const said: boolean[] = [];
+    const options = (name: string) => ({ gateRunId: 'g', cwd: work, env: platform.minimalEnv(), logPath: path.join(root, `${name}.log`), signal: new AbortController().signal, onQueue: (isWaiting: boolean) => void said.push(isWaiting) });
+    const result = gates.run(def('echo hi', { exclusive: true }), options('queued'));
+    expect(said).toEqual([true]);
+    release!();
+    expect(await result).toMatchObject({ status: 'passed' });
+    expect(said).toEqual([true, false]);
+    await gates.run(def('echo hi', { exclusive: true }), options('free'));
+    expect(said).toEqual([true, false]);
+  });
+
   const stamped = (file: string) =>
     script(`
       const fs = require('fs');

@@ -28,6 +28,8 @@ export const waitCodeSchema = z.enum([
   /** The owner has switched the role off. */
   'role_off',
   'resources',
+  /** Another merge or another exclusive gate comes first. */
+  'queue',
 ]);
 export type WaitCode = z.infer<typeof waitCodeSchema>;
 

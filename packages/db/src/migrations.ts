@@ -772,6 +772,11 @@ UPDATE accounts SET models = (
   FROM json_each(accounts.models) m);
 `;
 
+/** How often a check or a merge had to begin again, as JSON (`Setbacks`). Kept over a restart, or a lasting fault would never end. */
+const SETBACKS = `
+ALTER TABLE tasks ADD COLUMN setbacks TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(setbacks));
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -794,6 +799,7 @@ export const migrations: readonly Migration[] = [
   { version: 19, name: 'pushes', sql: PUSHES },
   { version: 20, name: 'merge stacks', sql: MERGE_STACKS },
   { version: 21, name: 'turn setup', sql: TURN_SETUP },
+  { version: 22, name: 'setbacks', sql: SETBACKS },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

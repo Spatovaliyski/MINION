@@ -1,6 +1,8 @@
 export interface Exclusive {
-  /** A merge has begun its gates. The answer ends that. */
-  merging(): () => void;
+  /** A merge has begun its gates. The answer ends that, and so does stopping it: one that never comes to its end must not keep the checks. */
+  merging(signal: AbortSignal): () => void;
+  /** Whether a check would have to wait now. */
+  isTaken(): boolean;
   /** Waits for the merges that are under way now. */
   turn(signal: AbortSignal): Promise<void>;
 }
@@ -13,13 +15,17 @@ export interface Exclusive {
 export const createExclusive = (): Exclusive => {
   const merges = new Set<Promise<void>>();
   return {
-    merging: () => {
+    isTaken: () => merges.size > 0,
+    merging: signal => {
       const { promise, resolve } = Promise.withResolvers<void>();
       merges.add(promise);
-      return () => {
+      const end = (): void => {
+        signal.removeEventListener('abort', end);
         merges.delete(promise);
         resolve();
       };
+      signal.addEventListener('abort', end, { once: true });
+      return end;
     },
     turn: async signal => {
       if (merges.size === 0 || signal.aborted) return;

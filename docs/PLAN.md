@@ -194,6 +194,14 @@ Every state before the four ends also leads to `cancelled`, except once a merge 
 
 One that conflicts only with a neighbour takes the next round, and so does one that gets ready during a round. One that is held, paused, cancelled or needs your approval is left out, and the round begins again without it if it had started. Flags and approvals are judged for each task on its own changes. After a task that changes `minion.json`, the round ends, because the next one has to be judged by the new rules. No branch of a task gets work of a neighbour before that has landed. An exclusive gate of a first check waits for the merges that are under way.
 
+**A task in `verifying` or `merging` never stands still without a word.** Either a job works on it, or the page and the Manager's board say what it waits for: your approval, a hold, a free slot, another merge or another exclusive gate, and until when if that is known.
+
+- When a check or merge breaks off and the work isn't to blame, it is tried again after 15 s, 30 s, 1 and 2 minutes. A commit on which every gate has passed is not checked again. A merge that had begun keeps its place meanwhile: the others wait for it.
+- A job that makes no progress for 10 minutes more than the time limit of its gate, or for 30 minutes outside of one, is stopped and started again. One that doesn't even end then is left alone, so that it keeps nobody else.
+- After 5 such failures, 3 hangs or 2 pauses because the base branch kept moving, it stops trying. The task then stands under "Needs you" with what happened. A restart of the app doesn't begin to count again, "Try the merge again" does.
+
+None of this goes around approvals, gates or the last look before a merge, and none of it wakes the Manager.
+
 **A task without a commit** goes from `verifying` straight to `review`. No gate runs, there is nothing to approve, and the merge policy makes no difference. The Manager, or you where you review, reads the summary and closes the task or requests changes. A commit that the base branch already has doesn't count as the task's own. Closing is refused when files or commits have turned up since the submission. Files that Git ignores go with the folder, as after a merge, and the Manager is told so. Tasks that depend on a closed one can start. It counts neither as merged nor in the total.
 
 **A report** is decided when the task is created, and stays one. Its worker reads the project's own folder, as the Manager does, with read access whatever its role or the project allows. So it sees changes you have not committed, and roles that may not write can take one. There is no branch, folder, commit, gate or merge, and the database refuses them. The Manager or you accept exactly the report that was read, whatever the merge policy says, or request changes. It can't be closed. Tasks that depend on it start then, and get the whole text in their first message. It counts as done and in the total.

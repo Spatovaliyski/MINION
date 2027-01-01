@@ -25,7 +25,7 @@ export type MergeSome = (projectId: Id, tasks: readonly TaskRecord[], keep: (ids
  * its worker would otherwise get work of others that may never be merged.
  */
 export const createStacks = (parts: MergeParts, merge: Merge): MergeSome => {
-  const { core, git, readBase, check, review } = parts;
+  const { core, git, readBase, check, review, report } = parts;
   const { store, clock, log } = core;
   /** By project. How often the base branch has moved since the last landing. */
   const moves = new Map<Id, number>();
@@ -62,6 +62,7 @@ export const createStacks = (parts: MergeParts, merge: Merge): MergeSome => {
     let at = latest;
     for (const { id } of tasks) {
       if (signal.aborted) return [];
+      report(signal, 'merging with the base branch and the tasks before it');
       try {
         const sha = stack.length === 0 ? await merge.onBase(id, project, latest, signal) : await placeOn(id, project, latest, at, signal);
         if (sha === null || !(await merge.isAllowed(id, project, config, at, sha))) continue;

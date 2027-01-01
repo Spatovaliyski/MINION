@@ -64,6 +64,22 @@ describe('waitOf', () => {
     expect(waitOf(late, waiting, null, T0)).toEqual([{ key: 'board.wait.turn_many', values: { count: '3' } }]);
   });
 
+  it('should say that a gate which has started waits for another one, for all that are checked with it', () => {
+    const wait = [{ code: 'queue' as const, text: 'Waits for an exclusive gate', until: null }];
+    expect(waitOf({ ...verifying, wait }, { ...nothing, gateRuns: [run()] }, null, T0)).toEqual([{ text: wait[0]!.text }]);
+    const a = task({ id: 'a', state: 'merging', stackBaseSha: 'main', stackSha: 's1', stackTopSha: 's2' });
+    const b = task({ id: 'b', state: 'merging', stackBaseSha: 's1', stackSha: 's2', stackTopSha: 's2', wait });
+    const views = { ...nothing, tasks: [a, b], gateRuns: [run({ taskId: 'b', phase: 'merge', sha: 's2' })] };
+    for (const one of [a, b]) expect(waitOf(one, views, null, T0)).toEqual([{ text: wait[0]!.text }]);
+  });
+
+  it('should say that a merge waits for the approval, and when a check is tried again', () => {
+    const asked = approval({ taskId: 't1', detail: { kind: 'merge', headSha: 'abc1234', recommendation: null } });
+    expect(waitOf(merging, { ...nothing, approvals: [asked] }, null, T0)).toEqual([{ key: 'board.wait.approval' }]);
+    const wait = [{ code: 'backoff' as const, text: 'The check broke off', until: null }];
+    expect(taskLine({ ...verifying, wait }, null, nothing, machine(2), T0)).toEqual([{ text: 'The check broke off' }]);
+  });
+
   it('should name the task that merges first', () => {
     const other = task({ id: 't2', title: 'Prices', state: 'merging' });
     const turn = [{ key: 'board.wait.turn', values: { title: 'Prices' } }];

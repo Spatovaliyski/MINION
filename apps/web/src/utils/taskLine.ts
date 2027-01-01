@@ -28,6 +28,9 @@ interface Views {
 
 const isChecking = ({ id }: Pick<TaskView, 'id'>, gateRuns: readonly GateRunView[]) => gateRuns.find(run => run.taskId === id && run.status === 'running');
 
+/** A gate has started and has to let an exclusive one of somebody else go first. */
+const queueLines = ({ wait }: TaskView, now: Ms): Line[] => waitLines(wait.filter(({ code }) => code === 'queue'), now);
+
 /** What keeps a check or a merge. Questions, and files in the way, keep only a merge. */
 const holdOf = ({ id, state }: TaskView, holds: readonly HoldView[]): HoldView | undefined =>
   holds.find(hold => (hold.taskId === id || hold.taskId === null) && (state === 'merging' || hold.kind === 'owner_paused' || hold.kind === 'owner_testing'));
@@ -80,7 +83,9 @@ export const waitOf = (task: TaskView, views: Views, system: SystemView | null, 
     if (leadPausedReason !== null) return [{ key: 'board.wait.manager_paused', values: { reason: leadPausedReason } }];
     return leadWait.map(({ text }) => ({ key: 'board.wait.manager', values: { reason: text } }));
   }
-  if ((task.state !== 'verifying' && task.state !== 'merging') || isChecking(task, views.gateRuns)) return [];
+  if (task.state !== 'verifying' && task.state !== 'merging') return [];
+  if (isChecking(task, views.gateRuns)) return queueLines(task, now);
+  if (views.approvals.some(({ taskId, detail }) => taskId === task.id && detail.kind === 'merge')) return [{ key: 'board.wait.approval' }];
   const hold = holdOf(task, views.holds);
   if (hold?.kind === 'base_blocked') return [{ text: hold.reason }];
   if (hold) {
@@ -88,7 +93,9 @@ export const waitOf = (task: TaskView, views: Views, system: SystemView | null, 
     return [hold.expiresAt === null ? { key: reason } : { key: `${reason}_until`, values: { time: formatUntil(hold.expiresAt, now) } }];
   }
   if (task.state === 'merging') {
-    if (mergingNow(views).round.some(({ id }) => id === task.id)) return [];
+    const { round } = mergingNow(views);
+    // The first is the one with the check.
+    if (round.some(({ id }) => id === task.id)) return queueLines(round[0]!, now);
     const first = mergesFirst(task, views);
     if (first.length === 1) return [{ key: 'board.wait.turn', values: { title: first[0]!.title } }];
     if (first.length > 1) return [{ key: 'board.wait.turn_many', values: { count: String(first.length) } }];
