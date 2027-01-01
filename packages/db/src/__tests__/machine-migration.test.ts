@@ -27,7 +27,8 @@ const DATA = `
     ('zebra', 'p1', 'Of the project', '{"by":"agent","role":"coder","projectId":"p1","taskId":"t1"}', 1, 1, 9, 9),
     ('apple', NULL, 'For all', '{"by":"agent","role":"coder","projectId":"p1","taskId":null}', 0, 0, 8, 8),
     ('mine', NULL, 'Mine', '{"by":"owner"}', 0, 1, 7, 7);
-  DELETE FROM notes WHERE id = 'gone';`;
+  DELETE FROM notes WHERE id = 'gone';
+  INSERT INTO settings VALUES ('machine', '{"programs":{},"allowedHosts":["pc.example"],"homeNetwork":true}');`;
 
 const inspect = <T>(path: string, look: (db: Database.Database) => T): T => {
   const db = new Database(path);
@@ -80,6 +81,10 @@ describe('the update for linked computers', () => {
     expect(read.gateRuns({ taskId: 't1' }).map(run => 'machineId' in run)).toEqual([false]);
     expect(read.notes('p1').map(note => note.id)).toEqual(['zebra']);
     expect(read.machines()).toEqual([]);
+  });
+
+  it('leaves linking off, also where the home network was on', () => {
+    expect(open(before()).read.settings().machine).toMatchObject({ allowedHosts: ['pc.example'], homeNetwork: true, link: false });
   });
 
   it('lets a note wait in its project only when a helper wrote it', () => {

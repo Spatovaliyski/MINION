@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs';
 import dgram from 'node:dgram';
+import net from 'node:net';
 import path from 'node:path';
+import tls from 'node:tls';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_LENDING, LINK_ENABLED, routes, type Lending, type RouteName } from '@orc/contracts';
+import { DEFAULT_LENDING, type Lending } from '@orc/contracts';
 import { connected, dialRaw, eventually, helloOf, introduce, newKey, pair, startComputer, stepIs, stopComputers, type Computer } from './testing/link-bench.ts';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
@@ -77,24 +79,34 @@ describe('pairing', () => {
 });
 
 describe('switched off', () => {
-  const LINK_ROUTES = (Object.keys(routes) as RouteName[]).filter(name => /^\/api\/(?:link|machines|handovers)/.test(routes[name].path));
-
-  it('is not there at all while LINK_ENABLED is off, whatever the settings say', async () => {
-    expect(LINK_ENABLED).toBe(false);
+  it('does nothing by itself, in a new installation and after an update, until the owner turns it on', async () => {
+    const listens = vi.spyOn(net.Server.prototype, 'listen');
     const sockets = vi.spyOn(dgram, 'createSocket');
-    const pc = await startComputer('PC', { enabled: false }, { isOn: false });
-    pc.app.store.tx(w => w.saveSettings({ machine: { link: true } }));
-    // From here on by LINK_ENABLED alone, as for the owner.
-    delete pc.options.enabled;
+    // Only the server of the page is no TLS one, because the doors for other devices are off too.
+    const isListening = () => listens.mock.contexts.some(server => server instanceof tls.Server);
+    const pc = await startComputer('PC', {}, { isOn: false });
+    const expectNothing = async () => {
+      expect((await pc.browser.call('getSettings')).machine.link).toBe(false);
+      expect(await pc.state()).toMatchObject({ link: { state: 'off' }, machines: [], local: { fingerprint: '' } });
+      expect(listens).toHaveBeenCalled();
+      expect(isListening()).toBe(false);
+      expect(sockets).not.toHaveBeenCalled();
+      expect(existsSync(path.join(pc.dataDir, 'link-identity.json'))).toBe(false);
+      expect(pc.log.join('\n')).not.toMatch(/linked computers/i);
+    };
+    await expectNothing();
+    // As an older version leaves it: settings that the owner saved, without a word about linked computers.
+    pc.app.store.tx(w => w.saveSettings({ general: { keepAwake: false }, machine: { allowedHosts: ['pc.example'] } }));
     await pc.restart();
-    for (const name of LINK_ROUTES) {
-      const answer = await pc.browser.ask(name, { params: { id: 'x', projectId: 'x' }, body: BODIES[name] } as never);
-      expect(answer, name).toMatchObject({ status: 503, json: { error: { code: 'unavailable' } } });
-    }
-    expect(process.getActiveResourcesInfo().filter(kind => /UDP/.test(kind))).toEqual([]);
-    expect(sockets).not.toHaveBeenCalled();
-    expect(existsSync(path.join(pc.dataDir, 'link-identity.json'))).toBe(false);
-    expect(pc.log.join('\n')).not.toMatch(/linked computers/i);
+    await expectNothing();
+
+    // That the same look finds all of it once it is on.
+    await pc.browser.call('turnOnLink');
+    await pc.browser.call('createLinkPairing');
+    expect(isListening()).toBe(true);
+    expect(sockets).toHaveBeenCalled();
+    expect(existsSync(path.join(pc.dataDir, 'link-identity.json'))).toBe(true);
+    listens.mockRestore();
     sockets.mockRestore();
   });
 
@@ -116,12 +128,3 @@ describe('switched off', () => {
     stranger.say(helloOf('x'));
   });
 });
-
-/** Valid ones, or the refusal would be about the body. */
-const BODIES: Partial<Record<RouteName, object>> = {
-  joinLink: { address: '127.0.0.1:5000', code: 'ABCD-EFGH-JKLM-NPQR' },
-  confirmLinkPairing: {},
-  setLending: { lending: CHECKS },
-  takeHandover: { name: 'x' },
-  acceptHandover: { rootPath: 'x' },
-};

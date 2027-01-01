@@ -10,10 +10,10 @@ import { LINK_FIND_MAX } from './limits.ts';
  */
 
 /**
- * False until all of it is there. Then nothing listens, no link route has a handler and the page shows nothing of it.
- * Typed as a boolean, so that code behind it is still checked.
+ * Whether this version can link computers at all. It opens nothing by itself: that takes the owner's own switch,
+ * `settings.machine.link`, which is off at first. Typed as a boolean, so that the code for both values is checked.
  */
-export const LINK_ENABLED: boolean = false;
+export const LINK_ENABLED: boolean = true;
 
 // Names and addresses -----------------------------------------------------
 

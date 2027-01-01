@@ -3,7 +3,6 @@ import { screen, within } from '@testing-library/react';
 import { openApp } from '../../../../../testing/app';
 import { linked, machine, offer, overview, task } from '../../../../../testing/fixtures';
 
-vi.mock('@orc/contracts', async load => ({ ...(await load<object>()), LINK_ENABLED: true }));
 afterEach(() => {
   vi.unstubAllGlobals();
 });

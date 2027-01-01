@@ -4,7 +4,6 @@ import { openApp, settle } from '../../../../../testing/app';
 import { installDialog } from '../../../../../testing/dialog';
 import { machine, overview, project, snapshot } from '../../../../../testing/fixtures';
 
-vi.mock('@orc/contracts', async load => ({ ...(await load<object>()), LINK_ENABLED: true }));
 beforeAll(installDialog);
 afterEach(() => {
   vi.unstubAllGlobals();

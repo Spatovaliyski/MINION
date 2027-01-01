@@ -3,7 +3,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../testing/app';
 import { failWith } from '../../../testing/daemon';
 import { installDialog } from '../../../testing/dialog';
-import { groupUsage, overview, project, push, role, snapshot, task } from '../../../testing/fixtures';
+import { groupUsage, linked, overview, project, push, role, snapshot, task } from '../../../testing/fixtures';
 
 const gate = { name: 'test', run: 'npm test', timeoutSec: 900, exclusive: false, beforeReview: true };
 const config = { found: true, config: { baseBranch: 'main', setup: null, setupTimeoutSec: 900, gates: [gate], protectedPaths: [], hash: 'h' }, error: null };
@@ -38,13 +38,14 @@ afterEach(() => {
 });
 
 describe('ProjectSettings', () => {
-  // Goes with LINK_ENABLED.
-  it('should show nothing of linked computers while they are switched off', async () => {
-    const { daemon } = await open();
+  it('should have the parts for linked computers, which stay empty while none is linked', async () => {
+    await open({ answers: linked([]) });
+    const list = within(screen.getByRole('navigation', { name: 'projectSettings.sections' }));
 
-    expect(screen.queryByRole('link', { name: 'projectSettings.nav.helpers' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'linked.project.title' })).toBeNull();
-    expect(daemon.calls.filter(({ call }) => call.includes('/api/link'))).toEqual([]);
+    for (const part of ['main', 'helpers']) expect(list.getByRole('link', { name: `projectSettings.nav.${part}` })).toBeTruthy();
+    expect(region('mainComputer.title').queryByRole('button')).toBeNull();
+    expect(region('linked.project.title').getByText('linked.project.none')).toBeTruthy();
+    expect(region('linked.project.title').queryByRole('switch')).toBeNull();
   });
 
   it('should show what the project has used, and the latest goals below', async () => {

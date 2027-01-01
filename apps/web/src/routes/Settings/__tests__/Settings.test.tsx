@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../testing/app';
 import { failWith } from '../../../testing/daemon';
 import { setup } from '../../../testing/fixtures';
@@ -39,15 +39,21 @@ const general = { workerSlots: null, leadSlots: 2, sessionAffinityMinutes: 30, k
 const settings = { general, machine: { programs: { git: null, claude: null, codex: null, tailscale: null }, allowedHosts: [], worktreesDir: null, phoneAccess: false } };
 
 describe('Settings sections', () => {
-  // Goes with LINK_ENABLED, when linking computers is ready for the owner.
-  it('should show nothing of linked computers while they are switched off', async () => {
-    const { router, daemon } = await openApp('/settings', { 'GET /api/settings': settings });
-    expect(screen.queryByRole('link', { name: 'linked.title' })).toBeNull();
+  it('should lead to linked computers, which are off until the owner turns them on', async () => {
+    const { daemon } = await openApp('/settings', {
+      'GET /api/settings': settings,
+      'GET /api/link': { link: { state: 'off', note: null }, machines: [], local: { port: 4347, addresses: [], fingerprint: '', machines: [], copies: [] } },
+      'GET /api/handovers': { handovers: [] },
+    });
 
-    await act(() => router.navigate('/settings/linked-computers'));
+    fireEvent.click(screen.getByRole('link', { name: 'linked.title' }));
     await settle();
-    expect(screen.getByText('common.not_found')).toBeTruthy();
-    expect(daemon.calls.filter(({ call }) => call.includes('/api/link'))).toEqual([]);
+
+    const page = within(screen.getByRole('main'));
+    expect(page.getByText('linked.access.off')).toBeTruthy();
+    expect(page.getByRole('button', { name: 'linked.access.turn_on' })).toBeTruthy();
+    expect(page.queryByRole('button', { name: 'linked.add.show' })).toBeNull();
+    expect(daemon.changes()).toEqual([]);
   });
 
   it('should give each section its own address', async () => {

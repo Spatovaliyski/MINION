@@ -63,7 +63,6 @@ export const startComputer = async (name: string, link: LinkOptions = {}, { isOn
   const write: Log = (level, message, data) => void log.push(`${level} ${message} ${JSON.stringify(data ?? {})}`);
   const clock = { offset: 0 };
   const options: LinkOptions = {
-    enabled: true,
     bind: '127.0.0.1',
     addresses: () => LOOPBACK,
     tailnet: async () => [],
@@ -114,7 +113,9 @@ export const startComputer = async (name: string, link: LinkOptions = {}, { isOn
     address: async () => `127.0.0.1:${(await state()).local!.port}`,
     stop: async () => {
       // As outside of tests, where it never changes.
-      if (options.enabled) options.port = (await state()).local!.port;
+      const { link, local } = await state();
+      // One that is closed names the real port of MINION.
+      if (link.state !== 'off') options.port = local!.port;
       isStopped = true;
       await computer.app.stop();
     },

@@ -5,7 +5,6 @@ import { failWith } from '../../../../../../../testing/daemon';
 import { installDialog } from '../../../../../../../testing/dialog';
 import { handover, linked, machine } from '../../../../../../../testing/fixtures';
 
-vi.mock('@orc/contracts', async load => ({ ...(await load<object>()), LINK_ENABLED: true }));
 beforeAll(installDialog);
 afterEach(() => {
   vi.unstubAllGlobals();

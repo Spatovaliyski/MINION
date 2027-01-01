@@ -180,6 +180,22 @@ Pair your phone with a QR code to chat, answer questions and approve merges whil
   </picture>
 </p>
 
+### Linked computers (new)
+
+Let a second computer help, such as a Mac beside your PC. It can run checks and, if you allow it, agents for your projects. You keep working in one place: the main computer of a project has its board, and it runs all checks again before a merge. You can also move a project to the other computer.
+
+It is off until you turn it on. Both computers need the same version of MINION, and Git 2.50.1 or newer.
+
+1. On both, open **Settings → Linked computers** and turn it on. They have to be in the same home network, or in the same private network such as Tailscale.
+2. On one, choose **Show a code here**. On the other, choose **Enter a code here** and type it. The first one then shows a number: type that on the other one, and confirm on the first.
+3. On the computer that should help, choose what it does for the other one: nothing, only checks, or your own choice. Nothing is the default.
+4. On the main computer, open the settings of a project and turn on the helper under **Linked computers**. It then gets a copy of the repository with its whole history.
+
+> [!WARNING]
+> **What you lend runs as you.** Checks and agents from the other computer can reach what your user can reach there, also your files and sign-ins. We recommend a separate system user for MINION on the computer that helps.
+
+Only Claude accounts can be lent. Codex accounts can't be lent yet. This feature is new. So far it was only tested with simulated agents on one computer, so start with a project that isn't important, and [report what breaks](https://github.com/Spatovaliyski/MINION/issues).
+
 ### And also
 
 - **One agent alone.** Switch the chat from Team to Agent for a plain Claude Code or Codex session.
@@ -267,7 +283,7 @@ You don't have to write these files yourself. "Write a manual", in the project s
 ## Security and privacy
 
 - **Local.** Projects, accounts and tasks stay in `.minion` in your home folder. What agents read goes to Anthropic or OpenAI, as it does without MINION.
-- **Closed by default.** The daemon listens on `127.0.0.1` only. Access from other devices is off until you turn it on, and each device has to be paired.
+- **Closed by default.** The daemon listens on `127.0.0.1` only. Access from other devices and linked computers is off until you turn it on, and each one has to be paired.
 
 > [!WARNING]
 > **Checks have no sandbox.** They run code that agents wrote, with your rights and network access, before you have seen it. Only add projects you trust.
@@ -347,7 +363,7 @@ No. One is enough. With both, you can give different roles to different provider
 Yes. Each coding task has its own Git worktree and branch, and tasks that depend on each other wait. Merges go through your checks.
 
 **Does my code leave my computer?**<br>
-Only what an agent reads, which goes to its provider, Anthropic or OpenAI.
+Only what an agent reads, which goes to its provider, Anthropic or OpenAI. If you link another computer and use it for a project, that computer gets a copy of the repository.
 
 **Will it merge without asking me?**<br>
 Not unless you change that. You can let the Manager merge, or merge automatically once the checks pass. Protected paths still wait for you.

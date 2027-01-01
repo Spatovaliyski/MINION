@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LENDING, type Lending } from '@orc/contracts';
+import { VERSION } from '../version.ts';
 import { connected, dialRaw, eventually, helloOf, isConnected, pair, pairRaw, startComputer, stopComputers, type Computer } from './testing/link-bench.ts';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
@@ -91,7 +92,7 @@ describe('a link', () => {
     await mac.restart();
     await eventually('the versions to differ', async () => (await stateOf(pc, mac)) === 'version_mismatch' && (await stateOf(mac, pc)) === 'version_mismatch');
     expect(await pc.machine(mac)).toMatchObject({ version: '0.3.1' });
-    expect(pc.log.join('\n')).toMatch(/same version of MINION: "Mac" has 0\.3\.1, this one has 0\.4\.0/);
+    expect(pc.log.join('\n')).toContain(`same version of MINION: "Mac" has 0.3.1, this one has ${VERSION}`);
     delete mac.options.version;
     await mac.restart();
     await connected(pc, mac);

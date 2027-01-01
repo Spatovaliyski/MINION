@@ -67,7 +67,7 @@ export interface MergingParts {
   readConfig: ConfigReader;
   /** What the machine allows, before anything is set aside for checks. */
   limits: () => MachineLimits;
-  /** Other computers that can run checks. Null while the link is not ready for the owner. */
+  /** Other computers that can run checks. Null in a version that can't link any. */
   helpers?: () => ChecksThere | null;
   /** For tests. */
   timing?: Partial<Timing>;

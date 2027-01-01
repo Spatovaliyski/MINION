@@ -6,7 +6,6 @@ import { installDialog } from '../../../testing/dialog';
 import { handover, linked, machine, overview, project, snapshot } from '../../../testing/fixtures';
 import { installLayout } from '../../../testing/layout';
 
-vi.mock('@orc/contracts', async load => ({ ...(await load<object>()), LINK_ENABLED: true }));
 beforeAll(installDialog);
 beforeEach(installLayout);
 afterEach(() => {

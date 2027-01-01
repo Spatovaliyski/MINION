@@ -73,8 +73,6 @@ const LENDING_MATTERS: ReadonlySet<string> = new Set(['account', 'quota', 'setti
 
 /** What tests change, so that nothing touches a real network. */
 export interface LinkOptions {
-  /** Left out: LINK_ENABLED. */
-  enabled?: boolean;
   port?: number;
   bind?: string;
   addresses?: ReachParts['addresses'];

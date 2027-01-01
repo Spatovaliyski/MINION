@@ -64,7 +64,7 @@ function Loaded({ children }: MachinesProvider.Props) {
   return <MachinesContext.Provider value={value}>{children}</MachinesContext.Provider>;
 }
 
-/** Nothing of it outside the provider and while the feature is off. */
+/** Nothing of it outside the provider and in a version without the feature. */
 export const useMachines = (): Linked => React.useContext(MachinesContext);
 
 /** What a computer is called here. One that isn't known, such as before the first answer, is "another computer". */

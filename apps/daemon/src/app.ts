@@ -257,33 +257,32 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
       ...(overrides.home && { options: overrides.home }),
     });
     const team = createTeam(core, tasks, notes, brain, pushing, approvals, allLimits);
-    /** Null while it isn't ready for the owner: then its routes answer `unavailable`, and nothing listens or is announced. */
-    const link: Link | null =
-      (overrides.link?.enabled ?? LINK_ENABLED)
-        ? createLink({
-            core,
-            git,
-            gates,
-            providers,
-            mcpUrl: () => `http://127.0.0.1:${port}/mcp`,
-            callTool: (caller, name, args, requestId) => runTool({ team, caller, name, args, requestId, timeoutMs: TOOL_TIMEOUT_MS }),
-            toolsOf: team.tools,
-            kick: lookAgain,
-            limits: resources.limits,
-            readConfig,
-            busy: { merging: merging.isBusy, pushing: pushing.isBusy },
-            handoffs: lead.handoffs,
-            review: merging.review.chosen,
-            interrupt: projectId => store.read.runningTurns({ projectId }).forEach(({ sessionId }) => runner.stop(sessionId, 'Another computer decides about this project now')),
-            ...(overrides.appFolder !== undefined && { appFolder: overrides.appFolder }),
-            onWork: lent => awake.update({ lent }),
-            port: linkPortFor(config.port),
-            defaultPort: linkPortFor(DEFAULT_PORT),
-            version: VERSION,
-            tailnet: createTailscale(core).addresses,
-            ...(overrides.link && { options: overrides.link }),
-          })
-        : null;
+    /** It is there also while the owner has it off, but opens nothing then. Null in a version without it, whose routes answer `unavailable`. */
+    const link: Link | null = LINK_ENABLED
+      ? createLink({
+          core,
+          git,
+          gates,
+          providers,
+          mcpUrl: () => `http://127.0.0.1:${port}/mcp`,
+          callTool: (caller, name, args, requestId) => runTool({ team, caller, name, args, requestId, timeoutMs: TOOL_TIMEOUT_MS }),
+          toolsOf: team.tools,
+          kick: lookAgain,
+          limits: resources.limits,
+          readConfig,
+          busy: { merging: merging.isBusy, pushing: pushing.isBusy },
+          handoffs: lead.handoffs,
+          review: merging.review.chosen,
+          interrupt: projectId => store.read.runningTurns({ projectId }).forEach(({ sessionId }) => runner.stop(sessionId, 'Another computer decides about this project now')),
+          ...(overrides.appFolder !== undefined && { appFolder: overrides.appFolder }),
+          onWork: lent => awake.update({ lent }),
+          port: linkPortFor(config.port),
+          defaultPort: linkPortFor(DEFAULT_PORT),
+          version: VERSION,
+          tailnet: createTailscale(core).addresses,
+          ...(overrides.link && { options: overrides.link }),
+        })
+      : null;
     const serverParts: Omit<ServerParts, 'door' | 'mcp'> = {
       core,
       devices,
