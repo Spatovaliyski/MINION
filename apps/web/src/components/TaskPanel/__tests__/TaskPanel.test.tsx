@@ -83,6 +83,16 @@ describe('TaskPanel', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it.each([
+    [['test'], 'taskPanel.checks.all'],
+    [['test', 'app'], 'taskPanel.checks.passed taskPanel.checks.missing taskPanel.checks.at_merge'],
+  ])('should say in the review what the checks %j have said so far', async (gates, text) => {
+    const view = project({ config: { found: true, gates, hash: 'h', error: null } });
+    await open(review, {}, { project: view }, { gateRuns: [run({ status: 'passed', exitCode: 0 })] });
+
+    expect(panel().getByText(text)).toBeTruthy();
+  });
+
   describe('a task that ends in a report', () => {
     const report = task({ kind: 'report', state: 'review' });
     const text = '## Cause\n\nThe index is **missing** <img src=x onerror=alert(1)>';

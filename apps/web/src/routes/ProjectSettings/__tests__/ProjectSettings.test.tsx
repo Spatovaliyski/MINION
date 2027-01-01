@@ -5,7 +5,7 @@ import { failWith } from '../../../testing/daemon';
 import { installDialog } from '../../../testing/dialog';
 import { groupUsage, overview, project, push, role, snapshot, task } from '../../../testing/fixtures';
 
-const gate = { name: 'test', run: 'npm test', timeoutSec: 900, exclusive: false };
+const gate = { name: 'test', run: 'npm test', timeoutSec: 900, exclusive: false, beforeReview: true };
 const config = { found: true, config: { baseBranch: 'main', setup: null, setupTimeoutSec: 900, gates: [gate], protectedPaths: [], hash: 'h' }, error: null };
 
 const rule = { id: 'r1', projectId: 'p1', shell: 'bash', folder: '', command: 'pnpm test\npnpm lint <b>', createdAt: 1 };
@@ -159,6 +159,14 @@ describe('ProjectSettings', () => {
     await click(control);
 
     expect(daemon.changes()).toEqual([{ call: 'PATCH /api/projects/p1', body: { leadReviews: false } }]);
+  });
+
+  it('should mark a check that runs only before the merge', async () => {
+    const late = { ...gate, name: 'app', beforeReview: false };
+    await open({ answers: { 'GET /api/projects/p1/config': { ...config, config: { ...config.config, gates: [gate, late] } } } });
+    const marks = region('projectSettings.checks.title').getAllByText('projectSettings.checks.late');
+
+    expect(marks.map(mark => mark.closest('li')!.textContent)).toEqual([expect.stringContaining('app')]);
   });
 
   it('should show the checks of the config file', async () => {

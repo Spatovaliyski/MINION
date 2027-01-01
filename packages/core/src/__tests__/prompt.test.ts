@@ -162,6 +162,11 @@ describe('buildPrompt', () => {
     expect(text).toMatch(/runs these gates on your commit, so don't run them yourself:/);
   });
 
+  it('says which gates come only before the merge', () => {
+    const text = prompt({ start: { task, gates: [{ name: 'unit', run: 'pnpm test', beforeReview: true }, { name: 'app', run: 'pnpm app', beforeReview: false }], handoff: null, context: null } });
+    expect(text).toContain('> - unit: pnpm test\n> - app (only before the merge): pnpm app');
+  });
+
   it('gives the worker of a report no gates, and never sends it to git', () => {
     const start = { task, gates: [{ name: 'test', run: 'pnpm test' }], handoff: agentHandoff, context: null };
     const text = prompt({ kind: 'report', start, recovery: { outcome: 'interrupted', reason: null, expiredApprovals: [] } });

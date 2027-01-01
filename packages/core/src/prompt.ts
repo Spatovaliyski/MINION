@@ -26,6 +26,8 @@ export interface Recovery {
   expiredApprovals: readonly string[];
 }
 
+type Gate = Pick<GateDef, 'name' | 'run'> & Partial<Pick<GateDef, 'beforeReview'>>;
+
 export interface PromptInput {
   role: AgentRole;
   /** Of the worker's task. Left out: change. */
@@ -36,7 +38,7 @@ export interface PromptInput {
    */
   start: {
     task: Pick<TaskRecord, 'id' | 'title' | 'brief' | 'acceptance'> | null;
-    gates: readonly Pick<GateDef, 'name' | 'run'>[];
+    gates: readonly Gate[];
     handoff: Handoff | null;
     /** What an earlier session handed in as the report of this task, unless it was accepted. */
     refused?: string | null;
@@ -85,10 +87,10 @@ const recoveryText = (recovery: Recovery, changes: keyof typeof INSPECT, sameSes
   return parts.join('\n');
 };
 
-const judgedBy = (gates: readonly Pick<GateDef, 'name' | 'run'>[], kind: TaskKind): string => {
+const judgedBy = (gates: readonly Gate[], kind: TaskKind): string => {
   if (kind === 'report') return 'This task ends in a report and changes nothing. You can only read here. Your report is judged by the acceptance criteria.';
   if (gates.length === 0) return 'This project has no gates. Your work is judged by the acceptance criteria.';
-  return `After you submit, the app runs these gates on your commit, so don't run them yourself:\n${quoteList(gates.map(gate => `${gate.name}: ${oneLine(gate.run)}`))}`;
+  return `After you submit, the app runs these gates on your commit, so don't run them yourself:\n${quoteList(gates.map(({ name, run, beforeReview = true }) => `${name}${beforeReview ? '' : ' (only before the merge)'}: ${oneLine(run)}`))}`;
 };
 
 const reportText = ({ taskId, title, text }: NonNullable<PromptInput['reports']>[number]): string =>

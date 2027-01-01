@@ -44,7 +44,9 @@ export const createOutcomes = (newId: () => Id): Outcomes => {
   return {
     gatesFailed: (w, task, { phase, baseBranch, failed, skipped }, at, patch) => {
       const names = `The ${failed.length === 1 ? 'check' : 'checks'} ${named(failed.map(({ gate }) => `"${gate}"`))} failed`;
-      const lastError = phase === 'merge' ? `${names} after the merge with the latest ${baseBranch}` : names;
+      // Nobody has heard of a late one before, so it must not sound as if the work had already landed.
+      const where = failed.some(({ isLate }) => isLate) ? `in the last run before the merge, together with the latest ${baseBranch}. Nothing was merged` : `after the merge with the latest ${baseBranch}`;
+      const lastError = phase === 'merge' ? `${names} ${where}` : names;
       const rest = skipped.length === 0 ? '' : `\n\nNot run after this failure: ${named(skipped)}.`;
       const shown = failed.map(gate => ({ ...gate, tail: cutStart(gate.tail, Math.floor(MAX_OUTPUT / failed.length)) }));
       goBack(w, task, 'gates_failed', lastError, passesLeft => `${gatesFailedMessage({ phase, failed: shown, passesLeft })}${rest}`, at, patch);

@@ -192,7 +192,7 @@
       color: $color-ink-muted;
     }
 
-    > span {
+    > span:first-of-type {
       min-width: $gate-name-width;
     }
   }

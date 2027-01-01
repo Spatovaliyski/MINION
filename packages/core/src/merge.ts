@@ -1,4 +1,11 @@
-import { needsOwnerApproval, type GateRunView, type MergePolicy, type ProjectConfig, type ReviewFlag, type Sha, type TaskState } from '@orc/contracts';
+import { needsOwnerApproval, type GateDef, type GatePhase, type GateRunView, type MergePolicy, type ProjectConfig, type ReviewFlag, type Sha, type TaskState } from '@orc/contracts';
+
+/**
+ * The gates of one phase. The review may come before the slow ones, a merge never does. All of them run
+ * then, also those that have passed on the same commit: a gate may need what an earlier one has made.
+ */
+export const gatesOf = <T extends Pick<GateDef, 'beforeReview'>>(phase: GatePhase, gates: readonly T[]): T[] =>
+  gates.filter(({ beforeReview }) => phase === 'merge' || beforeReview);
 
 export interface GateEvidence {
   /** True for a config without gates too: then there is nothing to prove, and the owner decides. */
@@ -12,7 +19,8 @@ export interface GateEvidence {
 /**
  * What the recorded runs prove about one exact commit. Runs for another commit or another gate
  * config prove nothing. The newest run of a gate decides, so a later failure outweighs a pass.
- * Verify and merge runs count alike, because the commit is the same.
+ * Verify and merge runs count alike, because the commit is the same. Give it all gates of the config
+ * to know whether a commit may land: those of the review alone prove less.
  */
 export const gateEvidence = (
   config: Pick<ProjectConfig, 'hash'> & { gates: readonly { name: string }[] },

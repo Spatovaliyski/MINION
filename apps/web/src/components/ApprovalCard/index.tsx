@@ -17,9 +17,11 @@ import { CircleAlert, OctagonAlert, ShieldAlert } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { checksOf, openLines } from 'utils/checkResults';
 import { SHOW_CHANGES } from 'utils/paths';
 import { choiceOf } from 'utils/push';
 import { roleNameOf } from 'utils/roleChats';
+import { lineText } from 'utils/taskLine';
 import cssClasses from './ApprovalCard.scss';
 
 const DECIDED_TONE: Record<Exclude<ApprovalStatus, 'pending'>, Badge.Tone> = { allowed: 'ok', denied: 'danger', expired: 'neutral' };
@@ -244,7 +246,12 @@ function Merge({ approval, detail, place }: { approval: ApprovalView; detail: Me
   const { diff } = useTaskDiff(taskId, detail.headSha, null);
   // The agent may have handed in more since: then these are not the files of this commit.
   const files = diff?.headSha === detail.headSha ? diff.files : null;
-  const passed = new Set(project?.gateRuns.filter(run => run.taskId === taskId && run.sha === detail.headSha && run.status === 'passed').map(run => run.gate)).size;
+  const task = project?.tasks.find(row => row.id === taskId);
+  // One that is asked for in the middle of a merge has been checked as the result of that merge.
+  const shas = task?.state === 'merging' ? [detail.headSha, task.mergeSha, task.stackSha] : [detail.headSha];
+  const checks = checksOf(project?.project.config.gates ?? [], project?.gateRuns.filter(run => run.taskId === taskId) ?? [], shas);
+  const passed = checks.passed.length;
+  const open = openLines(checks);
   const added = files?.reduce((sum, file) => sum + (file.added ?? 0), 0) ?? 0;
   const removed = files?.reduce((sum, file) => sum + (file.removed ?? 0), 0) ?? 0;
 
@@ -267,7 +274,7 @@ function Merge({ approval, detail, place }: { approval: ApprovalView; detail: Me
       label={approval.title}
       kind={t('needs.approval.merge')}
       // The task says more than the daemon's "Merge ...", which repeats the line above it.
-      heading={project?.tasks.find(task => task.id === taskId)?.title ?? approval.title}
+      heading={task?.title ?? approval.title}
       aside={<span className={cssClasses.sha}>{t('needs.commit', { sha: detail.headSha.slice(0, SHORT_SHA) })}</span>}
       actions={
         <>
@@ -290,7 +297,7 @@ function Merge({ approval, detail, place }: { approval: ApprovalView; detail: Me
       }
       place={place}
     >
-      {(files || passed > 0) && (
+      {(files || passed > 0 || open.length > 0) && (
         <div className={cssClasses.facts}>
           {files && (
             <>
@@ -305,6 +312,9 @@ function Merge({ approval, detail, place }: { approval: ApprovalView; detail: Me
             </>
           )}
           {passed > 0 && <span className={cssClasses.checks}>{t('needs.checks_passed', { count: passed })}</span>}
+          {open.map(line => (
+            <span key={lineText(line, t)}>{lineText(line, t)}</span>
+          ))}
         </div>
       )}
       {detail.recommendation !== null && (

@@ -19,8 +19,9 @@ let waiting: PushView | null = null;
 let pushPolicy: 'ask' | 'auto' = 'ask';
 vi.mock('hooks/usePush', () => ({ usePush: () => ({ push: waiting }) }));
 let gateRuns: { taskId: string; sha: string; gate: string; status: string }[] = [];
+let gates = ['test'];
 let sessions: SessionView[] = [];
-vi.mock('hooks/useLive', () => ({ useProject: () => ({ project: { project: project({ pushPolicy }), tasks: [task({ title: 'Fix the cart badge' })], gateRuns, sessions, roles: [role({ name: 'coder', title: 'Developer' })], direct: null }, error: null }) }));
+vi.mock('hooks/useLive', () => ({ useProject: () => ({ project: { project: project({ pushPolicy, config: { found: true, gates, hash: 'h', error: null } }), tasks: [task({ title: 'Fix the cart badge' })], gateRuns, sessions, roles: [role({ name: 'coder', title: 'Developer' })], direct: null }, error: null }) }));
 
 const ALWAYS = 'needs.always_allow';
 const SHA = 'abcdef1'.padEnd(40, '0');
@@ -177,12 +178,15 @@ describe('ApprovalCard', () => {
   it('should count the changed files, their lines and the checks that passed on this commit', () => {
     diff = { headSha: SHA, files: [file('a.ts', 12, 4), file('b.ts', 6, 2)] };
     const run = (gate: string, status: string, sha = SHA) => ({ taskId: 't1', sha, gate, status });
+    gates = ['types', 'tests', 'lint', 'app'];
     gateRuns = [run('types', 'passed'), run('tests', 'passed'), run('tests', 'passed'), run('lint', 'failed'), run('build', 'passed', 'older')];
     const { container } = showMerge();
 
     expect(screen.getByText('needs.files_changed')).toBeTruthy();
     expect(container.textContent).toContain('+18-6');
     expect(screen.getByText('needs.checks_passed')).toBeTruthy();
+    expect(screen.getByText('taskPanel.checks.failed')).toBeTruthy();
+    expect(screen.getByText('taskPanel.checks.missing')).toBeTruthy();
   });
 
   it('should not give the numbers of a newer commit to this one', () => {

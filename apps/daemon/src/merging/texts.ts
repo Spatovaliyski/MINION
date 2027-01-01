@@ -1,4 +1,5 @@
-import type { GateRunView, Ms, ProjectConfig, ReviewFlag, TaskRecord } from '@orc/contracts';
+import { gateEvidence } from '@orc/core';
+import type { GateRunView, Ms, ProjectConfig, ReviewFlag, Sha, TaskRecord } from '@orc/contracts';
 import { needsOwnerApproval } from '@orc/contracts';
 import { quoted } from '../tasks/text.ts';
 import { SPARSE_FILE } from './flags.ts';
@@ -20,13 +21,22 @@ export const stoppedMessage = (task: Pick<TaskRecord, 'id' | 'title'>, reason: s
 
 const took = (ms: Ms): string => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
 
-const gateLine = ({ gates }: ProjectConfig, runs: readonly GateRunView[]): string => {
-  if (gates.length === 0) return 'Nothing was checked automatically: this project has no gates.';
-  const parts = gates.map(({ name }) => {
+/** What has passed on this commit, and by name what has not. */
+export const gateLine = (config: Parameters<typeof gateEvidence>[0], sha: Sha, runs: readonly GateRunView[]): string => {
+  if (config.gates.length === 0) return 'Nothing was checked automatically: this project has no gates.';
+  const { missing, running, failed } = gateEvidence(config, sha, runs);
+  const open = [...missing, ...running];
+  const parts = config.gates.filter(({ name }) => !open.includes(name) && !failed.includes(name)).map(({ name }) => {
     const run = runs.findLast(other => other.gate === name && other.status === 'passed');
     return run?.endedAt ? `${name} (${took(run.endedAt - run.startedAt)})` : name;
   });
-  return `Gates passed on this commit: ${parts.join(', ')}.`;
+  return [
+    parts.length > 0 ? `Gates passed on this commit: ${parts.join(', ')}.` : 'No gate has passed on this commit.',
+    // The same commit again, after it has failed before its merge.
+    ...(failed.length > 0 ? [`Failed on it earlier: ${failed.join(', ')}.`] : []),
+    ...(open.length > 0 ? [`Not run on it yet: ${open.join(', ')}.`] : []),
+    ...(failed.length + open.length > 0 ? ['All gates run before the merge, on its result.'] : []),
+  ].join(' ');
 };
 
 /** Why only the owner can approve. */
@@ -64,7 +74,7 @@ export const reviewMessage = (task: TaskRecord, about: { config: ProjectConfig; 
   return [
     `Task ${id} is finished and waits for your review. ${titled(task)}`,
     `Commit: ${headSha}`,
-    gateLine(config, runs),
+    gateLine(config, headSha as Sha, runs),
     ...(flags.length > 0 ? [`Look closely at:\n${quoted(marked.join('\n'))}`] : []),
     ...(submission ? [`Its worker says, and nobody has checked it:\n${quoted(submission.summary)}`] : []),
     ...(declined

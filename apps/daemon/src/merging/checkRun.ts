@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { gateEvidence } from '@orc/core';
+import { gateEvidence, gatesOf } from '@orc/core';
 import { createSetup, runGateChecked, type GateResult, type Gates } from '@orc/gates';
 import { worktreeEnv, type Git } from '@orc/git';
 import { OrcError, type GateDef, type GatePhase, type GateRunRecord, type GateStatus, type Id, type Ms, type ProjectConfig, type ProjectRecord, type Sha, type Writer } from '@orc/contracts';
@@ -27,6 +27,8 @@ export interface FailedGate {
   status: Exclude<GateStatus, 'running' | 'passed'>;
   exitCode: number | null;
   tail: string;
+  /** It doesn't run before the review, so this was the first time. */
+  isLate: boolean;
 }
 
 export type Verdict =
@@ -47,6 +49,7 @@ export interface CheckInput {
   sha: Sha;
   /** The commit of the base branch that `config` comes from. */
   base: Sha;
+  /** With all gates. The phase decides which of them run. */
   config: ProjectConfig;
 }
 
@@ -67,7 +70,7 @@ export const patiently = async <T>(signal: AbortSignal, job: () => Promise<T>): 
   return job();
 };
 
-const failedGate = (gate: string, { status, exitCode, tail }: GateResult): FailedGate => ({ gate, status: status as FailedGate['status'], exitCode, tail: redact(tail) });
+const failedGate = (gate: string, { status, exitCode, tail }: GateResult, isLate = false): FailedGate => ({ gate, status: status as FailedGate['status'], exitCode, tail: redact(tail), isLate });
 
 const end = (tail: string): string => (tail.trim() === '' ? 'It printed nothing.' : `The end of its output:\n${cutStart(redact(tail.trimEnd()), MAX_REASON)}`);
 
@@ -123,7 +126,7 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
       writeFileSync(run.logPath, '[This project has no setup command]\n');
       return { status: 'passed', exitCode: 0, tail: '' };
     };
-    const gate: GateDef = { name: PREPARATION, run: config.setup ?? '', timeoutSec: config.setupTimeoutSec, exclusive: false };
+    const gate: GateDef = { name: PREPARATION, run: config.setup ?? '', timeoutSec: config.setupTimeoutSec, exclusive: false, beforeReview: true };
     let result: GateResult;
     try {
       result = await runGateChecked({ run: runSetup }, gate, { gateRunId: run.id, cwd: dir, env: {}, logPath: run.logPath, signal }, snapshotOf(dir));
@@ -170,7 +173,7 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
 
       const missing = await missingProgram(gate.run, dir);
       if (missing) return runs.end(before), missing;
-      failed.push(failedGate(gate.name, before));
+      failed.push(failedGate(gate.name, before, !gate.beforeReview));
       // The later gates still run: a worker has only a few passes, so it should learn everything at once.
       // Only in a folder that is no longer the commit, they would say nothing about it.
       const now = await snapshotOf(dir)();
@@ -183,9 +186,12 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
     return failed.length === 0 ? { kind: 'passed' } : { kind: 'failed', failed, skipped: [] };
   };
 
-  return async (input, signal) => {
-    const { config, sha, taskId, project, phase, priority } = input;
-    // Checked before a crash or a pause, or in the other phase. Also a project without gates, where there is nothing to run.
+  return async (asked, signal) => {
+    const { sha, taskId, project, phase, priority } = asked;
+    // From here on, only the gates of this phase exist. So a commit that has passed those of the review is not taken for a checked merge.
+    const config = { ...asked.config, gates: gatesOf(phase, asked.config.gates) };
+    const input = { ...asked, config };
+    // Checked before a crash or a pause, or in the other phase. Also without any gate in this phase, where there is nothing to run.
     if (gateEvidence(config, sha, store.read.gateRuns({ taskId, sha })).passed) return { kind: 'passed' };
     mkdirSync(logFolder(dataDir), { recursive: true });
     const runs = createRuns(input);

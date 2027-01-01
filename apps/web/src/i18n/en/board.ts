@@ -33,7 +33,7 @@ export default {
   show_cancelled: 'Show {{number}} cancelled',
   hide_cancelled: 'Hide cancelled',
   sent_back: 'Sent back {{number}} of {{max}} times',
-  sent_back_why: 'Sent back {{number}} of {{max}} times: {{reason}}',
+  sent_back_why: 'Sent back {{number}} of {{max}} times. The agent corrects it and hands it in again. {{reason}}',
   depends: 'Depends on {{titles}}',
   dependency_done: '{{title}} (done)',
   working_for: 'Working for',

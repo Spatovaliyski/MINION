@@ -25,6 +25,7 @@ import { CircleX, MessageSquareText, TriangleAlert } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { checkLines, checksOf } from 'utils/checkResults';
 import type { ProjectData } from 'utils/liveViews';
 import { modelName } from 'utils/models';
 import { ownerNeed } from 'utils/ownerNeed';
@@ -253,6 +254,9 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
         })}
         {place && <p className={cssClasses.line}>{lineText(place, t)}</p>}
         {task.state === 'review' && unchanged && <p className={cssClasses.line}>{t('taskPanel.unchanged_hint')}</p>}
+        {task.state === 'review' && !unchanged && !isReport && hasGates && (
+          <p className={cssClasses.line}>{checkLines(checksOf(data.project.config.gates, gateRuns, [task.headSha])).map(line => lineText(line, t)).join(' ')}</p>
+        )}
         {task.state === 'review' && !unchanged && task.lastError === null && (
           <p className={cssClasses.line}>
             {recommendation === undefined

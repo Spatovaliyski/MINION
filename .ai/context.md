@@ -36,9 +36,9 @@ What it does for its owner, and why: `docs/PLAN.md`. The packages and who change
 1. The Manager calls `create_task` (`apps/daemon/src/team`), or the owner adds one on the board.
 2. `schedule` in `packages/core/src/schedule.ts` decides what may run, and `apps/daemon/src/turns/dispatcher.ts` starts it.
 3. The worker runs in its own worktree, one turn after another, through a `ProviderAdapter` (`packages/contracts/src/provider.ts`).
-4. It submits. The daemon commits, not the agent, and runs the gates in a fresh worktree (`apps/daemon/src/merging/verify.ts`, with `packages/gates`).
+4. It submits. The daemon commits, not the agent, and runs the gates in a fresh worktree (`apps/daemon/src/merging/verify.ts`, with `packages/gates`), without those that have `"beforeReview": false` in `minion.json`.
 5. `apps/daemon/src/merging/flags.ts` marks what needs the owner. The Manager or the owner reviews exactly that commit.
-6. `apps/daemon/src/merging/merge.ts` merges it with the latest base branch, and runs the gates again only when that gave a new commit. When several tasks of a project are ready, `apps/daemon/src/merging/stacks.ts` merges them on top of each other, checks the last merge once and lands all of them. Which part of a stack comes next is decided in `packages/core/src/stack.ts`.
+6. `apps/daemon/src/merging/merge.ts` merges it with the latest base branch, and runs all gates on the result, unless every one of them has already passed on that very commit (`gateEvidence` in `packages/core/src/merge.ts`). When several tasks of a project are ready, `apps/daemon/src/merging/stacks.ts` merges them on top of each other, checks the last merge once and lands all of them. Which part of a stack comes next is decided in `packages/core/src/stack.ts`.
 
 What each state leads to: "States of a task" in `docs/PLAN.md`, decided in `packages/core/src/transition.ts`.
 

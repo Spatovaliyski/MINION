@@ -5,7 +5,7 @@ import { need, needProject } from '../emit.ts';
 import type { Handler } from '../http/routes.ts';
 import { post } from '../tasks/post.ts';
 import { emitTask, hasUnread, isReviewedByOwner, needTask, step, tellLead, withdrawReview } from '../tasks/steps.ts';
-import { reportMessage, reviewMessage, titled, unchangedMessage } from './texts.ts';
+import { gateLine, reportMessage, reviewMessage, titled, unchangedMessage } from './texts.ts';
 
 export interface Review {
   /**
@@ -168,8 +168,12 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
     const declined = isDeclined(w, task.id, headSha);
     const next = declined
       ? "The owner has declined this very commit, so you can't approve it. The owner decides what happens next."
-      : 'get_task has its gate results and what to look at closely, get_diff its changes. Then call approve_task with this commit, or request_changes.';
-    const body = `Task ${task.id} waits for your review: ${why}. ${titled(task)}\nCommit: ${headSha}\n${next}`;
+      : 'get_task has what to look at closely, get_diff its changes. Then call approve_task with this commit, or request_changes.';
+    const { config } = needProject(w, task.projectId);
+    const runs = w.gateRuns({ taskId: task.id, sha: headSha });
+    // By the settings it was checked with. The project may have got others since.
+    const gates = gateLine({ hash: runs.at(-1)?.configHash ?? '', gates: config.gates.map(name => ({ name })) }, headSha, runs);
+    const body = `Task ${task.id} waits for your review: ${why}. ${titled(task)}\nCommit: ${headSha}\n${gates}\n${next}`;
     tellLead(w, newId, { key: `${REVIEW_KEY}${newId()}`, task, body, badge: 'needs_review', wakes: !declined }, at);
   };
 

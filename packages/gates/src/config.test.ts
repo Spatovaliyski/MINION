@@ -40,6 +40,12 @@ describe('parseConfig', () => {
     expect(parseConfig('{}').hash).toBe(parseConfig(null).hash);
   });
 
+  it('keeps the hash when a gate only runs at another time, because its results prove the same', () => {
+    const late = parseConfig(file({ gates: [{ ...unit, beforeReview: false }] }));
+    expect(late.gates).toMatchObject([{ beforeReview: false }]);
+    expect(late.hash).toBe(parseConfig(file({ gates: [unit] })).hash);
+  });
+
   it.each([
     ['the command', { gates: [{ ...unit, run: 'pnpm test2' }] }],
     ['the timeout', { gates: [{ ...unit, timeoutSec: 1 }] }],

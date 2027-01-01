@@ -18,6 +18,8 @@ export const gateDefSchema = z.strictObject({
   timeoutSec: z.number().int().min(1).max(7200).default(900),
   /** Uses something there is only one of, such as a port or a device. Never overlaps another such gate. */
   exclusive: z.boolean().default(false),
+  /** Also runs on the worker's commit, before its review. Every gate runs before the merge, whatever this says. */
+  beforeReview: z.boolean().default(true),
 });
 export type GateDef = z.infer<typeof gateDefSchema>;
 

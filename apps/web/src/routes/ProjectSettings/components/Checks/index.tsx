@@ -1,5 +1,6 @@
 import { CONFIG_FILE, type ProjectView } from '@orc/contracts';
 import { Group } from 'components/Group';
+import { Badge } from 'components/ui/Badge';
 import { Button } from 'components/ui/Button';
 import { Skeleton } from 'components/ui/Skeleton';
 import { RefreshCw, Terminal } from 'lucide-react';
@@ -45,6 +46,7 @@ export function Checks({ titleId, project }: Checks.Props) {
               <Terminal size={14} strokeWidth={1.75} aria-hidden />
               <span className={cssClasses.name}>{gate.name}</span>
               <code>{gate.run}</code>
+              {!gate.beforeReview && <Badge>{t('projectSettings.checks.late')}</Badge>}
             </li>
           ))}
         </ul>

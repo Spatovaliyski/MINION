@@ -49,6 +49,7 @@ export default {
     title: 'Checks',
     intro: 'Commands that finished work has to pass, set in {{file}} on the {{branch}} branch.',
     risk: 'Checks run the work of agents before you have seen it: with your user account, with network access and without a sandbox, also when the agent itself works in one.',
+    late: 'Only before the merge',
     failed: "The file couldn't be read. Check again.",
     broken: '{{file}} on {{branch}} has a mistake. Fix it and commit:',
     none: '{{file}} names no checks, so every merge needs you.',

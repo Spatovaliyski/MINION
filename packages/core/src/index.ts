@@ -4,7 +4,7 @@ export { clockTime } from './format.ts';
 export { renderHandoff, systemHandoff } from './handoff.ts';
 export { buildInstructions, type Relations, type RepoRules } from './instructions.ts';
 export { machineLimits } from './machine.ts';
-export { canMerge, gateEvidence, mergeApprover, type GateEvidence, type MergeBlocker } from './merge.ts';
+export { canMerge, gateEvidence, gatesOf, mergeApprover, type GateEvidence, type MergeBlocker } from './merge.ts';
 export {
   buildPrompt,
   gatesFailedMessage,

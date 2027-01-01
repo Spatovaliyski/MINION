@@ -141,6 +141,7 @@ export const taskAnswer = (read: Reader, taskId: Id, now: Ms): Record<string, un
   // The owner can still change these, so no agent may act on what they say now. Its worker gets them with its next turn.
   const messages = all.filter(({ isEditable }) => !isEditable);
   const runs = gateRuns.filter(run => run.sha === task.headSha);
+  const gates = task.state === 'review' && task.headSha !== null ? need(read.project(task.projectId), 'project').config.gates : [];
   const lastMessages = messages.slice(-MAX_MESSAGES);
   return {
     ...taskLine(read, task),
@@ -150,6 +151,7 @@ export const taskAnswer = (read: Reader, taskId: Id, now: Ms): Record<string, un
     ...compact({ branch: task.branch, baseSha, flags: task.flags.map(({ kind, path }) => `${kind}: ${path}`) }),
     gateRuns: runs.map(({ gate, status, exitCode }) => compact({ gate, status, exitCode })),
     ...compact({
+      gatesNotRunYet: gates.filter(name => !runs.some(({ gate, status }) => gate === name && status !== 'aborted')),
       // A claim, not evidence.
       submissionByWorker: submissionSummary,
       report,

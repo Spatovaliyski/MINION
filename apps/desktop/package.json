@@ -1,7 +1,7 @@
 {
   "name": "@orc/desktop",
   "productName": "MINION",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "The desktop app of MINION",
   "author": "MINION",
   "private": true,

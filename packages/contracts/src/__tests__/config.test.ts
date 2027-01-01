@@ -21,7 +21,7 @@ describe('minion.json', () => {
       baseBranch: 'main',
       setup: null,
       setupTimeoutSec: 900,
-      gates: [{ name: 'unit', run: 'pnpm test', timeoutSec: 900, exclusive: false }],
+      gates: [{ name: 'unit', run: 'pnpm test', timeoutSec: 900, exclusive: false, beforeReview: true }],
       protectedPaths: [CONFIG_FILE, ...MANUAL_PATHS, '.github/**', '**/.env*'],
     });
   });
@@ -34,6 +34,7 @@ describe('minion.json', () => {
   it.each([
     ['a misspelled key', { gate: [] }],
     ['a misspelled gate key', { gates: [{ name: 'a', run: 'b', timeout: 3 }] }],
+    ['a word for when a gate runs', { gates: [{ name: 'a', run: 'b', beforeReview: 'no' }] }],
     ['two gates with one name', { gates: [{ name: 'a', run: 'b' }, { name: 'A', run: 'c' }] }],
     ['an empty command', { gates: [{ name: 'a', run: ' ' }] }],
     ['a command of two lines', { gates: [{ name: 'a', run: 'b\nc' }] }],

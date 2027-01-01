@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { gateStatusSchema, type GateRunView, type ReviewFlag, type TaskCore, type TaskEvent } from '@orc/contracts';
-import { canMerge, gateEvidence, mergeApprover, transition } from '../index.ts';
+import { canMerge, gateEvidence, gatesOf, mergeApprover, transition } from '../index.ts';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -20,6 +20,14 @@ const run = (gate: string, patch: Partial<GateRunView> = {}): GateRunView => ({
   ...patch,
 });
 const passed = [run('types'), run('unit')];
+
+describe('gatesOf', () => {
+  it('leaves gates out before the review, and never before a merge', () => {
+    const gates = [{ name: 'types', beforeReview: true }, { name: 'app', beforeReview: false }];
+    expect(gatesOf('verify', gates)).toEqual([gates[0]]);
+    expect(gatesOf('merge', gates)).toEqual(gates);
+  });
+});
 
 describe('gateEvidence', () => {
   it('passes with a pass for every gate, whichever phase it came from', () => {
@@ -79,6 +87,11 @@ describe('canMerge', () => {
   it('does not accept gates that passed only on the head', () => {
     const result = canMerge({ ...input, runs: passed.map(r => ({ ...r, sha: A })) });
     expect(result).toMatchObject({ ok: false, blockers: [{ code: 'gates', evidence: { missing: ['types', 'unit'] } }] });
+  });
+
+  it('does not accept a commit that passed only some gates, also when it is the head itself', () => {
+    const result = canMerge({ ...input, mergeSha: A, runs: [run('types', { sha: A, phase: 'verify' })] });
+    expect(result).toMatchObject({ ok: false, blockers: [{ code: 'gates', evidence: { missing: ['unit'] } }] });
   });
 
   it('does not accept an approval for another head', () => {

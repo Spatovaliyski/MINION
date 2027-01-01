@@ -24,7 +24,10 @@ const placeOf = (segments: readonly PropertyKey[]) =>
 
 const refuse = (reasons: string[]) => new OrcError('invalid', `${CONFIG_FILE} is not valid. ${reasons.join('; ')}`, { reasons });
 
-/** Over the meaning, not the text: layout, key order and written-out defaults don't change it. */
+/**
+ * Over the meaning, not the text: layout, key order and written-out defaults don't change it. Nor does
+ * `beforeReview`: it says when a gate runs and not what it proves.
+ */
 const hashOf = ({ baseBranch, setup, setupTimeoutSec, gates, protectedPaths }: Omit<ProjectConfig, 'hash'>) =>
   createHash('sha256')
     .update(

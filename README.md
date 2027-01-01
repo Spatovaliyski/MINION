@@ -202,14 +202,16 @@ flowchart LR
     Trees --> Gates{"Your checks"}
     Gates -- fail --> Daemon
     Gates -- pass --> Review["Manager's review<br>and your approval"]
-    Review --> Main["Base branch"]
+    Review --> Last{"All checks<br>on the merge"}
+    Last -- fail --> Daemon
+    Last -- pass --> Main["Base branch"]
 ```
 
 1. **Plan.** The Manager reads the project and creates tasks with a role, acceptance criteria and dependencies. It can't edit files.
 2. **Work.** A scheduler starts each task when its dependencies, an account and a worker slot are free.
-3. **Check.** MINION commits the result and runs your checks in a fresh worktree, not in the one the agent used.
+3. **Check.** MINION commits the result and runs your checks, or only the quick ones, in a fresh worktree, not in the one the agent used.
 4. **Review.** The Manager reads the diff, then you do. You can switch the Manager's review off.
-5. **Merge.** The work is merged with the latest base branch and checked again if that gave a new commit.
+5. **Merge.** The work is merged with the latest base branch. That result has to pass all checks before it lands. Only a commit that has already passed all of them isn't checked again.
 
 The agents talk to MINION through [MCP](https://modelcontextprotocol.io) tools such as `create_task`, `get_diff`, `search_project` and `submit_result`.
 
@@ -235,9 +237,14 @@ Put a `minion.json` in the root of your project and commit it to the base branch
 | `setup` | Prepares each new worktree |
 | `gates` | The checks. Each one is a command that has to exit with 0 |
 | `exclusive` | Only one such check runs on the computer at a time |
+| `beforeReview` | `false`: the check runs only before the merge, not before the review. `true` if left out |
 | `protectedPaths` | Changes here always need your approval. So do changes to `minion.json`, `AGENTS.md`, `CLAUDE.md`, `.ai`, `.claude`, `.agents` and every `SKILL.md`, listed or not |
 
 Without a `minion.json`, or without checks in it, every merge needs you.
+
+**Slow checks.** Give a check that takes long `"beforeReview": false`. Then only the others run before each review, and all of them run once before the merge, on the exact commit that lands. Tasks that merge together share that run. The review names the checks that have not run yet. If one fails before the merge, nothing is merged and the agent gets the work back.
+
+If no check is left before the review, the work goes to the review unchecked, and the review says so. If passing checks are enough for a merge in your project, the merge begins right away, still with all checks before anything lands. A check before the review can't use what a later check makes, so a build has to run before it too.
 
 ### Rules for one area
 

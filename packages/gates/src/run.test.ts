@@ -44,7 +44,7 @@ const script = (source: string): string => {
   return `"${process.execPath}" "${file}"`;
 };
 
-const def = (run: string, more: Partial<GateDef> = {}): GateDef => ({ name: 'unit', run, timeoutSec: 60, exclusive: false, ...more });
+const def = (run: string, more: Partial<GateDef> = {}): GateDef => ({ name: 'unit', run, timeoutSec: 60, exclusive: false, beforeReview: true, ...more });
 
 const start = (gate: GateDef, more: { signal?: AbortSignal; env?: Record<string, string>; maxLogBytes?: number } = {}) => {
   const logPath = path.join(root, 'logs ž', `${++runs}.log`);
