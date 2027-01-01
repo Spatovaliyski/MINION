@@ -1,4 +1,4 @@
-import { needsOwnerApproval, type GateDef, type GatePhase, type GateRunView, type MergePolicy, type ProjectConfig, type ReviewFlag, type Sha, type TaskState } from '@orc/contracts';
+import { needsOwnerApproval, type Id, type GateDef, type GatePhase, type GateRunView, type MergePolicy, type ProjectConfig, type ReviewFlag, type Sha, type TaskState } from '@orc/contracts';
 
 /**
  * The gates of one phase. The review may come before the slow ones, a merge never does. All of them run
@@ -21,15 +21,20 @@ export interface GateEvidence {
  * config prove nothing. The newest run of a gate decides, so a later failure outweighs a pass.
  * Verify and merge runs count alike, because the commit is the same. Give it all gates of the config
  * to know whether a commit may land: those of the review alone prove less.
+ *
+ * `from`: whether a commit may land is decided by runs on this computer alone (`here`). What another one says
+ * about its runs is only its word. It is left out before the newest is picked, so it can't hide a failure here either.
  */
 export const gateEvidence = (
   config: Pick<ProjectConfig, 'hash'> & { gates: readonly { name: string }[] },
   sha: Sha,
   runs: readonly GateRunView[],
+  from: 'any' | 'here',
 ): GateEvidence => {
   const newest = new Map<string, GateRunView>();
   for (const run of runs) {
     if (run.sha !== sha || run.configHash !== config.hash || run.status === 'aborted') continue;
+    if (from === 'here' && run.machineId !== undefined) continue;
     const other = newest.get(run.gate);
     if (!other || run.startedAt >= other.startedAt) newest.set(run.gate, run);
   }
@@ -46,7 +51,8 @@ export const gateEvidence = (
 
 /**
  * Whose approval takes a task from review to merging. `lead` can always be replaced by the
- * owner. `nobody`: passing gates are enough.
+ * owner. `nobody`: passing gates are enough, but never for what another computer made. Its programs run here with
+ * the last check, so somebody here has to agree first.
  */
 export const mergeApprover = (project: {
   policy: MergePolicy;
@@ -54,9 +60,12 @@ export const mergeApprover = (project: {
   flags: readonly ReviewFlag[];
   /** The owner reviews it, because its role reports to them or because they chose to. */
   isOwners: boolean;
+  /** Every other computer that made commits of it. Not `fromHelper`: that ends when the owner lets it go on here, and the commits stay. */
+  makers: readonly Id[];
 }): 'owner' | 'lead' | 'nobody' => {
   if (project.isOwners || project.policy === 'manual' || project.gates.length === 0 || needsOwnerApproval(project.flags)) return 'owner';
-  return project.policy === 'lead' ? 'lead' : 'nobody';
+  if (project.policy === 'lead') return 'lead';
+  return project.makers.length > 0 ? 'owner' : 'nobody';
 };
 
 export type MergeBlocker =
@@ -77,6 +86,7 @@ export const canMerge = (input: {
   policy: MergePolicy;
   flags: readonly ReviewFlag[];
   isOwners: boolean;
+  makers: readonly Id[];
   config: Pick<ProjectConfig, 'hash'> & { gates: readonly { name: string }[] };
   headSha: Sha;
   /** What was checked, and what the base branch moves to. For a task in a stack, that is a merge of all of them. */
@@ -87,9 +97,9 @@ export const canMerge = (input: {
 }): { ok: true } | { ok: false; blockers: MergeBlocker[] } => {
   const blockers: MergeBlocker[] = [];
   if (input.state !== 'merging') blockers.push({ code: 'not_merging' });
-  const approver = mergeApprover({ policy: input.policy, gates: input.config.gates, flags: input.flags, isOwners: input.isOwners });
+  const approver = mergeApprover({ policy: input.policy, gates: input.config.gates, flags: input.flags, isOwners: input.isOwners, makers: input.makers });
   if (approver === 'owner' && input.ownerApprovedSha !== input.headSha) blockers.push({ code: 'owner_approval' });
-  const evidence = gateEvidence(input.config, input.mergeSha, input.runs);
+  const evidence = gateEvidence(input.config, input.mergeSha, input.runs, 'here');
   if (!evidence.passed) blockers.push({ code: 'gates', evidence });
   return blockers.length === 0 ? { ok: true } : { ok: false, blockers };
 };

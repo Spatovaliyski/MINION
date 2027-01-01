@@ -1,5 +1,5 @@
 import { gateEvidence } from '@orc/core';
-import type { GateRunView, Ms, ProjectConfig, ReviewFlag, Sha, TaskRecord } from '@orc/contracts';
+import type { GateRunView, Ms, ProjectConfig, Sha, TaskRecord } from '@orc/contracts';
 import { needsOwnerApproval } from '@orc/contracts';
 import { quoted } from '../tasks/text.ts';
 import { SPARSE_FILE } from './flags.ts';
@@ -24,11 +24,12 @@ const took = (ms: Ms): string => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1
 /** What has passed on this commit, and by name what has not. */
 export const gateLine = (config: Parameters<typeof gateEvidence>[0], sha: Sha, runs: readonly GateRunView[]): string => {
   if (config.gates.length === 0) return 'Nothing was checked automatically: this project has no gates.';
-  const { missing, running, failed } = gateEvidence(config, sha, runs);
+  const { missing, running, failed } = gateEvidence(config, sha, runs, 'any');
   const open = [...missing, ...running];
   const parts = config.gates.filter(({ name }) => !open.includes(name) && !failed.includes(name)).map(({ name }) => {
     const run = runs.findLast(other => other.gate === name && other.status === 'passed');
-    return run?.endedAt ? `${name} (${took(run.endedAt - run.startedAt)})` : name;
+    const about = [...(run?.endedAt ? [took(run.endedAt - run.startedAt)] : []), ...(run?.machineId === undefined ? [] : ['on another computer'])];
+    return about.length > 0 ? `${name} (${about.join(', ')})` : name;
   });
   return [
     parts.length > 0 ? `Gates passed on this commit: ${parts.join(', ')}.` : 'No gate has passed on this commit.',
@@ -40,10 +41,11 @@ export const gateLine = (config: Parameters<typeof gateEvidence>[0], sha: Sha, r
 };
 
 /** Why only the owner can approve. */
-const ownerReason = (config: ProjectConfig, flags: readonly ReviewFlag[]): string => {
+const ownerReason = (config: ProjectConfig, { flags, makers }: Pick<TaskRecord, 'flags' | 'makers'>): string => {
   if (config.gates.length === 0) return 'the project has no gates';
   if (flags.some(({ path }) => path === SPARSE_FILE)) return 'this repository is a sparse checkout, so its gates may not have seen every file';
   if (needsOwnerApproval(flags)) return 'it changes protected files or what the gates run';
+  if (makers.length > 0) return 'it was made on another computer';
   return 'the owner approves every merge in this project';
 };
 
@@ -81,7 +83,7 @@ export const reviewMessage = (task: TaskRecord, about: { config: ProjectConfig; 
       ? ["The owner has declined this very commit, so you can't approve it. Call request_changes if you know what should be different. Otherwise the owner decides, so don't ask about it."]
       : [
           'Read its changes with get_diff. Then call approve_task with this commit, or request_changes.',
-          byOwner ? `Your approval is a recommendation, because ${ownerReason(config, flags)}.` : 'Your approval starts the merge.',
+          byOwner ? `Your approval is a recommendation, because ${ownerReason(config, task)}.` : 'Your approval starts the merge.',
         ]),
   ].join('\n');
 };
