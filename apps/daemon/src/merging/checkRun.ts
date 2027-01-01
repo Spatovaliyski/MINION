@@ -1,9 +1,8 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { gateEvidence, gatesOf } from '@orc/core';
 import { createSetup, runGateChecked, type GateResult, type Gates } from '@orc/gates';
 import { worktreeEnv, type Git } from '@orc/git';
-import { OrcError, type GateDef, type GatePhase, type GateRunRecord, type GateStatus, type Id, type Ms, type ProjectConfig, type ProjectRecord, type Sha, type Writer } from '@orc/contracts';
+import { OrcError, type GateDef, type GatePhase, type GateRunRecord, type GateStatus, type Id, type Ms, type ProjectConfig, type ProjectRecord, type Sha, type WaitReason, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
 import { describeError } from '../log.ts';
 import { redact } from '../redact.ts';
@@ -41,7 +40,9 @@ export type Verdict =
   /** No worker can do anything about it. */
   | { kind: 'unavailable'; reason: string }
   /** Somebody stopped it. It proves nothing and is repeated when the task goes on. */
-  | { kind: 'aborted' };
+  | { kind: 'aborted' }
+  /** No computer that may run it is there now. Nothing has run, and it is asked again later. */
+  | { kind: 'waiting'; reason: WaitReason };
 
 export interface CheckInput {
   project: ProjectRecord;
@@ -52,10 +53,11 @@ export interface CheckInput {
   sha: Sha;
   /** The commit of the base branch that `config` comes from. */
   base: Sha;
-  /** With all gates. The phase decides which of them run. */
+  /** `createChecks` gets all gates and passes on those of the phase. */
   config: ProjectConfig;
 }
 
+/** Checks one commit, on whichever computer. See `createChecks` for who chooses that. */
 export type CheckCommit = (input: CheckInput, signal: AbortSignal) => Promise<Verdict>;
 
 const isBusy = (error: unknown): boolean => error instanceof OrcError && error.code === 'busy';
@@ -80,7 +82,7 @@ const failedGate = (gate: string, { status, exitCode, tail }: GateResult, isLate
 const end = (tail: string): string => (tail.trim() === '' ? 'It printed nothing.' : `The end of its output:\n${cutStart(redact(tail.trimEnd()), MAX_REASON)}`);
 
 /**
- * Runs the project's gates on one commit, in a checkout made for this alone. In the folder of the
+ * The way to check on this computer. Runs all gates it is given on one commit, in a checkout made for this alone. In the folder of the
  * worker, a change to an ignored file such as node_modules could make every gate pass, unseen by Git.
  */
 export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; folders: Folders; slots: Slots; report: Report }): CheckCommit => {
@@ -216,13 +218,8 @@ export const createCheckRun = (parts: { core: Core; git: Git; gates: Gates; fold
     return failed.length === 0 ? { kind: 'passed' } : { kind: 'failed', failed, skipped: [] };
   };
 
-  return async (asked, signal) => {
-    const { sha, taskId, project, phase, priority } = asked;
-    // From here on, only the gates of this phase exist. So a commit that has passed those of the review is not taken for a checked merge.
-    const config = { ...asked.config, gates: gatesOf(phase, asked.config.gates) };
-    const input = { ...asked, config };
-    // Checked before a crash or a pause, or in the other phase. Also without any gate in this phase, where there is nothing to run.
-    if (gateEvidence(config, sha, store.read.gateRuns({ taskId, sha })).passed) return { kind: 'passed' };
+  return async (input, signal) => {
+    const { sha, taskId, project, phase, priority, config } = input;
     mkdirSync(logFolder(dataDir), { recursive: true });
     const runs = createRuns(input);
     // Why it waits is stored with the task, and the slots are looked at again all the time.

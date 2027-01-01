@@ -1,9 +1,9 @@
 import { OrcError, type Id, type ReviewFlag, type Sha } from '@orc/contracts';
 import type { Git } from '@orc/git';
 import type { Core } from '../core.ts';
-import { need, needProject } from '../emit.ts';
+import { isDecidedHere, need, needProject } from '../emit.ts';
 import { describeError } from '../log.ts';
-import { step } from '../tasks/steps.ts';
+import { setWait, step } from '../tasks/steps.ts';
 import type { ReadBase } from './baseConfig.ts';
 import type { CheckCommit, Verdict } from './checkRun.ts';
 import type { ReadFlags } from './flags.ts';
@@ -33,9 +33,12 @@ export const reasonOf = ({ log }: Core, error: unknown, taskId: Id): string => {
   return `${error instanceof OrcError ? error.message : 'Something unexpected happened'}. The log of the app has the details`;
 };
 
-/** Checks the commit that a worker submitted. Can be repeated at any time: nothing counts before the last step. */
+/**
+ * Checks the commit that a worker submitted. Can be repeated at any time: nothing counts before the last step.
+ * Answers whether it has to wait for another computer, which is stored with the task then.
+ */
 export const createVerify = ({ core, git, readBase, readFlags, check, outcomes, review }: VerifyParts) =>
-  async function verify(taskId: Id, signal: AbortSignal): Promise<void> {
+  async function verify(taskId: Id, signal: AbortSignal): Promise<boolean> {
     const { store, clock } = core;
     const task = need(store.read.task(taskId), 'task');
     const project = needProject(store.read, task.projectId);
@@ -45,13 +48,13 @@ export const createVerify = ({ core, git, readBase, readFlags, check, outcomes, 
     if (headSha === null) {
       store.tx(w => {
         const now = need(w.task(taskId), 'task');
-        if (now.state !== 'verifying' || now.headSha !== null) return;
+        if (now.state !== 'verifying' || now.headSha !== null || !isDecidedHere(w, now.projectId)) return;
         const at = clock();
         // What an earlier result has left, such as a merge whose gates failed, says nothing about this one.
         step(w, taskId, { t: 'nothing_changed' }, at, { patch: { flags: [], mergeSha: null, mergeBaseSha: null, lastError: null } });
         review.openUnchanged(w, taskId, at);
       });
-      return;
+      return false;
     }
 
     let verdict: Verdict;
@@ -73,12 +76,12 @@ export const createVerify = ({ core, git, readBase, readFlags, check, outcomes, 
       if (!signal.aborted && mayPass(error)) throw error;
       verdict = signal.aborted ? { kind: 'aborted' } : { kind: 'unavailable', reason: `The checks can't run. ${reasonOf(core, error, taskId)}` };
     }
-    if (verdict.kind === 'aborted') return;
+    if (verdict.kind === 'aborted') return false;
 
-    store.tx(w => {
+    return store.tx(w => {
       const now = need(w.task(taskId), 'task');
-      // Cancelled in the meantime.
-      if (now.state !== 'verifying' || now.headSha !== headSha) return;
+      // Cancelled in the meantime, or another computer decides about the project by now.
+      if (now.state !== 'verifying' || now.headSha !== headSha || !isDecidedHere(w, now.projectId)) return false;
       const at = clock();
       const patch = flags ? { flags } : {};
       if (verdict.kind === 'passed' && found?.config) {
@@ -88,6 +91,9 @@ export const createVerify = ({ core, git, readBase, readFlags, check, outcomes, 
         outcomes.gatesFailed(w, now, { phase: 'verify', baseBranch, ...verdict }, at, patch);
       } else if (verdict.kind === 'unavailable') {
         outcomes.unavailable(w, now, verdict.reason, at, patch);
+      } else if (verdict.kind === 'waiting') {
+        setWait(w, taskId, [verdict.reason], verdict.reason.until, at);
       }
+      return verdict.kind === 'waiting';
     });
   };

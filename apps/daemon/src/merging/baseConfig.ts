@@ -1,6 +1,6 @@
 import type { Id, Sha } from '@orc/contracts';
 import type { Core } from '../core.ts';
-import { emitProject, needProject } from '../emit.ts';
+import { emitProject, isDecidedHere, needProject } from '../emit.ts';
 import { summaryOf, type ConfigReader, type ReadConfig } from '../projects/projectConfig.ts';
 
 /** The rules as they were at one commit of the base branch. */
@@ -15,7 +15,7 @@ export const createBaseReader =
     const found = await readConfig({ rootPath, baseBranch: base });
     const summary = JSON.stringify(summaryOf(found));
     store.tx(w => {
-      if (JSON.stringify(needProject(w, projectId).config) === summary) return;
+      if (JSON.stringify(needProject(w, projectId).config) === summary || !isDecidedHere(w, projectId)) return;
       w.updateProject(projectId, { config: summaryOf(found) });
       emitProject(w, projectId, clock());
     });

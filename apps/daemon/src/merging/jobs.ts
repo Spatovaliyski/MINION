@@ -52,7 +52,7 @@ interface Watched extends Job {
 export interface Jobs {
   of(taskId: Id): Job | undefined;
   all(): Job[];
-  /** `work` answers whether another step makes sense at once. */
+  /** `work` answers whether its tasks need no word about its end: another step makes sense at once, or they say why they wait. */
   begin(job: Omit<Job, 'taskIds' | 'isFixed' | 'stop'>, taskIds: readonly Id[], work: (job: Job, keep: (ids: readonly Id[]) => void) => Promise<boolean>): void;
   report: Report;
   /** Something about this task was stored, so its job goes on. */
@@ -68,7 +68,7 @@ const minutes = (ms: Ms): string => `${Math.max(1, Math.round(ms / 60_000))} min
 export const createJobs = (
   { clock, log }: Pick<Core, 'clock' | 'log'>,
   { tickMs, quietMs, graceMs, stopMs }: Timing,
-  /** `ended`: null when another step follows, or when the job was stopped on purpose. */
+  /** `ended`: null when `work` said so, or when the job was stopped on purpose. */
   hooks: { onEnd(ended: Ended | null): void; reasonOf(error: unknown, taskIds: readonly Id[]): string },
 ): Jobs => {
   const byTask = new Map<Id, Watched>();

@@ -1,6 +1,6 @@
 import { gateEvidence, stackOn, stackPart, wholeStack } from '@orc/core';
 import { CONFIG_FILE, type Id, type ProjectConfig, type ProjectRecord, type Sha, type TaskRecord } from '@orc/contracts';
-import { need } from '../emit.ts';
+import { isDecidedHere, need } from '../emit.ts';
 import { describeError } from '../log.ts';
 import { emitTask, step } from '../tasks/steps.ts';
 import { MAX_MOVES, type Merge, type MergeParts } from './merge.ts';
@@ -82,7 +82,7 @@ export const createStacks = (parts: MergeParts, merge: Merge): MergeSome => {
   const save = (tasks: readonly TaskRecord[], stack: readonly Placed[]): TaskRecord[] | null =>
     store.tx(w => {
       const at = clock();
-      if (stack.some(({ id }) => w.task(id)?.state !== 'merging')) return null;
+      if (stack.some(({ id }) => w.task(id)?.state !== 'merging') || !isDecidedHere(w, (tasks[0] as TaskRecord).projectId)) return null;
       const top = stack.length < 2 ? null : (stack.at(-1) as Placed).sha;
       for (const { id } of tasks) {
         const place = top === null ? undefined : stack.find(placed => placed.id === id);
@@ -115,7 +115,7 @@ export const createStacks = (parts: MergeParts, merge: Merge): MergeSome => {
    */
   const record = (tasks: readonly TaskRecord[], config: ProjectConfig, signal: AbortSignal): 'recorded' | 'dropped' | 'unchecked' =>
     store.tx(w => {
-      if (signal.aborted) return 'dropped';
+      if (signal.aborted || !isDecidedHere(w, (tasks[0] as TaskRecord).projectId)) return 'dropped';
       const at = clock();
       const top = tasks.at(-1) as TaskRecord;
       const sha = top.stackSha as Sha;
@@ -156,7 +156,7 @@ export const createStacks = (parts: MergeParts, merge: Merge): MergeSome => {
     const part = stackPart(stack, sha => {
       if (merge.failed.has(sha)) return 'failed';
       const { id } = stack.find(task => task.stackSha === sha) as TaskRecord;
-      const { passed, failed } = gateEvidence(config, sha, store.read.gateRuns({ taskId: id, sha }));
+      const { passed, failed } = gateEvidence(config, sha, store.read.gateRuns({ taskId: id, sha }), 'here');
       return passed ? 'passed' : failed.length > 0 ? 'failed' : null;
     });
     const chosen = stack.slice(0, part);
@@ -168,7 +168,7 @@ export const createStacks = (parts: MergeParts, merge: Merge): MergeSome => {
     const sha = stackSha as Sha;
     const priority = Math.max(...chosen.map(task => task.priority));
     const verdict = await check({ project, taskId, priority, phase: 'merge', sha, base: latest, config }, signal);
-    if (verdict.kind === 'aborted') return false;
+    if (verdict.kind === 'aborted' || verdict.kind === 'waiting') return false;
     if (verdict.kind !== 'passed') {
       merge.failed.set(sha, { projectId, verdict });
       return true;
@@ -182,7 +182,7 @@ export const createStacks = (parts: MergeParts, merge: Merge): MergeSome => {
 
   return async (projectId, tasks, keep, signal) => {
     const project = store.read.project(projectId);
-    if (!project || project.archivedAt !== null) return false;
+    if (!project || project.archivedAt !== null || !isDecidedHere(store.read, projectId)) return false;
     // After a crash, or when nobody could tell how the last step ended. All of them landed, or none.
     const [first] = tasks as [TaskRecord];
     if (first.mergeRecorded && first.stackTopSha !== null) {

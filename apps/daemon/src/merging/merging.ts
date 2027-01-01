@@ -3,6 +3,7 @@ import { clockTime } from '@orc/core';
 import type { Gates } from '@orc/gates';
 import type { CommittedFiles, Git } from '@orc/git';
 import type { Core } from '../core.ts';
+import { isDecidedHere, needMainProject, startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import type { ConfigReader } from '../projects/projectConfig.ts';
@@ -12,6 +13,7 @@ import { cut } from '../tasks/text.ts';
 import { createBaseReader } from './baseConfig.ts';
 import { createCheckoutWatch } from './checkoutWatch.ts';
 import { closeRun, createCheckRun } from './checkRun.ts';
+import { createChecks } from './checks.ts';
 import { createFlagReader } from './flags.ts';
 import { createFolders } from './folders.ts';
 import { createJobs, TIMING, type Ended, type Job, type Timing } from './jobs.ts';
@@ -26,6 +28,8 @@ import { named } from './texts.ts';
 import { createVerify, reasonOf } from './verify.ts';
 
 const CLEAN_LOGS_MS: Ms = 6 * 3_600_000;
+/** Until a check asks again whether the computer that may run it is there. */
+const REST_MS: Ms = 60_000;
 /** Of a title in the reason of another task. */
 const MAX_TITLE = 80;
 
@@ -92,7 +96,7 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
     git,
     readBase: createBaseReader(core, readConfig),
     readFlags: createFlagReader({ git, committed, gates }),
-    check: createCheckRun({ core, git, gates, folders, slots, report }),
+    check: createChecks(core, createCheckRun({ core, git, gates, folders, slots, report })),
     outcomes,
     review,
     setbacks,
@@ -104,10 +108,13 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
 
   /** When each merge was approved, for the order. After a restart, the database gives nearly the same. */
   const approvedAt = new Map<Id, Ms>();
+  /** Checks that wait for another computer, which their task says. */
+  const restUntil = new Map<Id, Ms>();
   let isQueued = false;
   let on = false;
   let timer: NodeJS.Timeout | undefined;
   let tidying: { since: Ms } | null = null;
+  /** What kept their merge is gone. After a start nobody knows, so trying again has to show it. */
   const cleared = new Set<Id>();
   let logsCleanedAt = -Infinity;
   let unsubscribe = () => {};
@@ -124,7 +131,8 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
 
   /** `tasks`: one to check, or all of a project that may merge now, in their order. */
   const begin = (projectId: Id, state: Job['state'], tasks: readonly TaskRecord[]): void => {
-    explain(new Map(tasks.map(task => [task, []])));
+    // One that waits for another computer may well go on waiting. It is cleared when its check begins.
+    explain(new Map(tasks.filter(({ id }) => !restUntil.has(id)).map(task => [task, []])));
     jobs.begin({ projectId, state }, tasks.map(({ id }) => id), async ({ stop: { signal } }, keep) => {
       if (state === 'merging') {
         const free = (ids: readonly Id[]): void => {
@@ -133,8 +141,13 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
         };
         return mergeSome(projectId, tasks, free, signal);
       }
-      for (const { id } of tasks) await verify(id, signal);
-      return false;
+      let isWaiting = false;
+      for (const { id } of tasks) {
+        if (!(await verify(id, signal))) continue;
+        restUntil.set(id, clock() + REST_MS);
+        isWaiting = true;
+      }
+      return isWaiting;
     });
   };
 
@@ -147,6 +160,13 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
         return task?.state === 'merging' && mayMerge(task, now);
       });
       if (free.length > 0 && free.length < taskIds.size) stop.abort(new OrcError('expired', 'One of the tasks has dropped out'));
+    }
+  };
+
+  /** Of a project that moves to another computer or has moved. Its tasks stay where they are, and a recorded merge is brought to its end. */
+  const dropMoved = (): void => {
+    for (const { projectId, stop } of jobs.all()) {
+      if (!startsHere(read, projectId)) stop.abort(new OrcError('expired', 'The project moves to another computer'));
     }
   };
 
@@ -166,7 +186,10 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
   const inOrder = (a: TaskRecord, b: TaskRecord): number =>
     progressOf(b) - progressOf(a) || b.priority - a.priority || approvalTime(a) - approvalTime(b) || a.createdAt - b.createdAt;
 
-  /** Runs that nobody works on: the app was ended, or their end could not be stored. They would keep their slot for good. */
+  /**
+   * Runs that nobody works on: the app was ended, or their end could not be stored. They would keep their slot for good,
+   * so this goes for every project, whichever computer decides about it.
+   */
   const endLostRuns = (): void => {
     const lost = read.runningGateRuns().filter(({ taskId }) => !jobs.of(taskId));
     if (lost.length > 0) store.tx(w => lost.forEach(({ id }) => closeRun(w, id, { status: 'aborted', exitCode: null }, clock())));
@@ -181,7 +204,8 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
       store.tx(w => {
         const silent = end.taskIds.flatMap(id => {
           const task = w.task(id);
-          return task?.state === end.state && !jobs.of(id) && !isKept(task, now) ? [task] : [];
+          // Another computer decides about it by now, so nothing is written. When it is back, it simply begins again.
+          return task?.state === end.state && isDecidedHere(w, task.projectId) && !jobs.of(id) && !isKept(task, now) ? [task] : [];
         });
         if (silent.length > 0) setbacks.add(w, silent, end.kind, end.reason, now);
       });
@@ -217,10 +241,21 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
     if (!reason && ready.length > 0) begin(projectId, 'merging', ready.sort(inOrder));
   };
 
+  const isResting = ({ id }: TaskRecord, now: Ms): boolean => {
+    const left = (restUntil.get(id) ?? 0) - now;
+    // More than it was given means that the clock has been set back.
+    return left > 0 && left <= REST_MS;
+  };
+
   const plan = (projectId: Id, now: Ms): void => {
+    if (!isDecidedHere(read, projectId)) return;
     const untold = new Set([...ended].flatMap(({ taskIds }) => taskIds));
     const tasks = read.tasks({ projectId, states: ['verifying', 'merging'] }).filter(({ id }) => !untold.has(id));
-    for (const task of tasks) if (task.state === 'verifying' && !jobs.of(task.id) && !isKept(task, now) && setbacks.retryAt(task, now) === null) begin(projectId, 'verifying', [task]);
+    if (!startsHere(read, projectId)) {
+      const why = read.schedulerInput(now, limits()).projects.get(projectId)?.block;
+      return explain(new Map(tasks.filter(task => !jobs.of(task.id)).map(task => [task, why && !isKept(task, now) ? [why] : []])));
+    }
+    for (const task of tasks) if (task.state === 'verifying' && !isResting(task, now) && !jobs.of(task.id) && !isKept(task, now) && setbacks.retryAt(task, now) === null) begin(projectId, 'verifying', [task]);
     planMerges(projectId, tasks.filter(({ state }) => state === 'merging'), now);
   };
 
@@ -238,10 +273,8 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
     };
     attempt(endLostRuns);
     attempt(() => settleEnded(now));
-    attempt(() => {
-      releaseBlocks([...cleared], now);
-      cleared.clear();
-    });
+    attempt(() => releaseCleared(now));
+    attempt(dropMoved);
     attempt(() => dropHeld(now));
     attempt(() => read.projects().forEach(({ id }) => attempt(() => plan(id, now))));
     attempt(slots.serve);
@@ -253,6 +286,11 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
     setImmediate(look);
   };
 
+  const goesOnHere = (taskId: Id): boolean => {
+    const task = read.task(taskId);
+    return task !== null && startsHere(read, task.projectId);
+  };
+
   const releaseBlocks = (taskIds: readonly Id[], now: Ms): void => {
     if (taskIds.length === 0) return;
     store.tx(w => {
@@ -262,12 +300,19 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
     });
   };
 
+  /** Those of a project that another computer decides about wait until it is back. */
+  const releaseCleared = (now: Ms): void => {
+    const free = [...cleared].filter(goesOnHere);
+    releaseBlocks(free, now);
+    free.forEach(id => cleared.delete(id));
+  };
+
   /** What the owner has cleared up. Without waiting for it in `tick`: one that never answers must not keep everything else. */
   const tidy = (now: Ms): void => {
     if (tidying && Math.abs(now - tidying.since) < timing.stopMs) return;
     const mine = (tidying = { since: now });
     void watch
-      .cleared()
+      .cleared(goesOnHere)
       .then(ids => {
         ids.forEach(id => cleared.add(id));
         kick();
@@ -304,6 +349,7 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
     pause: taskId => {
       const paused = store.tx(w => {
         const { projectId, state, mergeRecorded } = needTask(w, taskId);
+        needMainProject(w, projectId);
         if (state !== 'verifying' && (state !== 'merging' || mergeRecorded)) return false;
         const at = clock();
         if (!w.activeHolds({ taskId }, at).some(hold => hold.taskId === taskId && hold.kind === 'owner_paused')) {
@@ -317,6 +363,7 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
     },
     retry: (w, taskId, at) => {
       const { projectId, state, stackTopSha } = needTask(w, taskId);
+      needMainProject(w, projectId);
       if (state !== 'merging') throw new OrcError('illegal_transition', 'Only a merge that waits can be tried again');
       // Those that were checked together with it wait for the same, and can only land together.
       const same = stackTopSha === null ? [] : w.tasks({ projectId, states: ['merging'] }).filter(task => task.stackTopSha === stackTopSha);
@@ -333,10 +380,11 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
     start: () => {
       endLostRuns();
       folders.start();
-      // What was in the way isn't known any more. Trying again shows it.
       const now = clock();
-      const merging = read.tasks({ states: ['merging'] });
-      releaseBlocks(merging.filter(({ id }) => read.activeHolds({ taskId: id }, now).some(hold => hold.kind === 'base_blocked' && hold.expiresAt === null)).map(({ id }) => id), now);
+      for (const { id } of read.tasks({ states: ['merging'] })) {
+        if (read.activeHolds({ taskId: id }, now).some(hold => hold.kind === 'base_blocked' && hold.expiresAt === null)) cleared.add(id);
+      }
+      releaseCleared(now);
       on = true;
       unsubscribe = store.subscribe(events => {
         for (const event of events) {
@@ -349,6 +397,9 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
           }
           if (event.type === 'task.updated') jobs.heard(event.payload.task.id);
           if (event.type === 'gate.started' || event.type === 'gate.finished') jobs.heard(event.payload.run.taskId);
+          // The owner may have let it go on here, so its checks need no other computer any more.
+          if (event.type === 'task.updated' && event.payload.task.makers !== undefined) restUntil.delete(event.payload.task.id);
+          if (event.type === 'hold.released' || event.type === 'approval.resolved') restUntil.clear();
           if (event.type === 'project.removed') {
             for (const job of jobs.all()) if (job.projectId === event.payload.projectId) job.stop.abort(new OrcError('expired', 'The project was removed'));
           }

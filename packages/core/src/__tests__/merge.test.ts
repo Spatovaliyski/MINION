@@ -31,7 +31,7 @@ describe('gatesOf', () => {
 
 describe('gateEvidence', () => {
   it('passes with a pass for every gate, whichever phase it came from', () => {
-    expect(gateEvidence(config, B, [run('types', { phase: 'verify' }), run('unit')]).passed).toBe(true);
+    expect(gateEvidence(config, B, [run('types', { phase: 'verify' }), run('unit')], 'any').passed).toBe(true);
   });
 
   it.each([
@@ -43,16 +43,25 @@ describe('gateEvidence', () => {
     ['a timeout', { status: 'timeout', exitCode: null }, 'failed'],
     ['a pass without exit code 0', { exitCode: null }, 'failed'],
   ] as const)('does not accept %s', (_, patch, where) => {
-    const evidence = gateEvidence(config, B, [run('types'), run('unit', patch)]);
+    const evidence = gateEvidence(config, B, [run('types'), run('unit', patch)], 'any');
     expect(evidence.passed).toBe(false);
     expect(evidence[where]).toEqual(['unit']);
   });
 
   it('lets the newest finished or running attempt decide', () => {
     const failed = run('unit', { status: 'failed', exitCode: 1, startedAt: 300 });
-    expect(gateEvidence(config, B, [failed, ...passed]).failed).toEqual(['unit']);
-    expect(gateEvidence(config, B, [failed, run('types'), run('unit', { startedAt: 400 })]).passed).toBe(true);
-    expect(gateEvidence(config, B, [...passed, run('unit', { status: 'aborted', exitCode: null, startedAt: 500 })]).passed).toBe(true);
+    expect(gateEvidence(config, B, [failed, ...passed], 'any').failed).toEqual(['unit']);
+    expect(gateEvidence(config, B, [failed, run('types'), run('unit', { startedAt: 400 })], 'any').passed).toBe(true);
+    expect(gateEvidence(config, B, [...passed, run('unit', { status: 'aborted', exitCode: null, startedAt: 500 })], 'any').passed).toBe(true);
+  });
+
+  it('leaves out what another computer says when only runs here count, also before it looks for the newest', () => {
+    const there = run('unit', { machineId: 'mac', startedAt: 9_000 });
+    expect(gateEvidence(config, B, [run('types'), there], 'any').passed).toBe(true);
+    expect(gateEvidence(config, B, [run('types'), there], 'here')).toMatchObject({ passed: false, missing: ['unit'] });
+    expect(gateEvidence(config, B, [run('types'), run('unit', { status: 'failed', exitCode: 1 }), there], 'here').failed).toEqual(['unit']);
+    const failedThere = { ...there, status: 'failed', exitCode: 1 } as const;
+    expect(gateEvidence(config, B, [...passed, failedThere], 'here').passed).toBe(true);
   });
 });
 
@@ -71,16 +80,24 @@ describe('mergeApprover', () => {
     ['auto', gates, flag('tests_removed'), 'nobody'],
     ['lead', gates, flag('tests_skipped'), 'lead'],
   ] as const)('%s, gates %o, flags %o: %s', (policy, someGates, flags, who) =>
-    expect(mergeApprover({ policy, gates: someGates, flags, isOwners: false })).toBe(who),
+    expect(mergeApprover({ policy, gates: someGates, flags, isOwners: false, makers: [] })).toBe(who),
   );
 
   it.each(['manual', 'lead', 'auto'] as const)('%s: the owner decides about the work of a role that reports to them', policy =>
-    expect(mergeApprover({ policy, gates, flags: [], isOwners: true })).toBe('owner'),
+    expect(mergeApprover({ policy, gates, flags: [], isOwners: true, makers: [] })).toBe('owner'),
+  );
+
+  it.each([
+    ['manual', 'owner'],
+    ['lead', 'lead'],
+    ['auto', 'owner'],
+  ] as const)('%s: work of another computer never goes without an approval: %s', (policy, who) =>
+    expect(mergeApprover({ policy, gates, flags: [], isOwners: false, makers: ['mac'] })).toBe(who),
   );
 });
 
 describe('canMerge', () => {
-  const input = { state: 'merging', policy: 'manual', flags: [], isOwners: false, config, headSha: A, mergeSha: B, ownerApprovedSha: A, runs: passed } as const;
+  const input = { state: 'merging', policy: 'manual', flags: [], isOwners: false, makers: [], config, headSha: A, mergeSha: B, ownerApprovedSha: A, runs: passed } as const;
 
   it('merges an approved head whose merge result passed', () => expect(canMerge(input)).toEqual({ ok: true }));
 
@@ -108,6 +125,14 @@ describe('canMerge', () => {
     const own = { ...input, policy: 'auto', isOwners: true, ownerApprovedSha: null } as const;
     expect(canMerge(own)).toEqual({ ok: false, blockers: [{ code: 'owner_approval' }] });
     expect(canMerge({ ...own, ownerApprovedSha: A })).toEqual({ ok: true });
+  });
+
+  it('does not accept a pass of another computer, and asks the owner about its work', () => {
+    const there = { ...input, runs: [run('types'), run('unit', { machineId: 'mac' })] };
+    expect(canMerge(there)).toMatchObject({ ok: false, blockers: [{ code: 'gates', evidence: { missing: ['unit'] } }] });
+    const made = { ...input, policy: 'auto', makers: ['mac'], ownerApprovedSha: null } as const;
+    expect(canMerge(made)).toEqual({ ok: false, blockers: [{ code: 'owner_approval' }] });
+    expect(canMerge({ ...made, ownerApprovedSha: A })).toEqual({ ok: true });
   });
 
   it('works only in merging', () => {
@@ -153,7 +178,7 @@ describe('canMerge', () => {
           if (s.do === 'commit' && !task.mergeRecorded) mergeSha = s.sha;
           if (s.do === 'config' && !task.mergeRecorded) current = { hash: s.hash, gates: s.gates.map(name => ({ name })) };
           if (s.do === 'merge') {
-            const verdict = canMerge({ state: task.state, policy, flags: [], isOwners: false, config: current, headSha: A, mergeSha, ownerApprovedSha, runs });
+            const verdict = canMerge({ state: task.state, policy, flags: [], isOwners: false, makers: [], config: current, headSha: A, mergeSha, ownerApprovedSha, runs });
             if (!verdict.ok) continue;
             for (const gate of current.gates) {
               const last = runs.findLast(r => r.gate === gate.name && r.sha === mergeSha && r.configHash === current.hash && r.status !== 'aborted');

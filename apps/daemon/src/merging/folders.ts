@@ -3,6 +3,7 @@ import path from 'node:path';
 import { OrcError, type Id, type Ms, type Sha, type TaskState } from '@orc/contracts';
 import { worktreeDir, type Git } from '@orc/git';
 import type { Core } from '../core.ts';
+import { isDecidedHere } from '../emit.ts';
 import { describeError } from '../log.ts';
 import { emitTask } from '../tasks/steps.ts';
 
@@ -110,6 +111,8 @@ export const createFolders = (core: Core, git: Git): Folders => {
       const task = store.read.task(taskId);
       const project = task && store.read.project(task.projectId);
       if (!project || !FINISHED.includes(task.state) || task.worktree === null) return true;
+      // Here the project can only be read. Looked at again, because it may come back.
+      if (!isDecidedHere(store.read, project.id)) return false;
       const { removed, dirty } = await git.removeWorktree(project.rootPath, task.worktree);
       if (dirty) {
         log('warn', 'The folder of a finished task was kept, because it has uncommitted changes', { taskId, dir: task.worktree });

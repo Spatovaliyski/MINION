@@ -1,7 +1,7 @@
 import { mergeApprover } from '@orc/core';
 import { MAX_CORRECTIVE_PASSES, OrcError, REVIEW_KEY, taskAddress, type ApprovalRecord, type Id, type Ms, type ProjectConfig, type PushChoice, type Sha, type TaskRecord, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
-import { need, needProject } from '../emit.ts';
+import { need, needMainProject, needProject } from '../emit.ts';
 import type { Handler } from '../http/routes.ts';
 import { post } from '../tasks/post.ts';
 import { emitTask, hasUnread, isReviewedByOwner, needTask, step, tellLead, withdrawReview } from '../tasks/steps.ts';
@@ -185,7 +185,7 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
     if (state === 'review' && (headSha === null || isOwners)) return pass(w, task, why, at);
     const { mergePolicy: policy, config } = needProject(w, task.projectId);
     const isNo = headSha !== null && isDeclined(w, id, headSha);
-    const approver = isNo ? 'owner' : mergeApprover({ policy, gates: config.gates, flags: task.flags, isOwners });
+    const approver = isNo ? 'owner' : mergeApprover({ policy, gates: config.gates, flags: task.flags, makers: task.makers, isOwners });
     // A merge that is under way looks at this again before its last step. One that stopped there to ask goes on.
     if (state === 'merging') return void (approver !== 'owner' && expire(w, id, at));
     if (approver === 'nobody') {
@@ -214,7 +214,7 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
         return;
       }
       const declined = isDeclined(w, taskId, headSha);
-      const approver = declined ? 'owner' : mergeApprover({ policy, gates: config.gates, flags: task.flags, isOwners: false });
+      const approver = declined ? 'owner' : mergeApprover({ policy, gates: config.gates, flags: task.flags, makers: task.makers, isOwners: false });
       if (approver === 'nobody' || w.mergeApproval(taskId, headSha)) return startMerge(w, taskId, at);
       if (declined) showDeclined(w, taskId, at);
       const runs = w.gateRuns({ taskId, sha: headSha, configHash: config.hash });
@@ -224,10 +224,10 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
     openUnchanged,
     openReport,
     recommend: (w, task, headSha, note, at) => {
+      const { mergePolicy: policy, config } = needMainProject(w, task.projectId);
       requireReview(task, headSha);
       if (isDeclined(w, task.id, headSha)) throw new OrcError('rule_broken', 'The owner declined the merge of this commit. It waits until the owner says what should be different or cancels it');
-      const { mergePolicy: policy, config } = needProject(w, task.projectId);
-      if (mergeApprover({ policy, gates: config.gates, flags: task.flags, isOwners: isReviewedByOwner(w, task) }) === 'owner' && !w.mergeApproval(task.id, headSha)) {
+      if (mergeApprover({ policy, gates: config.gates, flags: task.flags, makers: task.makers, isOwners: isReviewedByOwner(w, task) }) === 'owner' && !w.mergeApproval(task.id, headSha)) {
         requestFor(w, task, headSha, note, at);
         // One that came during this very turn would wake the Manager for the same commit again.
         withdrawReview(w, task, at);
@@ -240,6 +240,7 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
     chosen,
     approve: (w, taskId, headSha, at, push) => {
       const task = needTask(w, taskId);
+      needMainProject(w, task.projectId);
       if (task.state === 'merging') {
         requireHead(task, headSha);
         const [asked] = pending(w, taskId);
@@ -255,8 +256,9 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
     ask: (w, task, headSha, at) => void requestFor(w, task, headSha, null, at),
     sendBack,
     requestChanges: (w, taskId, by, text, at) => {
-      const goesBack = sendBack(w, taskId, by, at);
       const { projectId } = needTask(w, taskId);
+      needMainProject(w, projectId);
+      const goesBack = sendBack(w, taskId, by, at);
       // Also without a pass left: the worker needs it as soon as the owner lets the task go on.
       post(w, newId, { key: `changes:${newId()}`, projectId, taskId, sender: by, recipient: taskAddress(taskId), body: text, wakes: true }, at);
       return goesBack;
@@ -273,7 +275,7 @@ export const createReview = ({ store, clock, newId }: Core): Review => {
         return turnApproval(request, visitor);
       }
       if (body.remember) throw new OrcError('rule_broken', 'Only a command can be allowed for good, not a merge');
-      needProject(store.read, approval.projectId);
+      needMainProject(store.read, approval.projectId);
       if (approval.status !== 'pending') throw new OrcError('expired', NO_LONGER);
       if (body.headSha !== detail.headSha) throw new OrcError('stale', 'This request is about another commit than the one you saw', { headSha: detail.headSha });
       store.tx(w => {
