@@ -30,7 +30,7 @@ const view = (o: Partial<StorageView> = {}): StorageView => ({
 
 const settings = (diskLimitGb: number | null): Settings => ({
   general: { workerSlots: null, leadSlots: 2, sessionAffinityMinutes: 30, keepAwake: true, diskLimitGb },
-  machine: { programs: { git: null, claude: null, codex: null, tailscale: null }, allowedHosts: [], worktreesDir: null, phoneAccess: false, homeNetwork: false },
+  machine: { programs: { git: null, claude: null, codex: null, tailscale: null }, allowedHosts: [], worktreesDir: null, phoneAccess: false, homeNetwork: false, link: false, linkSlots: 1 },
 });
 
 const open = async (answers: Answers = {}) => {

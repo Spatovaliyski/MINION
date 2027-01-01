@@ -21,15 +21,15 @@ export const noteSchema = z
     author: z.discriminatedUnion('by', [
       z.object({ by: z.literal('owner') }),
       /** The role's title when it was written, so a later rename or removal doesn't change history. */
-      z.object({ by: z.literal('agent'), role: z.string(), projectId: idSchema, taskId: idSchema.nullable() }),
+      z.object({ by: z.literal('agent'), role: z.string(), projectId: idSchema, taskId: idSchema.nullable(), /** It worked on that helper. Left out: here. */ machineId: idSchema.optional() }),
     ]),
     pinned: z.boolean(),
-    /** False only for an agent's proposal for all projects. No agent sees it before the owner approves. */
+    /** False only for an agent's proposal for all projects, and for what an agent on a helper noted. No agent sees it before the owner approves. */
     approved: z.boolean(),
     createdAt: msSchema,
     updatedAt: msSchema,
   })
-  .refine(note => note.approved || (note.projectId === null && note.author.by === 'agent'), {
-    message: 'Only a proposal for all projects waits for approval',
+  .refine(note => note.approved || (note.author.by === 'agent' && (note.projectId === null || note.author.machineId !== undefined)), {
+    message: 'Only a proposal for all projects, or a note from a helper, waits for approval',
   });
 export type Note = z.infer<typeof noteSchema>;

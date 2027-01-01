@@ -29,6 +29,7 @@ import {
 import { approvalViewSchema } from './approval.ts';
 import { brainStatusSchema } from './brain.ts';
 import { reviewFlagSchema } from './gates.ts';
+import { projectHelperSchema, projectMainSchema } from './link.ts';
 import { installableSchema, packageSchema } from './installing.ts';
 import { handoffSchema } from './handoff.ts';
 import { modelInfoSchema, turnSetupSchema } from './models.ts';
@@ -85,6 +86,12 @@ export const projectViewSchema = z.object({
   progress: z.object({ merged: z.number().int(), total: z.number().int() }),
   /** The goal that came to its end last, by the id of its message. Null before the first one. See `Writer.finishGoals`. */
   doneGoalId: idSchema.nullable(),
+  /** Which computer decides. Left out: this one, and it always did. */
+  main: projectMainSchema.optional(),
+  /** Those that may work for this project. Left out: none. */
+  helpers: z.array(projectHelperSchema).optional(),
+  /** The checks that helpers may run, by name. Left out: DEFAULT_HELPER_GATES, as far as the project has them. */
+  helperGates: z.array(z.string()).optional(),
 });
 export type ProjectView = z.infer<typeof projectViewSchema>;
 
@@ -146,7 +153,7 @@ export const taskViewSchema = z.object({
   stackBaseSha: shaSchema.nullable(),
   stackTopSha: shaSchema.nullable(),
   flags: z.array(reviewFlagSchema),
-  /** Why it isn't running. Empty unless the state is `ready`. */
+  /** Why it isn't running. Empty unless the state is `ready`, or `verifying` while its checks have to wait for a helper. */
   wait: z.array(waitReasonSchema),
   waitUntil: msSchema.nullable(),
   /** The open session and its account. Null before the first turn and after the last. */
@@ -158,6 +165,10 @@ export const taskViewSchema = z.object({
   lastError: z.string().nullable(),
   /** All turns of its workers together, without those that reported nothing. Null while none has. */
   usage: tokenUseSchema.nullable(),
+  /** The helper that has its folder and conversation. Left out: this computer, or nobody yet. */
+  machineId: idSchema.optional(),
+  /** The helpers that made commits of it. Left out: all of it was made here. Until it is approved, its code runs on none but them. */
+  makers: z.array(idSchema).optional(),
   createdAt: msSchema,
   updatedAt: msSchema,
 });
@@ -269,6 +280,8 @@ export const gateRunViewSchema = z
     exitCode: z.number().int().nullable(),
     startedAt: msSchema,
     endedAt: msSchema.nullable(),
+    /** The helper that says so. Proves nothing for a merge. Left out: it ran on this computer. */
+    machineId: idSchema.optional(),
   })
   .refine(run => run.status !== 'passed' || run.exitCode === 0, { message: 'Only exit code 0 is a pass' });
 export type GateRunView = z.infer<typeof gateRunViewSchema>;

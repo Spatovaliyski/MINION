@@ -36,5 +36,8 @@ export * from './brain.ts';
 export * from './memory.ts';
 export * from './phone.ts';
 export * from './home.ts';
+export * from './link.ts';
+export * from './linkMessages.ts';
+export * from './handover.ts';
 export * from './installing.ts';
 export * from './desktop.ts';

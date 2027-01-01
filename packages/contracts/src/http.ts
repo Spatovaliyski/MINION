@@ -21,6 +21,19 @@ import { diffPageSchema } from './git.ts';
 import { installableSchema, installSchema } from './installing.ts';
 import { projectConfigSchema, reviewFlagSchema } from './gates.ts';
 import { GATE_TAIL_LINES, MAX_PICTURES, OWNER_TESTING_DEFAULT_MINUTES, OWNER_TESTING_MAX_MINUTES, TASK_BRIEF_MAX_CHARS, TIMELINE_PAGE_DEFAULT, TIMELINE_PAGE_MAX } from './limits.ts';
+import { handoverReviewSchema } from './handover.ts';
+import {
+  findingSchema,
+  handoverViewSchema,
+  lendingSchema,
+  linkAddressSchema,
+  linkCodeSchema,
+  linkPairingSchema,
+  linkStateSchema,
+  machineViewSchema,
+  pairingNumberSchema,
+  projectHelperSchema,
+} from './link.ts';
 import { noteSchema, noteTextSchema } from './memory.ts';
 import { effortSchema } from './models.ts';
 import { homeNetworkSchema, homePairingSchema, typedCodeSchema } from './home.ts';
@@ -611,6 +624,143 @@ export const routes = {
 
   /** Withdraws the code that was not used yet. */
   cancelHomePairing: route({ method: 'DELETE', path: '/api/home-network/pairing', access: 'local', response: ok }),
+
+  // Linked computers --------------------------------------------------------
+  // `unavailable` while LINK_ENABLED is false. These are for the page of this computer. A linked one can call none of them, see `linkMessages`.
+  linkState: route({ method: 'GET', path: '/api/link', access: 'device', response: linkStateSchema }),
+  /** Opens the port for linked computers. Makes the key of this one the first time. Repeat it after `failed`. */
+  turnOnLink: route({ method: 'POST', path: '/api/link', access: 'local', response: linkStateSchema }),
+  /** Closes the port and ends what runs here for others. The linked computers stay linked. */
+  turnOffLink: route({ method: 'DELETE', path: '/api/link', access: 'local', response: linkStateSchema }),
+  /** A new key for this computer. Ends every link, and each one has to be paired again. */
+  renewLinkIdentity: route({ method: 'POST', path: '/api/link/identity', access: 'local', response: linkStateSchema }),
+  /** The one that is going on, or how the latest one ended. Null when there is none. */
+  linkPairing: route({ method: 'GET', path: '/api/link/pairing', access: 'local', response: z.object({ pairing: linkPairingSchema.nullable() }) }),
+  /** A code to type on the other computer. `rule_broken` while the link is off, `busy` while another pairing goes on. */
+  createLinkPairing: route({ method: 'POST', path: '/api/link/pairing', access: 'local', response: linkPairingSchema }),
+  /** Withdraws the code, or ends the pairing on both sides. */
+  cancelLinkPairing: route({ method: 'DELETE', path: '/api/link/pairing', access: 'local', response: ok }),
+  /** Dials once and never again by itself. How it goes on comes from `linkPairing`. */
+  joinLink: route({
+    method: 'POST',
+    path: '/api/link/join',
+    access: 'local',
+    body: z.strictObject({ address: linkAddressSchema, code: linkCodeSchema }),
+    response: linkPairingSchema,
+  }),
+  /** With `number` where the code was typed: what the other screen shows. Without it on the other computer, and only after that. `conflict` otherwise. */
+  confirmLinkPairing: route({
+    method: 'POST',
+    path: '/api/link/pairing/confirm',
+    access: 'local',
+    body: z.strictObject({ number: pairingNumberSchema.optional() }),
+    response: linkPairingSchema,
+  }),
+  /** "The numbers differ", or "that isn't my computer". */
+  rejectLinkPairing: route({ method: 'POST', path: '/api/link/pairing/reject', access: 'local', response: ok }),
+  /** Looks for LINK_FIND_MS in the home network for computers that show a code. Connects to none of them. */
+  findMachines: route({ method: 'POST', path: '/api/link/find', access: 'local', response: findingSchema }),
+  foundMachines: route({ method: 'GET', path: '/api/link/find', access: 'local', response: findingSchema }),
+  /** At once, from either side: ends the jobs of both directions and deletes what is here of its projects. `conflict` while a handover to it can't be undone. */
+  unlinkMachine: route({ method: 'DELETE', path: '/api/machines/:id', access: 'local', params: byId, response: ok }),
+  /**
+   * What this computer does for that one. Replaces all of it, and ends running jobs that it no longer covers.
+   * `severalMains`: the owner knows that programs of one main can read and change the projects of the others here.
+   * `rule_broken` without it when this lends to a second one.
+   */
+  setLending: route({
+    method: 'PUT',
+    path: '/api/machines/:id/lending',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ lending: lendingSchema, severalMains: z.literal(true).optional() }),
+    response: machineViewSchema,
+  }),
+  /** Deletes what this computer keeps of a project of that main. `busy` while a job uses it. */
+  deleteProjectCopy: route({
+    method: 'DELETE',
+    path: '/api/machines/:id/copies/:projectId',
+    access: 'local',
+    params: z.object({ id: idSchema, projectId: idSchema }),
+    response: ok,
+  }),
+  /**
+   * The helpers of a project, all of them, and which checks they may run. One that is left out deletes its copy.
+   * `helperGates` null: DEFAULT_HELPER_GATES. `rule_broken` for a project that this computer isn't the main of.
+   */
+  setProjectMachines: route({
+    method: 'PUT',
+    path: '/api/projects/:id/machines',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({
+      helpers: z
+        .array(projectHelperSchema)
+        .max(50)
+        .refine(all => new Set(all.map(({ machineId }) => machineId)).size === all.length, 'Every computer only once'),
+      helperGates: z.array(z.string().min(1).max(40)).max(20).nullable(),
+    }),
+    response: projectViewSchema,
+  }),
+  /**
+   * Goes on here with the commits of a helper that is gone. From then on they run on this computer without an approval, so it
+   * is for the commit that was shown: `stale` for another one. `conflict` for a task that doesn't wait for this.
+   */
+  continueHere: route({
+    method: 'POST',
+    path: '/api/tasks/:id/continue-here',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ headSha: shaSchema }),
+    response: taskViewSchema,
+  }),
+  /** Those that are going on, and the latest one of each project. */
+  listHandovers: route({ method: 'GET', path: '/api/handovers', access: 'device', response: z.object({ handovers: z.array(handoverViewSchema) }) }),
+  /** Offers the project to a linked computer as its new main. */
+  proposeHandover: route({
+    method: 'POST',
+    path: '/api/projects/:id/handover',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ machineId: idSchema }),
+    response: handoverViewSchema,
+  }),
+  /** On the new main. An empty folder, or a clone of the project without changes of its own. */
+  acceptHandover: route({
+    method: 'POST',
+    path: '/api/handovers/:id/accept',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ rootPath: z.string().trim().min(1).max(1000) }),
+    response: handoverViewSchema,
+  }),
+  /** On either side, also to refuse it. `conflict` once `canCancelHandover` says no. */
+  cancelHandover: route({ method: 'POST', path: '/api/handovers/:id/cancel', access: 'local', params: byId, response: handoverViewSchema }),
+  /** What came along with an arrived project. */
+  reviewHandover: route({ method: 'GET', path: '/api/handovers/:id/review', access: 'local', params: byId, response: handoverReviewSchema }),
+  /** The owner has looked at it. From now on the project may run here. */
+  confirmHandover: route({ method: 'POST', path: '/api/handovers/:id/confirm', access: 'local', params: byId, response: projectViewSchema }),
+  /**
+   * Makes this computer the main again although the other one has the project. Only after unlinking that one, and only when it never
+   * runs again: otherwise both would merge and push. `name`: that of the project, typed by the owner.
+   */
+  recoverMain: route({
+    method: 'POST',
+    path: '/api/projects/:id/recover-main',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ name: nameSchema }),
+    response: projectViewSchema,
+  }),
+  /** Ends a `main_conflict`. The chosen computer goes on, and the other one keeps a copy to read. */
+  chooseMain: route({
+    method: 'POST',
+    path: '/api/projects/:id/main',
+    access: 'local',
+    params: byId,
+    body: z.strictObject({ main: z.enum(['here', 'there']) }),
+    response: projectViewSchema,
+  }),
 
   // Lead and conversation ---------------------------------------------------
   /** A repeated key returns the first message. */

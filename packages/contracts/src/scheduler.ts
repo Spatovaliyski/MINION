@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import type { HoldKind, Ms, RoleAccess, TaskState } from './common.ts';
+import type { HoldKind, Ms, RoleAccess, TaskKind, TaskState } from './common.ts';
 import { idSchema, msSchema, type Id } from './common.ts';
+import type { Offer } from './link.ts';
 import type { QuotaReading } from './quota.ts';
 
 export const waitCodeSchema = z.enum([
@@ -30,6 +31,16 @@ export const waitCodeSchema = z.enum([
   'resources',
   /** Another merge or another exclusive gate comes first. */
   'queue',
+  /** It has to go on, or be checked, on a helper that isn't there now. */
+  'machine_offline',
+  /** No account of the role is signed in on the helper. */
+  'machine_account',
+  /** Its helper is gone for good, and its commits are not approved. It waits for a helper that may go on with them, or for `continueHere`. */
+  'machine_lost',
+  /** The project is moving to another main. */
+  'handover',
+  /** Two computers claim to be the main. The owner chooses. */
+  'main_conflict',
 ]);
 export type WaitCode = z.infer<typeof waitCodeSchema>;
 
@@ -41,6 +52,7 @@ export const waitReasonSchema = z.object({
   until: msSchema.nullable(),
   accountId: idSchema.optional(),
   holdId: idSchema.optional(),
+  machineId: idSchema.optional(),
   taskIds: z.array(idSchema).optional(),
 });
 export type WaitReason = z.infer<typeof waitReasonSchema>;
@@ -65,6 +77,19 @@ export interface AccountState {
   /** When a used-up monthly budget starts again: the first of next month, UTC. Null while there is budget or none is set. */
   budgetBlockedUntil: Ms | null;
   limitedUntil: Ms | null;
+}
+
+/** A helper that is connected and runs the same version. What it reports counts only for work on it. */
+export interface HelperState {
+  /** For the text of a wait reason. */
+  name: string;
+  /** What it lends this computer, with the slots that are free. */
+  offer: Offer;
+  /**
+   * By the id of the account here with the same sign-in. `readings`, `limitedUntil` and the budget are the worse of both. `running`
+   * counts the turns on all computers, because `maxParallel` is for the account as a whole.
+   */
+  accounts: ReadonlyMap<Id, AccountState>;
 }
 
 /** A project has one conversation per role, so its id has to name both. No id contains a slash. */
@@ -105,6 +130,17 @@ export interface Candidate {
   /** Active ones for this task plus project-wide ones. Project-wide holds never stop the lead. */
   holds: { id: Id; kind: HoldKind; reason: string; expiresAt: Ms | null }[];
   unmergedDeps: { id: Id; title: string; state: TaskState }[];
+  /** Of a task. Left out: nothing of it can go to a helper. */
+  kind?: TaskKind;
+  /** The role of a task, which a helper may lend for or not. */
+  role?: string;
+  /** The helper that has its folder and conversation. It runs there or waits. Left out: it has none. */
+  machineId?: Id;
+  /**
+   * The helpers whose commits it has, while nobody has approved them. Then it never runs here, and on another helper
+   * only with `Offer.foreign`. Left out: none, or the owner chose `continueHere`.
+   */
+  makers?: readonly Id[];
 }
 
 export interface SchedulerInput {
@@ -116,7 +152,18 @@ export interface SchedulerInput {
    * the fewest, then to the one whose next task has waited longer. Priorities only decide which
    * task of a project is the next one; they never compare projects.
    */
-  projects: ReadonlyMap<Id, { turnsLeft: number; capResetsAt: Ms | null; workersRunning: number }>;
+  projects: ReadonlyMap<
+    Id,
+    {
+      turnsLeft: number;
+      capResetsAt: Ms | null;
+      workersRunning: number;
+      /** The helpers it is shared with. Left out: none. */
+      helpers?: readonly Id[];
+      /** `handover` or `main_conflict`: nothing of it starts, its Manager included. */
+      block?: WaitReason | null;
+    }
+  >;
   /**
    * Separate lanes, so workers can never take the lead's slot. Every `running` task uses a worker
    * slot, also before its turn starts, and so does every running gate.
@@ -125,6 +172,8 @@ export interface SchedulerInput {
    * a team stands for the lead there, so it is none of them.
    */
   slots: { lead: { total: number; inUse: number; advisers: number }; worker: { total: number; inUse: number } };
+  /** Helpers that can take work now. Left out: none, so everything runs here. */
+  machines?: ReadonlyMap<Id, HelperState>;
   /** Low disk or memory. Stops new turns, never running ones. */
   resourceBlock: WaitReason | null;
   sessionAffinityMs: Ms;
@@ -133,7 +182,7 @@ export interface SchedulerInput {
 
 /** Not called Pick, which would hide TypeScript's own type. */
 export type ScheduleResult =
-  | { kind: 'run'; lane: Candidate['lane']; id: Id; accountId: Id }
+  | { kind: 'run'; lane: Candidate['lane']; id: Id; accountId: Id; /** The helper that runs it. Left out: this computer. */ machineId?: Id }
   /** `until` is the earliest moment worth looking again; null means only an event can change it. */
   | { kind: 'wait'; lane: Candidate['lane']; id: Id; reasons: WaitReason[]; until: Ms | null };
 

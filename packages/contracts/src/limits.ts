@@ -185,3 +185,36 @@ export const MIN_PROGRAM_VERSION: Record<ProviderId, string> = { claude: '2.1.32
 
 /** Of a task that the owner or the Manager writes. */
 export const TASK_BRIEF_MAX_CHARS = 20_000;
+
+// Linked computers --------------------------------------------------------
+
+/** A helper that is silent for longer has lost its work, such as a laptop with a closed lid. */
+export const HELPER_GRACE_MS = 5 * MINUTE;
+/** A helper that answers no offer of work in this time doesn't get it. */
+export const LINK_ANSWER_MS = 15 * SECOND;
+/** One JSON message. Nothing longer is read, and no memory is set aside for an announced length. */
+export const LINK_MAX_FRAME_BYTES = 1024 ** 2;
+/** One piece of a pack, a picture, a log or a file. */
+export const LINK_MAX_BINARY_BYTES = 256 * 1024;
+/** What an agent can make a helper send at once: a question to the owner, or the call of a tool. */
+export const LINK_MAX_ASK_BYTES = 256 * 1024;
+/** From the main: a whole project with its history. */
+export const LINK_MAX_PACK_BYTES = 2 * GB;
+/** From a helper: the work of one job. */
+export const LINK_MAX_RETURNED_PACK_BYTES = 256 * 1024 ** 2;
+export const LINK_MAX_RETURNED_COMMITS = 500;
+export const LINK_MAX_LOG_BYTES = 5 * 1024 ** 2;
+/** Of all rows of a project that moves to another main. */
+export const HANDOVER_MAX_ROWS_BYTES = GB;
+/** Nobody has accepted it by then. */
+export const HANDOVER_PROPOSAL_MS = 10 * MINUTE;
+/** What a helper keeps of a project after it last heard from the main. */
+export const KEEP_PROJECT_COPY_MS = 14 * 24 * HOUR;
+/** How long one click looks for computers. */
+export const LINK_FIND_MS = 10 * SECOND;
+/** The same on every computer, unlike the other ports: who looks doesn't know yet whom. */
+export const LINK_FIND_PORT = 4357;
+export const LINK_FIND_GROUP = '239.255.77.73';
+/** One packet, in both directions. */
+export const LINK_FIND_BYTES = 512;
+export const LINK_FIND_MAX = 20;

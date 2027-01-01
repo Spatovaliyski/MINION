@@ -15,6 +15,16 @@ import {
 } from '../index.ts';
 
 const all = Object.entries(routes) as [RouteName, RouteDef][];
+const namesOf = (access: RouteDef['access']) => all.filter(([, r]) => r.access === access).map(([name]) => name).sort();
+/** For the page of this computer. A linked computer can call no route at all. */
+const LINK_ROUTES = {
+  device: ['linkState', 'listHandovers'],
+  local: [
+    'acceptHandover', 'cancelHandover', 'cancelLinkPairing', 'chooseMain', 'confirmHandover', 'confirmLinkPairing', 'continueHere', 'createLinkPairing', 'deleteProjectCopy',
+    'findMachines', 'foundMachines', 'joinLink', 'linkPairing', 'proposeHandover', 'recoverMain', 'rejectLinkPairing', 'renewLinkIdentity', 'reviewHandover', 'setLending',
+    'setProjectMachines', 'turnOffLink', 'turnOnLink', 'unlinkMachine',
+  ],
+};
 
 describe('route table', () => {
   it('has no two routes with the same method and path', () => {
@@ -33,7 +43,7 @@ describe('route table', () => {
   });
 
   it('keeps accounts, new projects, the approval mode, devices and machine settings on the PC', () => {
-    expect(all.filter(([, r]) => r.access === 'local').map(([name]) => name).sort()).toEqual([
+    expect(namesOf('local').filter(name => !LINK_ROUTES.local.includes(name))).toEqual([
       'addAccount',
       'addProject',
       'cancelHomePairing',
@@ -72,6 +82,21 @@ describe('route table', () => {
       'turnOnPhoneAccess',
       'updateMachineSettings',
     ]);
+  });
+
+  it('leaves to every paired device what it could use before computers were linked', () => {
+    const names = namesOf('device').filter(name => !LINK_ROUTES.device.includes(name));
+    expect(names.join(' ')).toBe(
+      'answerQuestion brainNode cleanStorage continuation createHold createNote createTask decideApproval deleteCommandRule deleteNote deleteRole editMessage gateRunLog getProject ' +
+        'getPush getSettings getTask homeNetwork interruptSession listAccounts listCommandRules listDevices listNotes listProjects listRoles listSessions me newLeadSession ' +
+        'newRoleSession overview phoneAccess projectConfig projectGraph projectUsage push refreshAccount reindex releaseHold removeProject resumeLead resumeRole saveRole saveRules ' +
+        'searchProject sendMessage setup signOut snapshot storage system taskAction taskDiff timeline updateAccount updateNote updateProject updateSession updateSettings updateTask',
+    );
+  });
+
+  it('keeps linking, lending and the choice of the main on the PC', () => {
+    expect(namesOf('local').filter(name => LINK_ROUTES.local.includes(name))).toEqual(LINK_ROUTES.local);
+    expect(namesOf('device').filter(name => LINK_ROUTES.device.includes(name))).toEqual(LINK_ROUTES.device);
   });
 
   it('gives no way round the local routes through the open ones', () => {
