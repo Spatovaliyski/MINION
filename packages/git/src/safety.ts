@@ -25,6 +25,9 @@ export const FIXED_CONFIG: readonly ConfigEntry[] = [
   // An old recorded resolution would hide a conflict.
   ['rerere.enabled', 'false'],
   ['merge.autoStash', 'false'],
+  // Other spellings of .git that Windows or a Mac would take for it. A commit can come from either.
+  ['core.protectNTFS', 'true'],
+  ['core.protectHFS', 'true'],
   ['core.longpaths', 'true'],
   ['core.quotePath', 'false'],
   // `true` makes a file with mixed line endings impossible to commit.
