@@ -1,6 +1,6 @@
 import { OrcError, type HoldRecord, type Id, type Ms, type NewHold, type Reader, type TaskRecord, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
-import { need, needProject } from '../emit.ts';
+import { need, needMainProject, startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { isOver } from './steps.ts';
 
@@ -41,7 +41,7 @@ export const createHolds = ({ store, clock, newId }: Core): Holds => {
     clearTimeout(timer);
     if (!on) return;
     const now = clock();
-    const over = store.read.expiredHolds(now);
+    const over = store.read.expiredHolds(now).filter(({ projectId }) => startsHere(store.read, projectId));
     if (over.length > 0) store.tx(w => over.forEach(hold => releaseHold(w, hold.id, 'expiry', now)));
     const next = store.read.activeHolds({}, now).reduce((first, hold) => Math.min(first, hold.expiresAt ?? Infinity), Infinity);
     if (next === Infinity) return;
@@ -54,8 +54,8 @@ export const createHolds = ({ store, clock, newId }: Core): Holds => {
       on = true;
       expire();
       unsubscribe = store.subscribe(events => {
-        // Not at once: this runs inside the call that created the hold.
-        if (events.some(event => event.type === 'hold.created')) setImmediate(expire);
+        // Not at once: this runs inside the call that created the hold. A project may also have come back to this computer.
+        if (events.some(event => event.type === 'hold.created' || event.type === 'project.updated')) setImmediate(expire);
       });
     },
     stop: () => {
@@ -65,7 +65,7 @@ export const createHolds = ({ store, clock, newId }: Core): Holds => {
     },
     handlers: {
       createHold: ({ body: { kind, projectId, taskId = null, reason = '', minutes } }) => {
-        needProject(store.read, projectId);
+        needMainProject(store.read, projectId);
         if (taskId !== null) {
           const task = need(store.read.task(taskId), 'task');
           if (task.projectId !== projectId) throw new OrcError('not_found', 'This project has no such task');
@@ -79,6 +79,7 @@ export const createHolds = ({ store, clock, newId }: Core): Holds => {
         return view;
       },
       releaseHold: ({ params: { id } }) => {
+        needMainProject(store.read, need(store.read.hold(id), 'hold').projectId);
         store.tx(w => void releaseHold(w, id, 'owner', clock()));
         return { ok: true };
       },

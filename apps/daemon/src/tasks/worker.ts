@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from 'node:timers/promises';
 import { buildInstructions, buildPrompt, nudgeMessage, overloadBackoff, systemHandoff, takePictures, transition, turnEndEvent } from '@orc/core';
 import {
   APP_NAME,
@@ -21,10 +20,11 @@ import {
 import { commitSubject, type Git } from '@orc/git';
 import type { Brain, Known } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
-import { emitSession, need } from '../emit.ts';
+import { emitSession, need, startsHere } from '../emit.ts';
 import { lastText, recoveryOf, turnsInARow } from '../lead/history.ts';
 import { describeError } from '../log.ts';
 import type { Notes } from '../memory/notes.ts';
+import type { PlaceOf } from '../places.ts';
 import type { Review } from '../merging/review.ts';
 import { stoppedMessage } from '../merging/texts.ts';
 import type { ConfigReader } from '../projects/projectConfig.ts';
@@ -45,15 +45,13 @@ import type { WindDown } from './windDown.ts';
 import type { Workspace } from './workspace.ts';
 
 const MAX_ERROR = 5000;
-/** A program that a turn left behind may still write for a moment. */
-const COMMIT_RETRIES_MS = [250, 1000, 3000];
 
 export interface WorkerParts {
   core: Core;
   runner: Runner;
   git: Git;
   gates: Pick<GatesPort, 'flags'>;
-  workspace: Workspace;
+  workspaceOn: PlaceOf<Workspace>;
   notes: Notes;
   brain: Pick<Brain, 'lookUp'>;
   windDown: WindDown;
@@ -98,7 +96,7 @@ const aboutOf = ({ title, brief, acceptance }: TaskRecord): string => `${title}\
 
 /** A worker's side of a turn: its folder, session and prompt, and what follows from an outcome. */
 export const createWorkers = (parts: WorkerParts): Workers => {
-  const { core, runner, git, workspace, notes, brain, windDown, readConfig, runChecks, review } = parts;
+  const { core, runner, git, workspaceOn, notes, brain, windDown, readConfig, runChecks, review } = parts;
   const { store, clock, newId, log } = core;
   const changes = createChanges(git, parts.gates);
   const preparing = new Map<Id, AbortController>();
@@ -141,7 +139,7 @@ export const createWorkers = (parts: WorkerParts): Workers => {
 
   // Before a turn ---------------------------------------------------------
 
-  const start: Lane['start'] = (taskId, accountId) => {
+  const start: Lane['start'] = (taskId, accountId, machineId) => {
     store.tx(w => {
       const at = clock();
       const task = need(w.task(taskId), 'task');
@@ -153,14 +151,14 @@ export const createWorkers = (parts: WorkerParts): Workers => {
         w.createSession({ id, projectId: task.projectId, taskId, role: task.role, accountId, title: task.title, createdAt: at });
         emitSession(w, id, at, 'session.created');
       }
-      step(w, taskId, { t: 'dispatched' }, at, { patch: { notBefore: null, progressNote: null } });
+      step(w, taskId, { t: 'dispatched' }, at, { patch: { notBefore: null, progressNote: null, machineId } });
     });
     const stop = new AbortController();
     preparing.set(taskId, stop);
     track(prepare(taskId, stop.signal).finally(() => preparing.delete(taskId)));
   };
 
-  const prepareFolder = async (project: ProjectRecord, taskId: Id, signal: AbortSignal): Promise<{ cwd: string; gates: GateDef[] }> => {
+  const prepareFolder = async (workspace: Workspace, project: ProjectRecord, taskId: Id, signal: AbortSignal): Promise<{ cwd: string; gates: GateDef[] }> => {
     const { config, error } = await readConfig(project);
     if (!config) throw new OrcError('invalid', error ?? 'The configuration of the project cannot be read');
     return { cwd: await workspace.prepare(project, taskId, config, signal), gates: config.gates };
@@ -171,7 +169,8 @@ export const createWorkers = (parts: WorkerParts): Workers => {
     try {
       const task = need(store.read.task(taskId), 'task');
       const project = need(store.read.project(task.projectId), 'project');
-      const { cwd, gates } = task.kind === 'report' ? { cwd: workspace.forReading(project), gates: [] } : await prepareFolder(project, taskId, signal);
+      const workspace = workspaceOn(task.machineId);
+      const { cwd, gates } = task.kind === 'report' ? { cwd: workspace.forReading(project), gates: [] } : await prepareFolder(workspace, project, taskId, signal);
       const repoRules = await readRepoRules(git, project);
       const isNew = need(store.read.openTaskSession(taskId), 'session').providerRef === null;
       // Only a handoff needs them, and nothing can add a commit to them meanwhile.
@@ -182,8 +181,8 @@ export const createWorkers = (parts: WorkerParts): Workers => {
       const launch = store.tx(w => {
         const at = clock();
         const now = need(w.task(taskId), 'task');
-        // Something that came while the folder was made, such as the owner starting to test.
-        if (now.state !== 'running' || w.activeHolds({ taskId }, at).length > 0) return null;
+        // Something that came while the folder was made, such as the owner starting to test, or a move to another main.
+        if (now.state !== 'running' || w.activeHolds({ taskId }, at).length > 0 || !startsHere(w, now.projectId)) return null;
         return begin(w, now, cwd, { gates, repoRules, facts, known }, at);
       });
       if (launch) launch();
@@ -313,24 +312,9 @@ export const createWorkers = (parts: WorkerParts): Workers => {
     git.isAncestor(rootPath, sha, await git.head(rootPath, baseBranch));
 
   const commitWork = async (project: ProjectRecord, task: TaskRecord, message: string): Promise<Committed> => {
-    if (task.worktree === null || task.branch === null) return { headSha: task.headSha, baseSha: task.baseSha, problem: null };
-    let problem: string | null = null;
-    for (const wait of [...COMMIT_RETRIES_MS, null]) {
-      try {
-        await git.commitAll(task.worktree, message, task.branch);
-        break;
-      } catch (error) {
-        if (error instanceof OrcError && error.code === 'busy' && wait !== null) {
-          await sleep(wait);
-          continue;
-        }
-        if (!(error instanceof OrcError) || !['rule_broken', 'busy'].includes(error.code)) throw error;
-        problem = redact(error.message);
-        break;
-      }
-    }
-    // The agent may have made commits itself, so it is the branch that counts and not our own commit.
-    const headSha = await git.head(project.rootPath, task.branch);
+    const stored = await workspaceOn(task.machineId).commit(project, task, message);
+    if (stored === null) return { headSha: task.headSha, baseSha: task.baseSha, problem: null };
+    const { headSha, problem } = stored;
     if (headSha === task.baseSha) return { headSha: null, baseSha: headSha, problem };
     // The commits of a merged task are on the base branch too, and they stay its own.
     if (!isOver(task) && (await isOnBase(project, headSha))) return { headSha: null, baseSha: headSha, problem };

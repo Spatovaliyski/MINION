@@ -3,7 +3,7 @@ import { addressOf, agentRoleOf, askedKey, contactsOf, isOwnersRole, MAX_CORRECT
 import { hashToken } from '../access/tokens.ts';
 import type { Brain } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
-import { need } from '../emit.ts';
+import { need, needMainProject } from '../emit.ts';
 import type { Notes } from '../memory/notes.ts';
 import { redactDeep } from '../redact.ts';
 import type { Pushing } from '../pushing/pushing.ts';
@@ -220,6 +220,7 @@ export const createTeam = ({ store, clock, newId }: Core, tasks: Tasks, notes: N
       if (earlier) return { result: earlier.result as Result };
       // A call that was on its way while the turn ended would act on what is already decided.
       if (w.runningTurn(caller.sessionId)?.id !== caller.turnId) throw new OrcError('expired', 'Your turn has ended');
+      needMainProject(w, caller.projectId);
       const done = run(w, clock());
       w.saveToolCall(caller.sessionId, key, done.result);
       return done;

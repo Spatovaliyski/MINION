@@ -3,6 +3,7 @@ import path from 'node:path';
 import { APP_SLUG, KEEP_CANCELLED_FOLDER_MS, OrcError, STORAGE_CHECK_MS, storageKindSchema, type EventType, type Id, type Ms, type StorageKind, type StorageView } from '@orc/contracts';
 import { asideOf } from '@orc/git';
 import type { Core } from '../core.ts';
+import { startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import { createAgentTemp } from './agentTemp.ts';
@@ -103,8 +104,9 @@ export const createStorage = ({ core, isInUse, discard, onChange, options = {} }
   /** Its work goes to its branch first, and one with work that can't be stored is kept. */
   const cleanCancelled = async (everything: boolean): Promise<Map<string, number>> => {
     const freed = new Map<string, number>();
-    for (const { id, worktree, updatedAt } of store.read.tasks({ states: ['cancelled'] })) {
+    for (const { id, projectId, worktree, updatedAt } of store.read.tasks({ states: ['cancelled'] })) {
       signal.throwIfAborted();
+      if (!startsHere(store.read, projectId)) continue;
       const now = clock();
       if (worktree === null || store.read.openTaskSession(id) !== null) continue;
       if (!everything && (now - updatedAt < KEEP_CANCELLED_FOLDER_MS || now - (refused.get(id) ?? -Infinity) < RETRY_FOLDER_MS)) continue;

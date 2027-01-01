@@ -12,7 +12,7 @@ import {
   type Writer,
 } from '@orc/contracts';
 import type { Core } from '../core.ts';
-import { emitIn, need, needProject } from '../emit.ts';
+import { emitIn, need, needMainProject, needProject } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import { redact, redactDeep } from '../redact.ts';
@@ -160,6 +160,7 @@ export const createApprovals = ({ store, clock, newId, log }: Core): Approvals =
         return { rules: store.read.commandRules(id) };
       },
       deleteCommandRule: ({ params: { id } }) => {
+        needMainProject(store.read, need(store.read.commandRule(id), 'command rule').projectId);
         store.tx(w => w.deleteCommandRule(id));
         return { ok: true };
       },

@@ -29,6 +29,19 @@ export const machineNameSchema = z
 export const machineNameOf = (name: string): string =>
   name.slice(0, MAX_MACHINE_NAME).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').trim() || 'Computer';
 
+/** As this computer shows them, by id. Two can have one name, and then the later ones get a number. In the order they were paired. */
+export const shownMachineNames = (machines: readonly { id: string; name: string }[]): Map<string, string> => {
+  const taken = new Set<string>();
+  return new Map(
+    machines.map(({ id, name }) => {
+      let shown = name;
+      for (let number = 2; taken.has(shown.toLowerCase()); number++) shown = `${name} ${number}`;
+      taken.add(shown.toLowerCase());
+      return [id, shown];
+    }),
+  );
+};
+
 const portSchema = z.number().int().min(1024).max(65_535);
 
 /** A name or number in the home network or the tailnet, optionally with a port. No scheme and no path. */

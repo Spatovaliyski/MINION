@@ -3,7 +3,7 @@ import { buildGraph, buildQuery, INDEX_VERSION, rankHits, SEARCH_CANDIDATES, typ
 import { OrcError, type BrainStatus, type GitPort, type Id, type Ms, type ProjectSearchHit, type Sha, type StoredEvent } from '@orc/contracts';
 import type { CommittedFiles } from '@orc/git';
 import type { Core } from '../core.ts';
-import { needProject } from '../emit.ts';
+import { needMainProject, needProject, startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import { modelOf, storedEntries, updateIndex, type StoredEntry } from './run.ts';
@@ -116,7 +116,7 @@ export const createBrain = ({ store, clock, log }: Core, git: Pick<GitPort, 'hea
 
   /** Requests during a run lead to one more after it. That one only reads what is new, so nothing is gained by cancelling. */
   const request = (projectId: Id): void => {
-    if (stopped || !isThere(projectId)) return;
+    if (stopped || !startsHere(store.read, projectId)) return;
     wanted.delete(projectId);
     wanted.add(projectId);
     setStatus(projectId, { state: 'indexing', error: null });
@@ -134,7 +134,7 @@ export const createBrain = ({ store, clock, log }: Core, git: Pick<GitPort, 'hea
     try {
       const project = store.read.project(projectId);
       const isStarting = () => wanted.has(projectId) || (run?.projectId === projectId && run.sha === null);
-      if (stopped || !project || project.archivedAt !== null || isStarting()) return;
+      if (stopped || !project || !startsHere(store.read, projectId) || isStarting()) return;
       const { state } = store.read.brainStatus(projectId);
       // `indexing` without a run is what a crash or a stop left behind.
       if (state === 'never' || (state === 'indexing' && run?.projectId !== projectId)) return request(projectId);
@@ -276,7 +276,7 @@ export const createBrain = ({ store, clock, log }: Core, git: Pick<GitPort, 'hea
       // The page shows the state of the index beside it, so an empty answer is enough before the first one.
       searchProject: ({ params: { id }, query: { q, limit } }) => ({ hits: find(id, q, limit).map(toHit) }),
       reindex: ({ params: { id } }) => {
-        needProject(store.read, id);
+        needMainProject(store.read, id);
         request(id);
         return { ok: true };
       },

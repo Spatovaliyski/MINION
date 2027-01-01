@@ -2,7 +2,7 @@ import path from 'node:path';
 import { DIRECT_ROLE, isTaskOver, LEAD_ROLE, newRole, OrcError, takesOver, TEAM_TEMPLATE, type Id, type Ms, type NewTeam, type ProjectPatch, type ProjectView, type Reader, type Role, type Writer } from '@orc/contracts';
 import type { Git } from '@orc/git';
 import type { Core } from '../core.ts';
-import { emitProject, emitRoles, need, needProject } from '../emit.ts';
+import { emitProject, emitRoles, need, needMainProject, needProject, startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import type { Lead } from '../lead/lead.ts';
 import { requireStricter } from '../tasks/steps.ts';
@@ -57,7 +57,7 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
   };
 
   const update = (id: Id, { leadReviews, ...patch }: ProjectPatch): ProjectView => {
-    needProject(store.read, id);
+    needMainProject(store.read, id);
     return store.tx(w => {
       const at = clock();
       w.updateProject(id, patch);
@@ -117,7 +117,7 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
   };
 
   const replaceTeam = (id: Id, team: NewTeam): void => {
-    needProject(store.read, id);
+    needMainProject(store.read, id);
     const before = store.tx(w => {
       const at = clock();
       const roles = w.roles(id);
@@ -172,7 +172,7 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
       },
       copyFileCandidates: async ({ params: { id } }) => ({ files: await git.copyCandidates(needProject(store.read, id).rootPath) }),
       saveRules: ({ params: { id }, body: { rules } }) => {
-        needProject(store.read, id);
+        needMainProject(store.read, id);
         store.tx(w => {
           w.updateProject(id, { rules });
           w.emit({ type: 'rules.updated', payload: { projectId: id, rules }, projectId: id, at: clock() });
@@ -180,7 +180,7 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
         return { rules };
       },
       removeProject: ({ params: { id } }) => {
-        needProject(store.read, id);
+        needMainProject(store.read, id);
         const at = clock();
         store.tx(w => {
           // A task is at work too while its folder is prepared or its result is stored.
@@ -199,7 +199,9 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
         const project = needProject(store.read, id);
         const config = await readConfig(project);
         const summary = summaryOf(config);
-        if (JSON.stringify(summary) !== JSON.stringify(needProject(store.read, id).config)) update(id, { config: summary });
+        const isNew = JSON.stringify(summary) !== JSON.stringify(needProject(store.read, id).config);
+        // Everybody may look. What is kept of it belongs to whoever decides about the project.
+        if (isNew && startsHere(store.read, id)) update(id, { config: summary });
         return config;
       },
       snapshot: ({ params: { id } }) => {

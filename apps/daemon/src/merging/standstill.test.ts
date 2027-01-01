@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -219,6 +219,34 @@ describe('a job that never ends', () => {
     isHanging = true;
     await bench.inState(await bench.submit(good('two')), 'merged');
   });
+});
+
+it('goes on after the owner has cleared up, also when the hold could not be released at first', async () => {
+  let failures = 1;
+  await start({
+    timing: QUICK,
+    wrapStore: store => ({
+      ...store,
+      tx: change =>
+        store.tx(w =>
+          change(
+            new Proxy(w, {
+              get: (target, name, self) => {
+                if (name === 'releaseHold' && failures > 0) return () => { failures--; throw new Error('disk I/O error'); };
+                return Reflect.get(target, name, self);
+              },
+            }),
+          ),
+        ),
+    }),
+  });
+  writeFileSync(path.join(bench.repo, 'one.txt'), 'Not committed');
+  const id = await bench.submit(good('one'));
+  await bench.until('the hold', () => holdsOf(bench, id)[0]);
+  rmSync(path.join(bench.repo, 'one.txt'));
+  await bench.inState(id, 'merged');
+  expect(failures).toBe(0);
+  expect(blocks(id)).toHaveLength(1);
 });
 
 describe('what a task waits for', () => {

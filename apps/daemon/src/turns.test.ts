@@ -7,6 +7,7 @@ import type { Core } from './core.ts';
 import { startBench, testPlatform, waitFor, type Bench } from './testing/bench.ts';
 import { createApprovals } from './turns/approvals.ts';
 import { createPictures } from './pictures/pictures.ts';
+import { onlyHere } from './places.ts';
 import { createRunner, type Runner, type TurnEnd } from './turns/runner.ts';
 import { createTextStream } from './turns/texts.ts';
 
@@ -242,7 +243,7 @@ describe('who stopped a turn', () => {
     const provider = { ...bench.fakes.claude, run };
     const runner: Runner = createRunner({
       core,
-      providers: { claude: provider, codex: provider },
+      providersOn: onlyHere({ claude: provider, codex: provider }),
       approvals: createApprovals(core),
       pictures: createPictures(core),
       texts: createTextStream(store, Date.now, () => {}),

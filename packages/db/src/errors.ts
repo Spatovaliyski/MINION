@@ -13,6 +13,10 @@ const DUPLICATES: Record<string, string> = {
   'sessions.project_id, sessions.role': 'This role already has an open conversation',
   'sessions.task_id': 'This task already has an open session',
   'turns.session_id': 'This session already has a running turn',
+  'machines.id': 'This computer is already linked',
+  'machines.pin': 'This computer is already linked',
+  'remote_jobs.task_id': 'Another computer already works on this task',
+  'handovers.project_id': 'This project is already moving to another computer',
 };
 
 /** The rules live in the schema, where no code path can miss them. This gives them their codes. */

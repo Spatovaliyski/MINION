@@ -7,19 +7,27 @@ import {
   type DeviceRecord,
   type GateRunRecord,
   type GateRunView,
+  type HandoverRecord,
   type HoldRecord,
   type HoldView,
   type Id,
+  type LentSessionRecord,
+  type MachineAccountRecord,
+  type MachineRecord,
   type MessageRecord,
   type MessageView,
   type PictureRecord,
   type PictureView,
   type Note,
+  type ProjectCopyRecord,
+  type ProjectHelper,
   type ProjectRecord,
   type ProjectView,
   type PushRecord,
   type QuestionRecord,
   type QuestionView,
+  type ReleaseRecord,
+  type RemoteJobRecord,
   type RoleChatView,
   type SeenPictureRecord,
   type SessionRecord,
@@ -30,15 +38,15 @@ import {
   type TurnRecord,
   type TurnSetup,
 } from '@orc/contracts';
-import { defineTable } from './sql.ts';
+import { defineTable, type Table } from './sql.ts';
 
 export const projectsTable = defineTable<ProjectRecord>(
   'projects',
   [
     'id', 'name', 'rootPath', 'baseBranch', 'mode', 'mergePolicy', 'pushPolicy', 'leadReviews', 'approvalMode', 'maxTurnsPerHour', 'leadPausedReason',
-    'leadWait', 'leadNotBefore', 'config', 'rules', 'copyFiles', 'createdAt', 'archivedAt',
+    'leadWait', 'leadNotBefore', 'config', 'rules', 'copyFiles', 'mainState', 'mainMachineId', 'mainEpoch', 'helperGates', 'createdAt', 'archivedAt',
   ],
-  { json: ['leadWait', 'config', 'copyFiles'], bool: ['leadReviews'] },
+  { json: ['leadWait', 'config', 'copyFiles', 'helperGates'], bool: ['leadReviews'] },
 );
 
 export const accountsTable = defineTable<AccountRecord>(
@@ -51,15 +59,15 @@ export const accountsTable = defineTable<AccountRecord>(
   { json: ['models'], bool: ['enabled'] },
 );
 
-/** `dependsOn` lives in its own table, see `TASK_SELECT`. */
-export const tasksTable = defineTable<Omit<TaskRecord, 'dependsOn'>>(
+/** `dependsOn` and `makers` live in their own tables, see `TASK_SELECT`. */
+export const tasksTable = defineTable<Omit<TaskRecord, 'dependsOn' | 'makers'>>(
   'tasks',
   [
     'id', 'projectId', 'role', 'kind', 'title', 'brief', 'acceptance', 'state', 'priority', 'model', 'effort', 'planAfter', 'leadReviews', 'mayPush', 'correctivePasses',
     'errorCount', 'nudges', 'interruptions', 'mergeRecorded', 'notBefore', 'branch', 'worktree', 'baseSha', 'headSha', 'submission', 'mergeSha',
-    'mergeBaseSha', 'stackSha', 'stackBaseSha', 'stackTopSha', 'setbacks', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'createdAt', 'updatedAt',
+    'mergeBaseSha', 'stackSha', 'stackBaseSha', 'stackTopSha', 'setbacks', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'machineId', 'runEpoch', 'fromHelper', 'createdAt', 'updatedAt',
   ],
-  { json: ['submission', 'setbacks', 'flags', 'handoff', 'wait'], bool: ['mergeRecorded', 'planAfter', 'leadReviews', 'mayPush'] },
+  { json: ['submission', 'setbacks', 'flags', 'handoff', 'wait'], bool: ['mergeRecorded', 'planAfter', 'leadReviews', 'mayPush', 'fromHelper'] },
 );
 
 export const sessionsTable = defineTable<SessionRecord>(
@@ -75,7 +83,7 @@ export const turnsTable = defineTable<TurnRecord>(
   'turns',
   [
     'id', 'sessionId', 'prompt', 'setup', 'state', 'errorKind', 'reason', 'costUsd', 'inputTokens', 'cachedTokens', 'cacheWriteTokens', 'outputTokens',
-    'startedAt', 'endedAt',
+    'machineId', 'startedAt', 'endedAt',
   ],
   { json: ['setup'] },
 );
@@ -113,10 +121,22 @@ export const holdsTable = defineTable<HoldRecord>('holds', [
   'id', 'projectId', 'taskId', 'questionId', 'kind', 'createdBy', 'reason', 'expiresAt', 'createdAt', 'releasedAt',
 ]);
 
-export const approvalsTable = defineTable<ApprovalRecord>(
-  'approvals',
-  ['id', 'projectId', 'turnId', 'taskId', 'title', 'detail', 'status', 'createdAt', 'decidedAt'],
-  { json: ['detail'] },
+/** What belongs to this computer names none, as in the views. */
+const namingHelpers = <R extends { machineId?: Id }>(table: Table<R>): Table<R> => ({
+  ...table,
+  decode: row => {
+    const record = table.decode(row);
+    if (record.machineId === null) delete record.machineId;
+    return record;
+  },
+});
+
+export const approvalsTable = namingHelpers(
+  defineTable<ApprovalRecord>(
+    'approvals',
+    ['id', 'projectId', 'turnId', 'taskId', 'title', 'detail', 'status', 'createdAt', 'decidedAt', 'machineId'],
+    { json: ['detail'] },
+  ),
 );
 
 export const pushesTable = defineTable<PushRecord>(
@@ -127,10 +147,12 @@ export const pushesTable = defineTable<PushRecord>(
 
 export const commandRulesTable = defineTable<CommandRule>('command_rules', ['id', 'projectId', 'shell', 'folder', 'command', 'createdAt']);
 
-export const gateRunsTable = defineTable<GateRunRecord>(
-  'gate_runs',
-  ['id', 'taskId', 'phase', 'gate', 'sha', 'configHash', 'status', 'exitCode', 'startedAt', 'endedAt', 'logPath'],
-  { rename: { sha: 'commit_sha' } },
+export const gateRunsTable = namingHelpers(
+  defineTable<GateRunRecord>(
+    'gate_runs',
+    ['id', 'taskId', 'phase', 'gate', 'sha', 'configHash', 'status', 'exitCode', 'startedAt', 'endedAt', 'logPath', 'machineId'],
+    { rename: { sha: 'commit_sha' } },
+  ),
 );
 
 export const devicesTable = defineTable<DeviceRecord>('devices', [
@@ -142,12 +164,77 @@ export const notesTable = defineTable<Note>('notes', ['id', 'projectId', 'text',
   bool: ['pinned', 'approved'],
 });
 
+// Other computers ---------------------------------------------------------------------------
+
+/** `lending` has a column for each part, so that the schema can name its rules. */
+type MachineRow = Omit<MachineRecord, 'lending'> & {
+  lendMode: MachineRecord['lending']['mode'];
+  lendReports: boolean;
+  lendRoles: string[];
+  lendSlots: number;
+  lendFull: boolean;
+  lendForeign: boolean;
+  lendAccounts: Id[];
+};
+export const machinesTable = defineTable<MachineRow>(
+  'machines',
+  [
+    'id', 'name', 'pin', 'publicKey', 'addresses', 'system', 'version', 'lendMode', 'lendReports', 'lendRoles', 'lendSlots', 'lendFull', 'lendForeign',
+    'lendAccounts', 'offer', 'pairedAt', 'lastSeenAt', 'revokedAt', 'revokedWhy',
+  ],
+  { json: ['addresses', 'lendRoles', 'lendAccounts', 'offer'], bool: ['lendReports', 'lendFull', 'lendForeign'] },
+);
+export const machineRowOf = <M extends Partial<MachineRecord>>({ lending, ...machine }: M): Omit<M, 'lending'> & Partial<MachineRow> => ({
+  ...machine,
+  ...(lending && {
+    lendMode: lending.mode,
+    lendReports: lending.reports,
+    lendRoles: lending.roles,
+    lendSlots: lending.slots,
+    lendFull: lending.full,
+    lendForeign: lending.foreign,
+    lendAccounts: lending.accounts,
+  }),
+});
+export const decodeMachine = (row: unknown): MachineRecord => {
+  const { lendMode: mode, lendReports: reports, lendRoles: roles, lendSlots: slots, lendFull: full, lendForeign: foreign, lendAccounts: accounts, ...machine } =
+    machinesTable.decode(row);
+  return { ...machine, lending: { mode, reports, roles, slots, full, foreign, accounts } };
+};
+
+export const machineAccountsTable = defineTable<MachineAccountRecord>(
+  'machine_accounts',
+  ['machineId', 'accountKey', 'provider', 'auth', 'signedIn', 'canWrite', 'sandbox', 'limitedUntil', 'models', 'readings'],
+  { json: ['models', 'readings'], bool: ['signedIn', 'canWrite'] },
+);
+export const projectCopiesTable = defineTable<ProjectCopyRecord>('project_copies', ['machineId', 'projectId', 'name', 'mainEpoch', 'roles', 'lastUsedAt'], {
+  json: ['roles'],
+});
+export const lentSessionsTable = defineTable<LentSessionRecord>('lent_sessions', [
+  'machineId', 'sessionId', 'projectId', 'taskId', 'accountId', 'providerRef', 'createdAt',
+]);
+export const remoteJobsTable = defineTable<RemoteJobRecord>('remote_jobs', [
+  'machineId', 'id', 'direction', 'projectId', 'taskId', 'turnId', 'kind', 'epoch', 'state', 'lastSeq', 'sentSeq', 'leaseUntil', 'createdAt', 'endedAt',
+]);
+export const handoversTable = defineTable<HandoverRecord>(
+  'handovers',
+  [
+    'id', 'projectId', 'projectName', 'direction', 'machineId', 'state', 'problem', 'epoch', 'rootPath', 'digest', 'review', 'confirmedAt', 'expiresAt',
+    'createdAt', 'updatedAt',
+  ],
+  { json: ['review'] },
+);
+export const releasesTable = defineTable<ReleaseRecord>('handover_releases', [
+  'projectId', 'epoch', 'handoverId', 'digest', 'signature', 'oldKey', 'newPin', 'createdAt',
+]);
+
 // Tasks and sessions come with what their views need, so that lists take one query -----------
 
 export type TaskRow = TaskRecord & { reportsToOwner: boolean; isLeadsReview: boolean; openSessionId: Id | null; openAccountId: Id | null; usage: TokenUse | null };
 export const TASK_SELECT = `
   SELECT ${tasksTable.select('t')},
     (SELECT json_group_array(d.depends_on ORDER BY d.rowid) FROM task_deps d WHERE d.task_id = t.id) AS dependsOn,
+    (SELECT json_group_array(k.machine_id ORDER BY k.rowid) FROM task_makers k WHERE k.task_id = t.id) AS makers,
     coalesce((SELECT r.reports_to = 'owner' FROM roles r WHERE r.project_id = t.project_id AND r.name = t.role), 0) AS reportsToOwner,
     coalesce(t.lead_reviews, (SELECT p.lead_reviews FROM projects p WHERE p.id = t.project_id)) AS isLeadsReview,
     (SELECT iif(count(*) = 0, NULL, json_object('inputTokens', sum(u.input_tokens), 'cachedTokens', sum(u.cached_tokens),
@@ -158,6 +245,7 @@ export const TASK_SELECT = `
 export const decodeTask = (row: unknown): TaskRow => {
   const task = tasksTable.decode(row) as TaskRow;
   task.dependsOn = JSON.parse(task.dependsOn as unknown as string);
+  task.makers = JSON.parse(task.makers as unknown as string);
   task.reportsToOwner = Boolean(task.reportsToOwner);
   task.isLeadsReview = Boolean(task.isLeadsReview);
   task.usage = JSON.parse((task.usage as unknown as string | null) ?? 'null');
@@ -180,20 +268,23 @@ export const decodeSession = (row: unknown): SessionRow => {
 };
 export const sessionRecordOf = ({ runningId: _r, runningSince: _t, setup: _u, ...session }: SessionRow): SessionRecord => session;
 
-export type ProjectRow = ProjectRecord & { merged: number; total: number; roleChats: RoleChatView[]; doneGoalId: Id | null };
+export type ProjectRow = ProjectRecord & { merged: number; total: number; roleChats: RoleChatView[]; helpers: ProjectHelper[]; doneGoalId: Id | null };
 export const PROJECT_SELECT = `
   SELECT ${projectsTable.select('p')}, p.done_goal_id AS doneGoalId,
     (SELECT count(*) FROM tasks t WHERE t.project_id = p.id AND t.state IN ('merged','accepted')) AS merged,
     (SELECT count(*) FROM tasks t WHERE t.project_id = p.id AND t.state NOT IN ('closed','cancelled')) AS total,
     (SELECT json_group_array(json_object('role', c.role, 'title', (SELECT r.title FROM roles r WHERE r.project_id = c.project_id AND r.name = c.role), 'pausedReason', c.paused_reason, 'wait', json(c.wait)) ORDER BY c.rowid)
-     FROM role_chats c WHERE c.project_id = p.id AND (c.paused_reason IS NOT NULL OR c.wait <> '[]')) AS roleChats
+     FROM role_chats c WHERE c.project_id = p.id AND (c.paused_reason IS NOT NULL OR c.wait <> '[]')) AS roleChats,
+    (SELECT json_group_array(json_object('machineId', h.machine_id, 'sendIgnoredFiles', json(iif(h.send_ignored, 'true', 'false'))) ORDER BY h.rowid)
+     FROM project_machines h WHERE h.project_id = p.id) AS helpers
   FROM projects p`;
 export const decodeProject = (row: unknown): ProjectRow => {
   const project = projectsTable.decode(row) as ProjectRow;
   project.roleChats = JSON.parse(project.roleChats as unknown as string);
+  project.helpers = JSON.parse(project.helpers as unknown as string);
   return project;
 };
-export const projectRecordOf = ({ merged: _m, total: _t, roleChats: _c, doneGoalId: _d, ...project }: ProjectRow): ProjectRecord => project;
+export const projectRecordOf = ({ merged: _m, total: _t, roleChats: _c, helpers: _h, doneGoalId: _d, ...project }: ProjectRow): ProjectRecord => project;
 
 export const decodeMessage = (row: unknown): MessageRecord => {
   const { sourceTurn, sourceBlock, ...message } = messagesTable.decode(row);
@@ -223,6 +314,9 @@ export const projectViewOf = (p: ProjectRow): ProjectView => ({
   copyFiles: p.copyFiles,
   progress: { merged: p.merged, total: p.total },
   doneGoalId: p.doneGoalId,
+  ...((p.mainState !== 'here' || p.mainEpoch > 1) && { main: { state: p.mainState, machineId: p.mainMachineId, epoch: p.mainEpoch } }),
+  ...(p.helpers.length > 0 && { helpers: p.helpers }),
+  ...(p.helperGates && { helperGates: p.helperGates }),
 });
 
 export const accountViewOf = (
@@ -279,6 +373,8 @@ export const taskViewOf = (t: TaskRow): TaskView => ({
   progressNote: t.progressNote,
   lastError: t.lastError,
   usage: t.usage,
+  ...(t.machineId !== null && { machineId: t.machineId }),
+  ...(t.makers.length > 0 && { makers: t.makers }),
   createdAt: t.createdAt,
   updatedAt: t.updatedAt,
 });

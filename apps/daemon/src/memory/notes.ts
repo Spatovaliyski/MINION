@@ -2,7 +2,7 @@ import { buildContextPack, rankNotes } from '@orc/brain';
 import { OrcError, type Id, type Ms, type Note, type Reader, type Writer } from '@orc/contracts';
 import type { Known } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
-import { need, needProject } from '../emit.ts';
+import { need, needMainProject, needProject } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 
 const DEFAULT_HITS = 8;
@@ -40,6 +40,13 @@ export const createNotes = ({ store, clock, newId }: Core): Notes => {
   const remove = (w: Writer, { id, projectId }: Note, at: Ms): void => {
     w.deleteNote(id);
     w.emit({ type: 'note.deleted', payload: { noteId: id }, projectId, at });
+  };
+
+  /** One for all projects belongs to this computer. */
+  const changeable = (w: Writer, id: Id): Note => {
+    const note = need(w.note(id), 'note');
+    if (note.projectId !== null) needMainProject(w, note.projectId);
+    return note;
   };
 
   const replaceable = (w: Writer, id: Id, projectId: Id): Note => {
@@ -91,7 +98,7 @@ export const createNotes = ({ store, clock, newId }: Core): Notes => {
         return { notes: notes.filter(({ text }) => words.every(word => text.toLowerCase().includes(word))) };
       },
       createNote: ({ body: { projectId, text, pinned = false } }) => {
-        if (projectId !== null) needProject(store.read, projectId);
+        if (projectId !== null) needMainProject(store.read, projectId);
         return store.tx(w => {
           const at = clock();
           const id = newId();
@@ -102,11 +109,12 @@ export const createNotes = ({ store, clock, newId }: Core): Notes => {
       updateNote: ({ params: { id }, body: { text, pinned, approved } }) =>
         store.tx(w => {
           const at = clock();
+          changeable(w, id);
           w.updateNote(id, { ...(text !== undefined && { text }), ...(pinned !== undefined && { pinned }), ...(approved && { approved }) }, at);
           return saved(w, id, at);
         }),
       deleteNote: ({ params: { id } }) => {
-        store.tx(w => remove(w, need(w.note(id), 'note'), clock()));
+        store.tx(w => remove(w, changeable(w, id), clock()));
         return { ok: true };
       },
     },

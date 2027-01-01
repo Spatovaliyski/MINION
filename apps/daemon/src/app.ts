@@ -33,6 +33,7 @@ import { createStorage, type StorageOptions } from './machine/storage.ts';
 import { startUpkeep } from './machine/upkeep.ts';
 import { createOpening } from './opening/opening.ts';
 import { createPictures } from './pictures/pictures.ts';
+import { onlyHere } from './places.ts';
 import { createNotes } from './memory/notes.ts';
 import { createMerging } from './merging/merging.ts';
 import { createCloning } from './projects/cloning.ts';
@@ -177,7 +178,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     const pictures = createPictures(core);
     const runner = createRunner({
       core,
-      providers,
+      providersOn: onlyHere(providers),
       approvals,
       pictures,
       texts: createTextStream(store, core.clock, error => log('error', 'Live text could not be stored', describeError(error))),

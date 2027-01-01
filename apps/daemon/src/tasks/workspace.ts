@@ -1,14 +1,19 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createSetup } from '@orc/gates';
 import { type Git, taskBranch, worktreeDir, worktreeEnv } from '@orc/git';
 import { OrcError, type Id, type ProjectConfig, type ProjectRecord, type Sha, type TaskRecord } from '@orc/contracts';
 import type { Core } from '../core.ts';
+import { redact } from '../redact.ts';
 import { emitTask } from './steps.ts';
 import { cutStart } from './text.ts';
 
 const MAX_TAIL = 4000;
+/** A program that a turn left behind may still write for a moment. */
+const COMMIT_RETRIES_MS = [250, 1000, 3000];
 
+/** The folders of tasks on one computer. */
 export interface Workspace {
   /**
    * Where a report is written: the project's own folder, as for the Manager. Its agent can only read there, so
@@ -21,6 +26,11 @@ export interface Workspace {
    * when it can't be made ready, and as soon as `signal` aborts.
    */
   prepare(project: ProjectRecord, taskId: Id, config: ProjectConfig, signal: AbortSignal): Promise<string>;
+  /**
+   * Stores what lies in the folder of a task on its branch. `headSha` is then the last commit of that branch in the
+   * repository of this computer, whoever made it. `problem`: what its worker has to put right first. Null when the task has no folder.
+   */
+  commit(project: ProjectRecord, task: TaskRecord, message: string): Promise<{ headSha: Sha; problem: string | null } | null>;
 }
 
 const ifMissing = (error: unknown): null => {
@@ -80,6 +90,26 @@ export const createWorkspace = ({ store, platform, clock, dataDir }: Core, git: 
       await mkdir(path.dirname(readyFile), { recursive: true });
       await writeFile(readyFile, await stamp(dir, config));
       return dir;
+    },
+    commit: async (project, { worktree, branch }, message) => {
+      if (worktree === null || branch === null) return null;
+      let problem: string | null = null;
+      for (const wait of [...COMMIT_RETRIES_MS, null]) {
+        try {
+          await git.commitAll(worktree, message, branch);
+          break;
+        } catch (error) {
+          if (error instanceof OrcError && error.code === 'busy' && wait !== null) {
+            await sleep(wait);
+            continue;
+          }
+          if (!(error instanceof OrcError) || !['rule_broken', 'busy'].includes(error.code)) throw error;
+          problem = redact(error.message);
+          break;
+        }
+      }
+      // The agent may have made commits itself, so it is the branch that counts and not our own commit.
+      return { headSha: await git.head(project.rootPath, branch), problem };
     },
   };
 };

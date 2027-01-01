@@ -31,6 +31,20 @@ import type { CommandRule, RememberedCommand } from './commands.ts';
 import type { EventMap, EventType, StoredEvent } from './events.ts';
 import type { ReviewFlag } from './gates.ts';
 import type { Handoff } from './handoff.ts';
+import type {
+  HandoverProblem,
+  HandoverState,
+  JobKind,
+  Lending,
+  MachineSystem,
+  MachineView,
+  MainState,
+  Offer,
+  ProjectHelper,
+  RemoteJobState,
+} from './link.ts';
+import type { HandoverReview } from './handover.ts';
+import type { HandoverRelease, OfferedAccount } from './linkMessages.ts';
 import type { ProcOwner, ProcRef } from './platform.ts';
 import type { QuotaReading } from './quota.ts';
 import type { ModelInfo, ReportedSetup, TurnSetup } from './models.ts';
@@ -83,6 +97,12 @@ export interface ProjectRecord {
   /** For every role. Not in the view, because views travel with every change. */
   rules: string;
   copyFiles: string[];
+  /** See `projectMainSchema`. Only `setProjectMain` changes these three. */
+  mainState: MainState;
+  mainMachineId: Id | null;
+  mainEpoch: number;
+  /** The checks that helpers may run. Null: DEFAULT_HELPER_GATES. */
+  helperGates: string[] | null;
   createdAt: Ms;
   archivedAt: Ms | null;
 }
@@ -168,6 +188,14 @@ export interface TaskRecord extends TaskCore {
   waitUntil: Ms | null;
   progressNote: string | null;
   lastError: string | null;
+  /** The helper that has its folder and conversation. Null: this computer, or nobody yet. */
+  machineId: Id | null;
+  /** One more each time it is given to a computer or taken from one. What comes with an older one is dropped. */
+  runEpoch: number;
+  /** It has commits of a helper that may not run here before they are approved. Over once the owner chose `continueHere`, unlike `makers`. */
+  fromHelper: boolean;
+  /** Every helper that made commits of it, the first one first. Stays for good: a merge of their work needs the owner. */
+  makers: Id[];
   createdAt: Ms;
   updatedAt: Ms;
 }
@@ -212,6 +240,8 @@ export interface TurnRecord {
   cachedTokens: number | null;
   cacheWriteTokens: number | null;
   outputTokens: number | null;
+  /** The helper it ran on. What it used is then what that one says. Null: here. */
+  machineId: Id | null;
   startedAt: Ms;
   endedAt: Ms | null;
 }
@@ -246,6 +276,8 @@ export interface ApprovalRecord {
   status: ApprovalStatus;
   createdAt: Ms;
   decidedAt: Ms | null;
+  /** The helper whose agent asks. Left out: here. */
+  machineId?: Id;
 }
 
 /**
@@ -287,6 +319,130 @@ export interface DeviceRecord {
   revokedAt: Ms | null;
 }
 
+/** A computer that was paired. Never deleted: finished work shows its name, and its key proves old handovers. */
+export interface MachineRecord {
+  /** The first 32 digits of `pin`. */
+  id: Id;
+  /** As it calls itself. See `shownMachineNames`. */
+  name: string;
+  /** SHA-256 of its public key, in hex. Who shows this key is this computer, and nothing else counts. */
+  pin: string;
+  /** In base64, DER. */
+  publicKey: string;
+  /** Where it was reached or says to be, the best first. */
+  addresses: string[];
+  system: MachineSystem;
+  version: string;
+  /** What this computer does for it. Only the owner of this one changes it. */
+  lending: Lending;
+  /** What it last said that it does for this one. Null before the first time. */
+  offer: Offer | null;
+  pairedAt: Ms;
+  lastSeenAt: Ms | null;
+  revokedAt: Ms | null;
+  /** key_copied: two computers used its key at once. Null while it is linked. */
+  revokedWhy: 'unlinked' | 'key_copied' | null;
+}
+
+/** An account on a helper, as it says. Counts only for work on that helper, and never changes an account of this computer. */
+export interface MachineAccountRecord extends OfferedAccount {
+  machineId: Id;
+}
+
+/** Something a helper has to delete. Kept until it has confirmed, because it can be away for days. */
+export interface ForgetRecord {
+  machineId: Id;
+  projectId: Id;
+  /** Null: the whole project. */
+  taskId: Id | null;
+  /** That of the main for a project, `runEpoch` for a task. */
+  epoch: number;
+  /** Of a project. Null for a task. */
+  why: 'unshared' | 'removed' | 'moved' | null;
+  createdAt: Ms;
+}
+
+/** A project that another main shares with this computer. Not one of `ProjectRecord`: nothing here decides about it. */
+export interface ProjectCopyRecord {
+  machineId: Id;
+  projectId: Id;
+  name: string;
+  mainEpoch: number;
+  roles: MachineView['roles'];
+  /** Null: nothing of it is on this disk yet. */
+  lastUsedAt: Ms | null;
+}
+
+/** A conversation that an agent here has for another main. That one only ever names `sessionId`, which is its own. */
+export interface LentSessionRecord {
+  machineId: Id;
+  sessionId: Id;
+  projectId: Id;
+  taskId: Id;
+  accountId: Id;
+  providerRef: string;
+  createdAt: Ms;
+}
+
+/**
+ * One run on a helper. Always looked up by the computer of the connection together with `id`, or one helper could
+ * answer for another. The ids of an `in` job are those of the other main and name nothing here.
+ */
+export interface RemoteJobRecord {
+  machineId: Id;
+  id: Id;
+  /** out: that computer works for this one. in: the other way round. */
+  direction: 'out' | 'in';
+  projectId: Id;
+  /** Null for a check of another main, which names none. */
+  taskId: Id | null;
+  /** Of a task, once its turn has begun. */
+  turnId: Id | null;
+  kind: JobKind;
+  epoch: number;
+  state: RemoteJobState;
+  /** The last one of the other side that was dealt with. */
+  lastSeq: number;
+  /** The last one of this side. */
+  sentSeq: number;
+  /** When it counts as lost. Null while the connection is there. */
+  leaseUntil: Ms | null;
+  createdAt: Ms;
+  endedAt: Ms | null;
+}
+
+export interface HandoverRecord {
+  id: Id;
+  projectId: Id;
+  projectName: string;
+  direction: 'out' | 'in';
+  machineId: Id;
+  state: HandoverState;
+  problem: HandoverProblem | null;
+  /** The one of the new main. */
+  epoch: number;
+  /** Of an accepted one that comes in: the folder the owner chose here. */
+  rootPath: string | null;
+  /** Of all that was handed over. */
+  digest: string | null;
+  /** Of one that arrived: what the owner still has to look at, as it can't be read from the project. */
+  review: Pick<HandoverReview, 'before' | 'missingAccounts'> | null;
+  /** When the owner let an arrived project run here. */
+  confirmedAt: Ms | null;
+  expiresAt: Ms | null;
+  createdAt: Ms;
+  updatedAt: Ms;
+}
+
+/** A change of the main, with its proof. Kept for good, and with the keys, because they can change or be unlinked later. */
+export interface ReleaseRecord extends HandoverRelease {
+  /** Public key of the main that gave it up. In base64, DER. Null when this computer never knew it. */
+  oldKey: string | null;
+  /** Of the one that got it. */
+  newPin: string | null;
+  createdAt: Ms;
+}
+
 /** What packages/brain knows about one file. The store keeps `entry` as it is and never looks inside. */
 export interface BrainFile {
   path: string;
@@ -315,7 +471,7 @@ export interface Inbox {
 export type NewProject = Pick<ProjectRecord, 'id' | 'name' | 'rootPath' | 'baseBranch' | 'config' | 'createdAt'> &
   Partial<Pick<ProjectRecord, 'mergePolicy' | 'maxTurnsPerHour'>>;
 export type ProjectPatch = Partial<
-  Pick<ProjectRecord, 'name' | 'baseBranch' | 'mode' | 'mergePolicy' | 'pushPolicy' | 'leadReviews' | 'approvalMode' | 'maxTurnsPerHour' | 'leadPausedReason' | 'leadNotBefore' | 'config' | 'rules' | 'copyFiles'>
+  Pick<ProjectRecord, 'name' | 'baseBranch' | 'mode' | 'mergePolicy' | 'pushPolicy' | 'leadReviews' | 'approvalMode' | 'maxTurnsPerHour' | 'leadPausedReason' | 'leadNotBefore' | 'config' | 'rules' | 'copyFiles' | 'helperGates'>
 >;
 
 export type NewAccount = Pick<AccountRecord, 'id' | 'alias' | 'provider' | 'auth' | 'homeDir' | 'sandbox' | 'createdAt'> &
@@ -357,6 +513,9 @@ export type TaskPatch = Partial<
     | 'handoff'
     | 'progressNote'
     | 'lastError'
+    | 'machineId'
+    | 'runEpoch'
+    | 'fromHelper'
   >
 >;
 
@@ -372,11 +531,20 @@ export type NewApproval = Omit<ApprovalRecord, 'status' | 'decidedAt'>;
 export type NewGateRun = Omit<GateRunRecord, 'status' | 'exitCode' | 'endedAt'>;
 export type NewDevice = Omit<DeviceRecord, 'lastSeenAt' | 'revokedAt'>;
 
+export type NewMachine = Pick<MachineRecord, 'id' | 'name' | 'pin' | 'publicKey' | 'addresses' | 'system' | 'version' | 'pairedAt'>;
+export type MachinePatch = Partial<Pick<MachineRecord, 'name' | 'addresses' | 'system' | 'version' | 'lending' | 'offer' | 'lastSeenAt'>>;
+export type NewRemoteJob = Pick<RemoteJobRecord, 'machineId' | 'id' | 'direction' | 'projectId' | 'taskId' | 'kind' | 'epoch' | 'createdAt'>;
+export type RemoteJobPatch = Partial<Pick<RemoteJobRecord, 'turnId' | 'lastSeq' | 'sentSeq' | 'leaseUntil'>> & { state?: 'running' };
+export type NewHandover = Pick<HandoverRecord, 'id' | 'projectId' | 'projectName' | 'direction' | 'machineId' | 'epoch' | 'expiresAt' | 'createdAt'>;
+export type HandoverPatch = Partial<Pick<HandoverRecord, 'state' | 'problem' | 'rootPath' | 'digest' | 'review' | 'confirmedAt' | 'expiresAt'>>;
+
 /** What the scheduler needs to know that isn't in the database. */
 export interface MachineLimits {
   leadSlots: number;
   workerSlots: number;
   resourceBlock: WaitReason | null;
+  /** The helpers that are connected and run the same version, with what they lend now. Left out: none. */
+  helpers?: ReadonlyMap<Id, Offer>;
 }
 
 export interface EmitInput<K extends EventType> {
@@ -523,6 +691,7 @@ export interface Reader {
   commandRules(projectId: Id): CommandRule[];
   /** Every part compared exactly, also upper and lower case. */
   isCommandAllowed(projectId: Id, command: RememberedCommand): boolean;
+  commandRule(id: Id): CommandRule | null;
 
   gateRun(id: Id): GateRunRecord | null;
   gateRuns(filter: { taskId: Id; sha?: Sha; phase?: GatePhase; configHash?: string }): GateRunRecord[];
@@ -550,6 +719,30 @@ export interface Reader {
   devices(): DeviceRecord[];
   /** Null for a revoked device. */
   deviceByTokenHash(tokenHash: string): DeviceRecord | null;
+
+  /** Unlinked ones too. */
+  machine(id: Id): MachineRecord | null;
+  /** By the key it shows. Null for one that is no longer linked. */
+  machineByPin(pin: string): MachineRecord | null;
+  /** All that were ever paired, unlinked ones last. */
+  machines(): MachineRecord[];
+  machineAccounts(machineId: Id): MachineAccountRecord[];
+  /** The helpers of a project. */
+  projectHelpers(projectId: Id): ProjectHelper[];
+  /** The projects that this helper may work for. */
+  sharedProjects(machineId: Id): Id[];
+  /** What it still has to delete, the oldest first. */
+  forgets(machineId: Id): ForgetRecord[];
+  /** Both ids together, always: an id alone could be of another computer's job. */
+  remoteJob(machineId: Id, id: Id): RemoteJobRecord | null;
+  openRemoteJobs(filter?: { machineId?: Id; direction?: 'out' | 'in'; projectId?: Id; taskId?: Id }): RemoteJobRecord[];
+  projectCopies(machineId?: Id): ProjectCopyRecord[];
+  lentSession(machineId: Id, sessionId: Id): LentSessionRecord | null;
+  handover(id: Id): HandoverRecord | null;
+  /** Newest first. `open`: only those that are neither done nor cancelled. */
+  handovers(filter?: { projectId?: Id; machineId?: Id; open?: boolean }): HandoverRecord[];
+  /** The first change of the main first. */
+  releases(projectId: Id): ReleaseRecord[];
 
   /** Events after `after`, without gaps. */
   events(after: number, limit: number): StoredEvent[];
@@ -582,7 +775,15 @@ export interface Writer extends Reader {
    */
   createProject(project: NewProject): Id;
   updateProject(id: Id, patch: ProjectPatch): void;
+  /** Also stops sharing it. Its helpers have to delete their copy. */
   archiveProject(id: Id, at: Ms): void;
+  /** `rule_broken` for an older epoch: who has given a project up must not get it back by mistake. */
+  setProjectMain(id: Id, main: { state: MainState; machineId: Id | null; epoch: number }): void;
+  /**
+   * Replaces the helpers of a project. One that is left out gets a `forget`. `rule_broken` for a project that this computer
+   * isn't the main of, and for a computer that is no longer linked.
+   */
+  setProjectHelpers(projectId: Id, helpers: readonly ProjectHelper[], at: Ms): void;
   /** False when nothing changed, so that `lead.wait` is only sent for a change. */
   setLeadWait(projectId: Id, reasons: WaitReason[]): boolean;
   /** `not_found` for an unknown role, `rule_broken` for the lead. Taking a pause away restarts the loop limit. */
@@ -613,6 +814,8 @@ export interface Writer extends Reader {
   setTaskDependencies(id: Id, dependsOn: Id[], at: Ms): void;
   /** Stores the result of a Transition. `conflict` when the task is no longer in state `from`. */
   applyTransition(id: Id, from: TaskState, next: TaskCore, at: Ms): void;
+  /** Commits of a helper are on its branch now, and nobody has approved them. */
+  addTaskMaker(id: Id, machineId: Id, at: Ms): void;
   /** False when nothing changed. `conflict` unless the task waits for an agent (`ready`) or a check (`verifying`, `merging`). */
   setTaskWait(id: Id, reasons: WaitReason[], until: Ms | null): boolean;
 
@@ -623,7 +826,7 @@ export interface Writer extends Reader {
   clearSessionTokens(): void;
 
   /** Marks the messages as delivered. `conflict` when the session already has a running turn. */
-  startTurn(turn: { id: Id; sessionId: Id; prompt: string; setup?: TurnSetup; startedAt: Ms; messageIds: Id[] }): void;
+  startTurn(turn: { id: Id; sessionId: Id; prompt: string; setup?: TurnSetup; startedAt: Ms; messageIds: Id[]; /** Left out: here. */ machineId?: Id }): void;
   /** What the provider really uses for this turn. False when that was known. */
   reportSetup(turnId: Id, reported: ReportedSetup): boolean;
   /** Any outcome but `ok` returns the turn's messages to the inbox. Returns their ids. */
@@ -686,7 +889,7 @@ export interface Writer extends Reader {
   /** After a turn that really started, for that model. Without a model argument: all, because the owner said so. */
   clearStartFailures(accountId: Id, model?: string | null): void;
 
-  /** `rule_broken` when the project, or the notes for all projects, already have MAX_NOTES. */
+  /** `rule_broken` when the project, or the notes for all projects, already have MAX_NOTES, or too many that wait for the owner. */
   createNote(note: Note): void;
   updateNote(id: Id, patch: { text?: string; pinned?: boolean; approved?: true }, at: Ms): void;
   deleteNote(id: Id): void;
@@ -705,6 +908,42 @@ export interface Writer extends Reader {
   touchDevice(id: Id, at: Ms): void;
   /** False when it was already revoked. */
   revokeDevice(id: Id, at: Ms): boolean;
+
+  /** One that was unlinked before comes back under its old name for finished work, but with nothing lent or shared. `conflict` while it is linked. */
+  pairMachine(machine: NewMachine): void;
+  updateMachine(id: Id, patch: MachinePatch): void;
+  /**
+   * Ends the link, and with it its jobs in both directions, what is lent and shared, and what it said about its accounts. What its
+   * lost jobs mean for their tasks is up to the caller. False when it was unlinked already.
+   */
+  revokeMachine(id: Id, why: 'unlinked' | 'key_copied', at: Ms): boolean;
+  /** Replaces all of them. */
+  saveMachineAccounts(machineId: Id, accounts: readonly OfferedAccount[]): void;
+  /** A newer one for the same thing takes the place of the older one. */
+  addForget(forget: ForgetRecord): void;
+  /** It has deleted that. Says nothing about a newer request. */
+  confirmForget(forget: Pick<ForgetRecord, 'machineId' | 'projectId' | 'taskId' | 'epoch'>): void;
+
+  /** `conflict` when a helper already works on this task. */
+  createRemoteJob(job: NewRemoteJob): void;
+  /** `conflict` once it has ended, and for a `seq` that goes back. */
+  updateRemoteJob(machineId: Id, id: Id, patch: RemoteJobPatch): void;
+  /** False when it had ended already. The first end stands. */
+  endRemoteJob(machineId: Id, id: Id, state: 'done' | 'lost' | 'cancelled', at: Ms): boolean;
+
+  saveProjectCopy(copy: ProjectCopyRecord): void;
+  /** With its conversations. */
+  deleteProjectCopy(machineId: Id, projectId: Id): void;
+  saveLentSession(session: LentSessionRecord): void;
+  /** Those of one task, or of all of them. */
+  deleteLentSessions(filter: { machineId: Id; projectId: Id; taskId?: Id }): void;
+
+  /** `conflict` while another one of this project goes on. */
+  createHandover(handover: NewHandover): void;
+  /** `illegal_transition` for a step that HANDOVER_NEXT doesn't name. */
+  updateHandover(id: Id, patch: HandoverPatch, at: Ms): void;
+  /** Saved again, it stays as it was. */
+  saveRelease(release: ReleaseRecord): void;
 
   /** Returns the event's seq. Refuses a payload that doesn't match its schema. */
   emit<K extends EventType>(event: EmitInput<K>): number;

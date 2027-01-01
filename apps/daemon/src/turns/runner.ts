@@ -23,6 +23,7 @@ import type { Core } from '../core.ts';
 import { emitAccount, emitIn, emitQuota, emitSession, need } from '../emit.ts';
 import { describeError } from '../log.ts';
 import type { Pictures } from '../pictures/pictures.ts';
+import type { PlaceOf } from '../places.ts';
 import { redact, redactDeep } from '../redact.ts';
 import type { Approvals } from './approvals.ts';
 import { applyToAccount, turnCost } from './outcome.ts';
@@ -102,9 +103,12 @@ export interface Runner {
   active(): number;
 }
 
+type Providers = Record<ProviderId, ProviderAdapter>;
+
 export interface RunnerParts {
   core: Core;
-  providers: Record<ProviderId, ProviderAdapter>;
+  /** A turn of a task runs on the computer that has the task, every other one here. */
+  providersOn: PlaceOf<Providers>;
   texts: TextStream;
   approvals: Approvals;
   pictures: Pick<Pictures, 'images' | 'turnEnded' | 'copySeen'>;
@@ -127,7 +131,7 @@ const noteSkills = (w: Writer, sessionId: Id, used: readonly string[], at: Ms): 
 const sentBy = ({ pictures = [], lostPictures = [] }: TurnPlan) => ({ attached: pictures, lost: lostPictures });
 
 /** Runs one agent turn from stored prompt to stored outcome. It knows nothing about leads or tasks. */
-export const createRunner = ({ core, providers, texts, approvals, pictures, mcpUrl, onCount, silenceMs = TURN_SILENCE_MS }: RunnerParts): Runner => {
+export const createRunner = ({ core, providersOn, texts, approvals, pictures, mcpUrl, onCount, silenceMs = TURN_SILENCE_MS }: RunnerParts): Runner => {
   const { store, platform, clock, newId, log } = core;
   const running = new Map<Id, Active>();
   /** When a turn that was told to stop last ended, by account. */
@@ -208,7 +212,7 @@ export const createRunner = ({ core, providers, texts, approvals, pictures, mcpU
     });
   };
 
-  const run = async (plan: TurnPlan, turnId: Id, token: string, active: Active): Promise<void> => {
+  const run = async (plan: TurnPlan, providers: Providers, turnId: Id, token: string, active: Active): Promise<void> => {
     const session = need(store.read.session(plan.sessionId), 'session');
     const account = need(store.read.account(session.accountId), 'account');
     const text = texts.open({ turnId, session });
@@ -328,10 +332,13 @@ export const createRunner = ({ core, providers, texts, approvals, pictures, mcpU
       const token = newAgentToken();
       const session = need(w.session(plan.sessionId), 'session');
       if ([...running.values()].some(active => active.sessionId === session.id)) throw new OrcError('busy', 'This agent is already working');
+      const { taskId, accountId } = session;
+      const machineId = taskId === null ? null : need(w.task(taskId), 'task').machineId;
+      // Before the turn is stored: one that nobody can run never began.
+      const providers = providersOn(machineId);
       w.updateSession(session.id, { tokenHash: hashToken(token) });
       const setup = { model: plan.model, effort: plan.effort ?? null };
-      w.startTurn({ id: turnId, sessionId: session.id, prompt: plan.prompt, setup, startedAt: at, messageIds: plan.messageIds });
-      const { taskId, accountId } = session;
+      w.startTurn({ id: turnId, sessionId: session.id, prompt: plan.prompt, setup, startedAt: at, messageIds: plan.messageIds, ...(machineId !== null && { machineId }) });
       emitIn(w, session, at, 'turn.started', { turnId, sessionId: session.id, taskId, accountId, messageIds: plan.messageIds, setup });
       if (plan.messageIds.length > 0) emitIn(w, session, at, 'message.delivered', { messageIds: plan.messageIds, turnId });
       emitAccount(w, accountId, at);
@@ -340,7 +347,7 @@ export const createRunner = ({ core, providers, texts, approvals, pictures, mcpU
         const active: Active = { turnId, sessionId: session.id, accountId, stop: new AbortController(), stopping: null, finished: Promise.resolve() };
         running.set(turnId, active);
         onCount(running.size);
-        active.finished = run(plan, turnId, token, active)
+        active.finished = run(plan, providers, turnId, token, active)
           // The turn stays `running` in the database. The next start of the app ends it.
           .catch((error: unknown) => log('error', 'The end of a turn could not be stored', { turnId, ...describeError(error) }))
           .finally(() => {
