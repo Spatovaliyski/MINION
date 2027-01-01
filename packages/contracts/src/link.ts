@@ -17,17 +17,32 @@ export const LINK_ENABLED: boolean = false;
 
 // Names and addresses -----------------------------------------------------
 
+/**
+ * Control characters, such as line breaks, and those that turn the direction of writing: with them a name could forge a line of the log or
+ * mislead on the page. Not the ones that Unicode hasn't given out, because a new emoji is one of those for an older program.
+ */
+const NOT_PLAIN = '[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}]';
+/** A name that another computer gives. */
+export const plainNameSchema = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine(name => !new RegExp(NOT_PLAIN, 'u').test(name), 'Not a plain name');
+/** An own name, made to fit: it can be one that others would refuse. */
+export const plainNameOf = (name: string, max: number, otherwise: string): string => {
+  const clean = (text: string): string => text.replace(new RegExp(NOT_PLAIN, 'gu'), '').trim();
+  // Again after cutting, which can leave half a character.
+  return clean(clean(name).slice(0, max)) || otherwise;
+};
+
 export const MAX_MACHINE_NAME = 64;
-/** What a computer calls itself. Plain text of somebody else: no control characters, and none that turn the direction of writing. */
-export const machineNameSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(MAX_MACHINE_NAME)
-  .regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u, 'Not a plain name');
-/** The own name, made to fit: a computer can have a name that others would refuse. */
-export const machineNameOf = (name: string): string =>
-  name.slice(0, MAX_MACHINE_NAME).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').trim() || 'Computer';
+/** What a computer calls itself. */
+export const machineNameSchema = plainNameSchema(MAX_MACHINE_NAME);
+export const machineNameOf = (name: string): string => plainNameOf(name, MAX_MACHINE_NAME, 'Computer');
+/** Of MINION on another computer. It ends up in the log and on the page. */
+export const linkVersionSchema = z.string().regex(/^[0-9A-Za-z.+-]{1,50}$/, 'Not a version');
 
 /** As this computer shows them, by id. Two can have one name, and then the later ones get a number. In the order they were paired. */
 export const shownMachineNames = (machines: readonly { id: string; name: string }[]): Map<string, string> => {
@@ -120,7 +135,7 @@ export type MachineAccountView = z.infer<typeof machineAccountViewSchema>;
 
 /**
  * offline: not reachable now. version_mismatch: another version of MINION, so they only greet each other.
- * key_copied: two computers used its key at once, so both were cut off; only pairing again helps.
+ * key_copied: two computers used its key at once, so both were cut off; only pairing again with a new key helps.
  * unlinked: kept for its name, which finished work still shows.
  */
 export const machineStateSchema = z.enum(['connected', 'offline', 'version_mismatch', 'key_copied', 'unlinked']);
@@ -199,9 +214,10 @@ export const pairingNumberSchema = z.string().regex(/^\d{6}$/, 'Enter the six di
 
 /**
  * wrong_code: the other one did not know the code. wrong_number: what was typed isn't what the other screen shows, so
- * somebody may be between the two. same_machine: this very computer. Every one but `unreachable` and `wrong_code` needs a new code.
+ * somebody may be between the two. same_machine: this very computer. key_copied: somebody may have copied the key of one of the two, and
+ * it never counts again. Every one but `unreachable` and `wrong_code` needs a new code.
  */
-export const pairingProblemSchema = z.enum(['unreachable', 'wrong_code', 'expired', 'wrong_number', 'rejected', 'disconnected', 'version', 'same_machine', 'failed']);
+export const pairingProblemSchema = z.enum(['unreachable', 'wrong_code', 'expired', 'wrong_number', 'rejected', 'disconnected', 'version', 'same_machine', 'key_copied', 'failed']);
 export type PairingProblem = z.infer<typeof pairingProblemSchema>;
 
 const ended = [

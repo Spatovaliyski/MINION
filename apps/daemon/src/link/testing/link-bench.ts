@@ -143,6 +143,13 @@ export const pair = async (shows: Computer, types: Computer): Promise<{ code: st
 export const isConnected = async (one: Computer, other: Computer) => (await one.machine(other)).state === 'connected' && (await other.machine(one)).state === 'connected';
 export const connected = (one: Computer, other: Computer) => eventually(`${one.name} and ${other.name} to be connected`, () => isConnected(one, other));
 
+/** One that is connected under the key of `key` and greets, as its computer would. */
+export const greetAs = async (computer: Computer, key: Key, name: string, more: object = {}): Promise<Raw> => {
+  const raw = await dialRaw(await computer.address(), key);
+  raw.say(helloOf(name, more));
+  return raw;
+};
+
 /** All that is stored on its disk, as text, with the files that are meant to hold a secret left out. */
 export const everythingStored = ({ dataDir }: Computer, except: string[] = []): string =>
   readdirSync(dataDir, { recursive: true, encoding: 'utf8' })

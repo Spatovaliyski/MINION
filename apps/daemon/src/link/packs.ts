@@ -141,6 +141,6 @@ export interface TransferLimits {
   timing: TransferTiming;
   /** Of what comes in, from every computer together. */
   receiving: Turns;
-  /** Left out: what Git's part says. */
+  /** Left out: MIN_FREE_DISK_BYTES. */
   keepFree?: number;
 }

@@ -175,6 +175,7 @@ export default {
       version: 'This computer has MINION {{here}}, and the one you tried to link has {{there}}. Update the older one, then start again with a new code.',
       version_plain: 'The two computers have different versions of MINION. Update the older one, then start again with a new code.',
       same_machine: 'That is the address of this computer. Use the address of the one you want to link, with a new code.',
+      key_copied: 'Somebody may have copied the key of one of these two computers, so nothing was linked. The list of linked computers on the other one says which it is. Make a new key on that computer first, under Settings, Linked computers. Then start again with a new code.',
       failed: 'Something did not fit while the two introduced themselves. Nothing was linked. Start again with a new code.',
     },
   },

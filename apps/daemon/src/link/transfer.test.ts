@@ -3,8 +3,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type LinkMessage } from '@orc/contracts';
-import { connected, eventually, stopComputers } from './testing/link-bench.ts';
-import { acceptJob, commitIn, endJob, everythingIn, gitIn, giveTask, newJob, quarantined, textIn, write, type Sharer, startTwo } from './testing/share-bench.ts';
+import { connected, dialRaw, eventually, pair, pairRaw, stopComputers } from './testing/link-bench.ts';
+import { acceptJob, commitIn, endJob, everythingIn, gitIn, giveTask, newJob, quarantined, textIn, write, type Sharer, newProject, placeIn, shareWith, startSharer, startTwo } from './testing/share-bench.ts';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 afterEach(stopComputers);
@@ -89,6 +89,48 @@ describe('a project on a helper', () => {
     expect(gitIn(project.root, ['diff', '--name-status', head, headSha])).toBe('A\tnew.txt');
     expect(gitIn(project.root, ['ls-tree', headSha, 'unix.txt'])).toMatch(/^100755/);
     expect(gitIn(project.root, ['cat-file', '-s', `${headSha}:new.txt`])).toBe('5');
+  });
+
+  it('is not cut off at full speed, while a computer that sends too many messages is', async () => {
+    const timing = { maxMessages: 40, pingMs: 10_000, silenceMs: 60_000 };
+    const [pc, mac] = await Promise.all([startSharer('PC', { timing }), startSharer('Mac', { timing })]);
+    await pair(pc, mac);
+    const raw = await pairRaw(pc);
+    const project = await newProject(pc, { 'big.bin': randomBytes(16_000_000) });
+    await shareWith(pc, mac, project.id);
+    const place = placeIn(mac, await pc.id(), project.id);
+    const { taskId, ref } = await giveTask(pc, mac, project.id);
+    const prepared = pc.link().sharing.prepare(ref);
+    for (let i = 0; i < 100; i++) raw.say({ t: 'ping' });
+    await raw.closed;
+    expect(raw.heard.at(-1)).toMatchObject({ t: 'error', code: 'busy' });
+    // Coming back at once doesn't help it.
+    const back = await dialRaw(await pc.address(), raw.key);
+    await back.closed;
+    expect(back.heard.map(({ t }) => t)).toEqual(['error']);
+
+    await prepared;
+    write(place.folder(taskId), { 'made.bin': randomBytes(16_000_000) });
+    const { headSha, problem } = await pc.link().sharing.collect(ref, 'x');
+    expect(problem).toBeNull();
+    expect(gitIn(project.root, ['cat-file', '-s', `${headSha}:made.bin`])).toBe('16000000');
+    expect([...pc.log, ...mac.log].filter(line => line.includes('messages in a minute'))).toHaveLength(1);
+    expect([...pc.log, ...mac.log].filter(line => line.includes('broke off'))).toEqual([]);
+  });
+
+  it('can have any name, and reaches the helper with a plain one', async () => {
+    const { pc, mac, project, pcId } = await startTwo();
+    pc.app.store.tx(w => {
+      w.updateProject(project.id, { name: `One\nTwo\u202e \u{1f600}${'x'.repeat(300)}` });
+      const role = w.roles(project.id).find(({ access }) => access === 'write')!;
+      w.saveRole(project.id, role.name, { ...role, title: 'Dev\u2066\neloper' });
+    });
+    pc.link().sharing.tell();
+    const copy = await eventually('the new name', async () => mac.app.store.read.projectCopies(pcId).find(({ name }) => name.startsWith('OneTwo \u{1f600}x')));
+    expect(copy.name).toHaveLength(200);
+    expect(copy.roles.map(({ title }) => title)).toContain('Developer');
+    const { ref } = await giveTask(pc, mac, project.id);
+    await pc.link().sharing.prepare(ref);
   });
 
   it('starts a broken transfer again when the connection is back, and never uses half of one', async () => {

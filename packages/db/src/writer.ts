@@ -751,6 +751,8 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       if (earlier.revokedAt === null) throw new OrcError('conflict', 'This computer is already linked');
       // The id is made from the key, so another key under it can only be a mistake.
       if (earlier.pin !== machine.pin) throw new OrcError('conflict', 'Another computer already has this id');
+      // Whoever has the copy would be let in again together with it.
+      if (earlier.revokedWhy === 'key_copied') throw new OrcError('rule_broken', 'Somebody may have copied the key of this computer. Make a new one on it first');
       machinesTable.update(sql, machine.id, machineRowOf({ ...machine, lending: DEFAULT_LENDING, offer: null, lastSeenAt: null, revokedAt: null, revokedWhy: null }));
     },
     updateMachine: (id, patch) => {

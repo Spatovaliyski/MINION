@@ -14,6 +14,7 @@ import {
   dialRaw,
   eventually,
   everythingStored,
+  greetAs,
   helloOf,
   introduce,
   newKey,
@@ -98,6 +99,54 @@ describe('the door', () => {
     await mac.restart();
     await connected(pc, mac);
     strangers.forEach(socket => socket.destroy());
+  });
+
+  it.each([
+    ['where it came from before', false],
+    ['another address, or after a restart', true],
+  ])('lets a linked computer in while strangers from many addresses take every place, from %s', async (_, isRestarted) => {
+    const [pc, mac] = await two();
+    await pair(pc, mac);
+    const macId = await mac.id();
+    await mac.browser.call('turnOffLink');
+    await eventually('the Mac to be away', async () => (await pc.state()).machines[0]?.state === 'offline');
+    // The PC can't dial out.
+    pc.app.store.tx(w => w.updateMachine(macId, { addresses: [] }));
+    if (isRestarted) await pc.restart();
+    const { port } = (await pc.state()).local!;
+    let isOver = false;
+    let came = 0;
+    const strangers = new Set<net.Socket>();
+    /** Never says a word. Whoever held a place to the end of the time for it takes one again at once, so that none is ever free for long. */
+    const hold = (localAddress: string): void => {
+      if (isOver) return;
+      came++;
+      const since = performance.now();
+      const socket = net.connect({ port, host: '127.0.0.1', localAddress });
+      strangers.add(socket);
+      socket.on('error', () => {});
+      socket.on('close', () => {
+        strangers.delete(socket);
+        if (performance.now() - since > 3000) hold(localAddress);
+        else setTimeout(hold, 200, localAddress);
+      });
+    };
+    for (let i = 0; i < 36; i++) hold(`127.0.0.${2 + (i % 6)}`);
+    await eventually('all places to be taken', async () => came > 36);
+    await mac.browser.call('turnOnLink');
+    await connected(pc, mac);
+
+    isOver = true;
+    strangers.forEach(socket => socket.destroy());
+  });
+
+  it('counts nobody as a stranger who was paired', async () => {
+    const pc = await startComputer('PC');
+    const all = [];
+    // More than strangers may have places from one address.
+    for (let i = 0; i < 6; i++) all.push(await pairRaw(pc, `Raw ${i}`));
+    expect(all.filter(raw => raw.isClosed())).toEqual([]);
+    expect((await pc.state()).machines.map(({ state }) => state)).toEqual(all.map(() => 'connected'));
   });
 
   it('is no web server, and has no route for anybody', async () => {
@@ -363,6 +412,71 @@ describe('a linked computer', () => {
     const again = await dialRaw(await pc.address(), stolenKey(mac));
     await again.closed;
     expect(again.heard.map(({ t }) => t)).toEqual(['unlink']);
+  });
+
+  it('loses the link also when another main uses its key with all that it has heard', async () => {
+    const [pc, mac] = await two();
+    await pair(pc, mac);
+    const main = await pairRaw(mac, 'Other main');
+    const { instance } = await main.hears('hello');
+    const thief = await greetAs(pc, stolenKey(mac), 'Mac', { instance });
+    await thief.closed;
+    expect((await pc.machine(mac)).state).toBe('key_copied');
+  });
+
+  it('changes over to a new connection of the same computer without a warning', async () => {
+    const pc = await startComputer('PC');
+    const first = await pairRaw(pc);
+    const second = await greetAs(pc, first.key, 'Raw');
+    await first.closed;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    expect(second.isClosed()).toBe(false);
+    expect((await pc.state()).machines[0]?.state).toBe('connected');
+    expect(pc.log.join('\n')).not.toContain('copied');
+  });
+
+  it('is never paired again with a key that was copied, from either side and after a restart, but with a new one', async () => {
+    const [pc, mac] = await two();
+    await pair(pc, mac);
+    const thief = await greetAs(pc, stolenKey(mac), 'Mac');
+    await thief.closed;
+    await eventually('the Mac to know', async () => (await mac.machine(pc)).state === 'unlinked');
+    const old = await mac.id();
+    const markOf = () => pc.app.store.read.machine(old)?.revokedWhy;
+    await pc.browser.call('unlinkMachine', { params: { id: old } });
+    for (const isRestarted of [false, true]) {
+      if (isRestarted) await pc.restart();
+      // The PC shows the code. Both hear why.
+      await mac.browser.call('joinLink', { body: { address: await pc.address(), code: await codeOf(pc) } });
+      for (const computer of [pc, mac]) expect(await stepIs(computer, 'failed'), computer.name).toMatchObject({ problem: 'key_copied' });
+      // The PC types it. It says nothing at all to that key.
+      await pc.browser.call('joinLink', { body: { address: await mac.address(), code: await codeOf(mac) } });
+      expect(await stepIs(pc, 'failed')).toMatchObject({ problem: 'key_copied' });
+      expect(await mac.pairing()).toMatchObject({ step: { state: 'waiting' } });
+      await mac.browser.call('cancelLinkPairing');
+      expect(markOf()).toBe('key_copied');
+    }
+    await mac.browser.call('renewLinkIdentity');
+    await pair(pc, mac);
+    expect(markOf()).toBe('key_copied');
+    expect((await pc.state()).machines.map(({ state }) => state)).toEqual(['connected', 'key_copied']);
+  });
+
+  it('cannot put lines of its own into the log or the page with its version', async () => {
+    const pc = await startComputer('PC');
+    const raw = await pairRaw(pc);
+    raw.end();
+    const back = await greetAs(pc, raw.key, 'Raw', { version: '9\nwarn Forged' });
+    expect(await back.hears('error')).toMatchObject({ code: 'invalid' });
+    back.say({ t: 'projects', projects: [{ projectId: 'p', name: 'A\u202eB', mainEpoch: 1, roles: [] }] });
+    const code = await codeOf(pc);
+    const key = newKey();
+    const stranger = await dialRaw(await pc.address(), key);
+    stranger.say({ t: 'pair.commit', commitment: 'a'.repeat(64), codeProof: 'b'.repeat(64), name: 'x', version: '9\nwarn Forged', system: 'macos' });
+    await stranger.closed;
+    expect(await pc.pairing()).toMatchObject({ step: { state: 'waiting', code } });
+    const all = pc.log.join('\n') + JSON.stringify(await pc.state()) + JSON.stringify(pc.app.store.read.events(0, 1000));
+    expect(all).not.toMatch(/Forged|\u202e/);
   });
 
   it('gets nowhere at another computer that helps the same main', async () => {

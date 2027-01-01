@@ -95,9 +95,16 @@ describe('a hostile main', () => {
     expect(gitIn(place.repo, ['for-each-ref', '--format=%(refname)'])).toBe('refs/minion/received/base');
     expect(existsSync(place.folder('t1'))).toBe(false);
 
-    const invalid = errorsOf(raw).length;
-    for (const name of ['../x', '.git/config', '/x', 'a/../../x', 'C:\\x', 'GIT~1/config']) job.say('prepare.file', { path: name, bytes: 1, isLast: true }, Buffer.from('x'));
-    await eventually('it to be cut off or refused', async () => raw.isClosed() || errorsOf(raw).length >= invalid + 1);
+    const before = errorsOf(raw).length;
+    const paths = ['../x', '.git/config', '/x', 'a/../../x', 'C:\\x', 'GIT~1/config'];
+    // Without the bytes: those of a refused message end the connection, and the other five would never be looked at.
+    for (const name of paths) job.say('prepare.file', { path: name, bytes: 1, isLast: true });
+    job.say('prepare', { base, branch: 'minion/t1-x', configHash: 'x' });
+    await eventually('an answer to what came after them', async () => raw.isClosed() || notesOf(raw).length === 7);
+    expect(errorsOf(raw).slice(before)).toEqual(paths.map(() => 'invalid'));
+    expect(raw.isClosed()).toBe(false);
+    job.say('prepare.file', { path: '../x', bytes: 1, isLast: true }, Buffer.from('x'));
+    await raw.closed;
     expect(existsSync(path.join(mac.dataDir, 'x'))).toBe(false);
   });
 

@@ -12,6 +12,7 @@ import { LinkLost, type JobMessageName, type JobRef, type Jobs, type Talk } from
 import { incomingPack, nextAnswer, refusalIn, sendPack, type TransferLimits, type Turns } from './packs.ts';
 import { failureOf, jobFailure, type Cargo } from './problems.ts';
 import type { Sessions } from './sessions.ts';
+import type { Space } from './space.ts';
 
 /** As many as a message holds. */
 const MAX_HAVE = 2000;
@@ -37,12 +38,16 @@ interface Delivery {
   known: Sha;
   /** Work on its way: counts as known once the message with this number was confirmed. */
   sent: { head: Sha; seq: number } | null;
+  /** Bytes that its files may still take. */
+  room: number;
 }
 /** Ignored files that came so far. */
 interface Incoming {
   sizes: Map<string, number>;
   current: string | null;
   total: number;
+  /** There was no room for the rest. The main knows, and what it had sent by then is dropped. */
+  problem: unknown;
 }
 
 export interface Helping {
@@ -61,18 +66,21 @@ export interface HelpingParts {
   sessions: Pick<Sessions, 'receive' | 'send'>;
   jobs: Jobs;
   copies: Copies;
+  space: Space;
   folder: string;
   limits: TransferLimits;
   sending: Turns;
 }
 
 /** What this computer does with the projects of a main it works for: takes commits, prepares folders, and returns what was made in them. */
-export const createHelping = ({ core, git, gates, sessions, jobs, copies, folder, limits, sending }: HelpingParts): Helping => {
+export const createHelping = ({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending }: HelpingParts): Helping => {
   const { store, clock, log, platform } = core;
   const setup = createFolderSetup(platform);
   const running = new Map<string, { stop: AbortController; done: Promise<void> }>();
   const deliveries = new Map<string, Delivery>();
   const files = new Map<string, Incoming>();
+  /** The last one that fills the top folder of a copy. */
+  const filling = new Map<string, Promise<void>>();
   const { timing, keepFree } = limits;
   const disk = keepFree === undefined ? {} : { keepFree };
 
@@ -125,17 +133,22 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, folder
   const take = async (talk: Talk, { machineId, id: jobId, projectId, taskId }: RemoteJobRecord, { base, head }: LinkMessage<'sync.want'>): Promise<void> => {
     const key = keyOf({ machineId, jobId });
     deliveries.delete(key);
+    // Before the main packs anything for nothing.
+    await space.left(machineId);
     const repo = await copies.open(machineId, projectId, base);
     talk.say('sync.have', { have: await git.receivedHeads(repo, MAX_HAVE) });
     const answer = await nextAnswer(talk, timing.workMs);
     if (answer.message.t !== 'pack.begin' || answer.message.head !== (head ?? base)) throw refusalIn(answer);
     const wanted = [{ ref: BASE, head: base }, ...(head === null ? [] : [{ ref: receivedRef(taskId === null ? 'check' : `task-${shortName(taskId)}`), head }])];
-    await limits.receiving.take(machineId, talk.signal, async () => {
+    const room = await limits.receiving.take(machineId, talk.signal, async () => {
+      const left = await space.left(machineId);
+      const pack = space.within(incomingPack(talk, timing), machineId, left);
       const refs = [];
       for (const { ref, head: sha } of wanted) refs.push({ ref, head: sha, expected: await refAt(repo, ref) });
-      await git.receiveCommits(repo, { pack: incomingPack(talk, timing), refs, base: null, limits: PROJECT_LIMITS, quarantine: quarantineOf(machineId), signal: talk.signal, ...disk });
+      await git.receiveCommits(repo, { pack, refs, base: null, limits: PROJECT_LIMITS, quarantine: quarantineOf(machineId), signal: talk.signal, ...disk });
+      return space.left(machineId).catch(() => 0);
     });
-    deliveries.set(key, { base, head, folder: null, known: head ?? base, sent: null });
+    deliveries.set(key, { base, head, folder: null, known: head ?? base, sent: null, room });
     talk.say('sync.ready', {});
   };
 
@@ -149,15 +162,25 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, folder
     for (const name of names) await platform.removeDir(path.join(dir, name), dir).catch(error => log('warn', 'An ignored file was not where it was put', describe(error)));
     await platform.removeDir(note, place.notes);
   };
-  const putFiles = async (place: CopyPlace, ref: JobRef, dir: string): Promise<void> => {
+  const clearTop = async ({ repo }: CopyPlace): Promise<void> => {
+    for (const name of await namesIn(repo)) if (name !== '.git') await platform.removeDir(path.join(repo, name), repo);
+  };
+  /** One after the other for each copy: all of its tasks use the same top folder on the way. */
+  const putFiles = (place: CopyPlace, ref: JobRef, dir: string, signal: AbortSignal): Promise<void> => {
+    const work = (filling.get(place.root) ?? Promise.resolve()).then(() => {
+      signal.throwIfAborted();
+      return fill(place, ref, dir);
+    });
+    const done = work.catch(() => {}).then(() => void (filling.get(place.root) === done && filling.delete(place.root)));
+    filling.set(place.root, done);
+    return work;
+  };
+  const fill = async (place: CopyPlace, ref: JobRef, dir: string): Promise<void> => {
     const from = incomingOf(place, ref.jobId);
     const names = [...(files.get(keyOf(ref))?.sizes.keys() ?? [])].filter(name => name.toLowerCase() !== IGNORE_ALL);
-    const clear = async (): Promise<void> => {
-      for (const name of await namesIn(place.repo)) if (name !== '.git') await platform.removeDir(path.join(place.repo, name), place.repo);
-    };
     try {
       if (names.length === 0) return;
-      await clear();
+      await clearTop(place);
       await writeFile(path.join(place.repo, IGNORE_ALL), '*\n');
       for (const name of names) {
         const target = path.join(place.repo, name);
@@ -170,7 +193,7 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, folder
       const { skipped } = await git.copyIgnored(place.repo, dir, names);
       if (skipped.length > 0) log('warn', 'Some ignored files were not put into the folder of a task', { files: skipped.length });
     } finally {
-      await clear();
+      await clearTop(place);
       if (existsSync(from)) await platform.removeDir(from, place.root);
     }
   };
@@ -206,6 +229,8 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, folder
     const delivery = deliveries.get(keyOf({ machineId, jobId }));
     if (taskId === null || !TASK_BRANCH.test(branch)) throw jobFailure('failed', 'This is no task that can have a folder');
     if (delivery?.base !== base) throw jobFailure('commits', 'The commits for this task have not arrived yet');
+    const { problem } = files.get(keyOf({ machineId, jobId })) ?? {};
+    if (problem) throw problem;
     const place = copies.placeOf(machineId, projectId);
     const config = gates.parseConfig(await git.readFileAt(place.repo, base, CONFIG_FILE));
     if (config.hash !== configHash) throw jobFailure('config', `${CONFIG_FILE} is not the same on both computers`);
@@ -214,7 +239,7 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, folder
     await openFolder(place, machineId, dir, branch, delivery.head ?? base, signal);
     // A report only reads, so nothing of the project runs for it.
     if (kind === 'change') {
-      await putFiles(place, { machineId, jobId }, dir);
+      await putFiles(place, { machineId, jobId }, dir, signal);
       signal.throwIfAborted();
       const notes = { config, readyFile: path.join(place.notes, `${path.basename(dir)}.json`), logPath: path.join(place.logs, `${path.basename(dir)}.log`), signal };
       if (!(await setup.isReady(dir, notes))) {
@@ -232,11 +257,22 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, folder
   const hearFile = (ref: JobRef, { path: name, bytes, isLast, seq }: LinkMessage<'prepare.file'>, data: Buffer | null): 'forbidden' | void => {
     const job = store.read.remoteJob(ref.machineId, ref.jobId);
     const key = keyOf(ref);
-    if (job?.kind !== 'change' || !data || !deliveries.has(key) || running.has(key)) return 'forbidden';
-    const known = files.get(key) ?? { sizes: new Map<string, number>(), current: null, total: 0 };
+    const delivery = deliveries.get(key);
+    if (job?.kind !== 'change' || !data || !delivery || running.has(key)) return 'forbidden';
+    const known = files.get(key) ?? { sizes: new Map<string, number>(), current: null, total: 0, problem: null };
+    if (known.problem) return;
     const size = (known.sizes.get(name) ?? 0) + bytes;
     const isNext = known.current === null ? !known.sizes.has(name) : known.current === name;
     if (!isNext || size > MAX_FILE_BYTES || known.total + bytes > MAX_FILES_BYTES || known.sizes.size >= MAX_FILES + 1) return 'forbidden';
+    try {
+      space.take(ref.machineId, bytes, delivery.room);
+    } catch (error) {
+      files.set(key, { ...known, problem: error });
+      log('warn', 'There is no room for the files of another computer', describe(error));
+      jobs.say(ref, 'prepare.failed', failureOf(error, 'project'));
+      return;
+    }
+    delivery.room -= bytes;
     const target = path.join(incomingOf(copies.placeOf(ref.machineId, job.projectId), ref.jobId), name);
     mkdirSync(path.dirname(target), { recursive: true });
     appendFileSync(target, data, { mode: 0o600, flag: known.current === null ? 'wx' : 'a' });
@@ -336,6 +372,7 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, folder
         await Promise.all([...running].map(([key, { done }]) => (key.startsWith(`${machineId}/`) ? done : null)));
         await platform.removeDir(dir, worktrees);
         await git.removeWorktree(repo, dir);
+        space.forget(machineId);
       }
       store.tx(w => w.deleteLentSessions({ machineId, projectId, taskId }));
     };
@@ -351,8 +388,15 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, folder
     start: async () => {
       for (const { machineId, projectId } of store.read.projectCopies()) {
         const place = copies.placeOf(machineId, projectId);
-        for (const name of await namesIn(place.notes)) if (name.endsWith(FILES_NOTE)) await clearFiles(place, path.join(place.worktrees, name.slice(0, -FILES_NOTE.length)));
-        if (existsSync(place.root)) await platform.removeDir(place.incoming, place.root);
+        const steps = [
+          async () => {
+            for (const name of await namesIn(place.notes)) if (name.endsWith(FILES_NOTE)) await clearFiles(place, path.join(place.worktrees, name.slice(0, -FILES_NOTE.length)));
+          },
+          () => clearTop(place),
+          async () => void (existsSync(place.root) && (await platform.removeDir(place.incoming, place.root))),
+        ];
+        // What one of them can't delete must not keep the rest from going.
+        for (const step of steps) await step().catch(error => log('warn', 'Files for a job could not be deleted yet', describe(error)));
       }
     },
     settled: async () => void (await Promise.allSettled([...[...running.values()].map(({ done }) => done), ...endings])),
