@@ -91,7 +91,7 @@ describe('who may send what', () => {
 
 describe('reading a message', () => {
   const done = linkMessage('commit.done', { ...job, head: sha });
-  const hello = linkMessage('hello', { version: '1.0.0', name: 'Mac', system: 'macos', addresses: ['mac.local:4347'] });
+  const hello = linkMessage('hello', { version: '1.0.0', name: 'Mac', system: 'macos', addresses: ['mac.local:4347'], instance: 'd'.repeat(32) });
 
   it('gives back what was sent', () => expect(read(done, 'helper')).toEqual({ ok: true, message: done }));
 

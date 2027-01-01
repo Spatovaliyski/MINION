@@ -271,6 +271,12 @@ export const startMergeBench = async (files: Record<string, string> = FILES, opt
   } satisfies Partial<MergeBench>);
 };
 
+/** A linked computer. Nothing is connected: a test acts in its place. */
+export const pairMac = ({ store }: Pick<MergeBench, 'store'>): void =>
+  store.tx(w => {
+    if (!w.machine('mac')) w.pairMachine({ id: 'mac', name: 'Mac', pin: 'pin', publicKey: 'key', addresses: [], system: 'macos', version: '1', pairedAt: Date.now() });
+  });
+
 /** Check worktrees that are still on disk or known to Git. */
 export const leftCheckFolders = async (bench: MergeBench): Promise<string[]> => {
   const notes = path.join(bench.dir, 'data', 'checks');

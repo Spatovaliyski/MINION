@@ -3,14 +3,14 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { createGates } from '@orc/gates';
 import { createCommittedFiles, createGit } from '@orc/git';
-import { APP_NAME, APP_SLUG, LOCAL_HOST_NAME, type Clock, type Log, type Ms, type Platform, type ProviderAdapter, type ProviderDeps, type ProviderId, type Store } from '@orc/contracts';
+import { APP_NAME, APP_SLUG, LINK_ENABLED, LOCAL_HOST_NAME, type Clock, type Log, type Ms, type Platform, type ProviderAdapter, type ProviderDeps, type ProviderId, type Store } from '@orc/contracts';
 import { openStore } from '@orc/db';
 import { mcpRoute } from '@orc/mcp';
 import { createPlatform } from '@orc/platform';
 import { createDevices } from './access/devices.ts';
 import { createAccounts } from './accounts/accounts.ts';
 import { createBrain } from './brain/brain.ts';
-import { dataFolder, DEV_WEB_PORT, type Config } from './config.ts';
+import { dataFolder, DEFAULT_PORT, DEV_WEB_PORT, type Config } from './config.ts';
 import type { Core } from './core.ts';
 import { createDemo } from './demo.ts';
 import { createEventHub, type HubOptions } from './http/events.ts';
@@ -20,6 +20,7 @@ import { createHome, homePortFor, type HomeOptions } from './home/home.ts';
 import { watchGoals } from './lead/goals.ts';
 import { createLead } from './lead/lead.ts';
 import { watchQuota } from './lead/quotaWarnings.ts';
+import { createLink, linkPortFor, type LinkOptions } from './link/link.ts';
 import { takeLock } from './lock.ts';
 import { createLog, describeError } from './log.ts';
 import { scratchFolder } from './machine/agentTemp.ts';
@@ -44,6 +45,7 @@ import { createProjects } from './projects/projects.ts';
 import { readRepoRules } from './projects/repoRules.ts';
 import { createRoles } from './projects/roles.ts';
 import { createPhone, remotePortFor, type PhoneOptions } from './phone/phone.ts';
+import { createTailscale } from './phone/tailscale.ts';
 import { createPushing } from './pushing/pushing.ts';
 import { createProposals } from './proposal/propose.ts';
 import { recover } from './recovery.ts';
@@ -65,6 +67,7 @@ export interface Overrides {
   hub?: HubOptions;
   phone?: PhoneOptions;
   home?: HomeOptions;
+  link?: LinkOptions;
   storage?: StorageOptions;
   /** After this long without a sign of life a turn is ended. */
   silenceMs?: Ms;
@@ -248,6 +251,18 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
       newCode: devices.newHomeCode,
       ...(overrides.home && { options: overrides.home }),
     });
+    /** Null while it isn't ready for the owner: then its routes answer `unavailable`, and nothing listens or is announced. */
+    const link =
+      (overrides.link?.enabled ?? LINK_ENABLED)
+        ? createLink({
+            core,
+            port: linkPortFor(config.port),
+            defaultPort: linkPortFor(DEFAULT_PORT),
+            version: VERSION,
+            tailnet: createTailscale(core).addresses,
+            ...(overrides.link && { options: overrides.link }),
+          })
+        : null;
     const serverParts: Omit<ServerParts, 'door' | 'mcp'> = {
       core,
       devices,
@@ -259,6 +274,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
         deviceHandlers,
         phone.handlers,
         home.handlers,
+        link?.handlers ?? {},
         createMachine(core, resources, { simulated: config.demo, onPrograms: accounts.programsChanged }),
         installs.handlers,
         storage.handlers,
@@ -295,6 +311,10 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     phone.start();
     undo.push(home.stop);
     await home.start();
+    if (link) {
+      undo.push(link.stop);
+      await link.start();
+    }
 
     // Last, because from here on agents run and need everything above.
     await resources.start();

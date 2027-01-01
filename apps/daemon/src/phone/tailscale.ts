@@ -1,3 +1,4 @@
+import { isIPv4 } from 'node:net';
 import { z } from 'zod';
 import type { CommandResult } from '@orc/contracts';
 import type { Core } from '../core.ts';
@@ -51,6 +52,8 @@ export interface Route {
 export type Outcome = { ok: true } | { ok: false; note: string; actionUrl: string | null };
 
 export interface Tailscale {
+  /** The IPv4 addresses this computer has in its private network now. None when Tailscale isn't there or isn't connected. */
+  addresses(): Promise<string[]>;
   network(): Promise<Network>;
   /** Throws when the answer can't be understood: a route nobody can read must not be replaced. */
   route(host: string): Promise<Route>;
@@ -124,6 +127,12 @@ export const createTailscale = ({ store, platform, dataDir }: Core): Tailscale =
   };
 
   return {
+    addresses: async () => {
+      if (!(await find())) return [];
+      const result = await run(['status', '--json'], ASK_TIMEOUT_MS);
+      const status = result.code === 0 ? readStatus(result.stdout) : null;
+      return status?.BackendState === 'Running' ? (status.Self?.TailscaleIPs ?? []).filter(address => isIPv4(address)) : [];
+    },
     network: async () => {
       const missing = (state: Exclude<Network['state'], 'ready'>, note: string, rest: { actionUrl?: string; host?: string } = {}): Network => ({
         state,

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { canMerge, clockTime } from '@orc/core';
 import { OrcError, type GateRunRecord, type Id, type Ms, type ProjectConfig, type ProjectRecord, type Sha, type TaskPatch, type TaskRecord, type Writer } from '@orc/contracts';
 import { commitSubject, worktreeDir } from '@orc/git';
-import { need, needProject } from '../emit.ts';
+import { isDecidedHere, need, needProject } from '../emit.ts';
 import { afterMerge } from '../pushing/pushing.ts';
 import { openHold } from '../tasks/holds.ts';
 import { emitTask, isOver, isReviewedByOwner, step, tellEnded } from '../tasks/steps.ts';
@@ -54,10 +54,10 @@ export const createMerge = (parts: MergeParts) => {
   /** Checks of a stack that did not pass, so that a task which is left alone with one isn't checked twice. */
   const failed = new Map<Sha, { projectId: Id; verdict: Verdict }>();
 
-  /** Null when the task was cancelled or its merge has ended in another way. */
+  /** Null when the task was cancelled, its merge has ended in another way, or another computer decides about its project. */
   const inMerge = (w: Writer, taskId: Id): TaskRecord | null => {
     const task = need(w.task(taskId), 'task');
-    return task.state === 'merging' ? task : null;
+    return task.state === 'merging' && isDecidedHere(w, task.projectId) ? task : null;
   };
   /** Does nothing for a task that is no longer being merged. */
   const settle = (taskId: Id, change: (w: Writer, task: TaskRecord, at: Ms) => void): 'over' => {
@@ -211,6 +211,7 @@ export const createMerge = (parts: MergeParts) => {
       policy: needProject(w, task.projectId).mergePolicy,
       flags: task.flags,
       isOwners: isReviewedByOwner(w, task),
+      makers: task.makers,
       config,
       headSha,
       mergeSha: checked.sha,
@@ -244,7 +245,8 @@ export const createMerge = (parts: MergeParts) => {
     const known = failed.get(mergeSha)?.verdict;
     failed.delete(mergeSha);
     const verdict = known ?? (await check({ project, taskId, priority: task.priority, phase: 'merge', sha: mergeSha, base, config }, signal));
-    if (verdict.kind === 'aborted') return 'over';
+    // The last check never waits for another computer.
+    if (verdict.kind === 'aborted' || verdict.kind === 'waiting') return 'over';
     if (verdict.kind === 'unavailable') return settle(taskId, (w, now, at) => outcomes.unavailable(w, now, verdict.reason, at));
     if (verdict.kind === 'failed') return settle(taskId, (w, now, at) => outcomes.gatesFailed(w, now, { phase: 'merge', baseBranch, ...verdict }, at));
     if ((await git.head(rootPath, baseBranch)) !== base) return 'again';
@@ -291,6 +293,7 @@ export const createMerge = (parts: MergeParts) => {
    * are recorded, so this is repeated until it is known how it ended. `again`: the base branch has moved.
    */
   const land = async (tasks: readonly TaskRecord[], project: ProjectRecord): Promise<Exclude<Progress, 'recorded'>> => {
+    if (!isDecidedHere(store.read, project.id)) return 'over';
     const { rootPath, baseBranch } = project;
     const ids = tasks.map(({ id }) => id);
     const { base } = resultOf(tasks[0] as TaskRecord);
@@ -378,7 +381,7 @@ export const createMerge = (parts: MergeParts) => {
     for (let moves = 0; ; ) {
       const task = need(store.read.task(taskId), 'task');
       const project = need(store.read.project(task.projectId), 'project');
-      if (task.state !== 'merging' || project.archivedAt !== null || (signal.aborted && !task.mergeRecorded)) return;
+      if (task.state !== 'merging' || project.archivedAt !== null || !isDecidedHere(store.read, project.id) || (signal.aborted && !task.mergeRecorded)) return;
       let progress: Progress;
       try {
         progress = task.mergeRecorded ? await land([task], project) : await prepare(task, project, signal);
