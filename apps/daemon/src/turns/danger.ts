@@ -20,11 +20,12 @@ const realPath = (given: string): string => {
 };
 
 /** The check of every command, with what it has to know of this computer. */
-export const createDangerCheck = ({ platform, dataDir }: Pick<Core, 'platform' | 'dataDir'>, home = os.homedir()): CheckCommand => {
+export const createDangerCheck = ({ platform, dataDir }: Pick<Core, 'platform' | 'dataDir'>, home = os.homedir(), userTempDir = os.tmpdir()): CheckCommand => {
   const env = Object.fromEntries(Object.entries(platform.minimalEnv()).map(([name, value]) => [name.toUpperCase(), value]));
   return createCommandCheck({
     isWindows: path.sep === '\\',
     home,
+    userTempDir,
     // By their usual names too: this may be a demo, or an app with a folder of its own.
     privateDirs: [dataDir, platform.dataDir(), ...['.minion', '.claude', '.codex'].map(name => path.join(home, name))],
     env,

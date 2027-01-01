@@ -1,0 +1,46 @@
+@use 'styles/variables' as *;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+  width: 100%;
+  max-width: $measure;
+}
+
+.search,
+.looking,
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-sm;
+}
+
+.found {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: $space-xs;
+  padding: 0;
+  color: $color-ink;
+  font-weight: $weight-medium;
+
+  small {
+    display: block;
+    color: $color-ink-muted;
+    font-size: $font-sm;
+    font-weight: $weight-regular;
+    line-height: $line-sm;
+  }
+}
+
+.options {
+  overflow: hidden;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-lg;
+}

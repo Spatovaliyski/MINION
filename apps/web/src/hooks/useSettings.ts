@@ -4,12 +4,14 @@ import { useErrorToast } from 'hooks/useErrorToast';
 import * as React from 'react';
 import { MachineService } from 'services/Machine';
 
-/** The general settings. `save` keeps the old ones when the PC refuses the change. */
+/** The settings of this computer. Both ways to save keep the old ones when the PC refuses the change. */
 export const useSettings: () => {
   settings: Settings | null;
   error: boolean;
   saving: boolean;
   save: (change: NonNullable<SettingsPatch['general']>) => Promise<void>;
+  /** What decides what runs on the PC and who can reach it. Only the PC itself may. */
+  saveMachine: (change: NonNullable<SettingsPatch['machine']>) => Promise<void>;
 } = () => {
   const { toastError } = useErrorToast();
   const { busy, run } = useAction();
@@ -35,10 +37,10 @@ export const useSettings: () => {
     };
   }, [service, toastError]);
 
-  const save = async (change: NonNullable<SettingsPatch['general']>) => {
-    const saved = await run(() => service.updateSettings(change));
+  const keep = async (change: () => Promise<Settings>) => {
+    const saved = await run(change);
     if (saved) setSettings(saved.value);
   };
 
-  return { settings, error, saving: busy, save };
+  return { settings, error, saving: busy, save: change => keep(() => service.updateSettings(change)), saveMachine: change => keep(() => service.updateMachineSettings(change)) };
 };

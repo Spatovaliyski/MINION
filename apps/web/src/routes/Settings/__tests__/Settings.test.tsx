@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../testing/app';
 import { failWith } from '../../../testing/daemon';
 import { setup } from '../../../testing/fixtures';
@@ -39,6 +39,17 @@ const general = { workerSlots: null, leadSlots: 2, sessionAffinityMinutes: 30, k
 const settings = { general, machine: { programs: { git: null, claude: null, codex: null, tailscale: null }, allowedHosts: [], worktreesDir: null, phoneAccess: false } };
 
 describe('Settings sections', () => {
+  // Goes with LINK_ENABLED, when linking computers is ready for the owner.
+  it('should show nothing of linked computers while they are switched off', async () => {
+    const { router, daemon } = await openApp('/settings', { 'GET /api/settings': settings });
+    expect(screen.queryByRole('link', { name: 'linked.title' })).toBeNull();
+
+    await act(() => router.navigate('/settings/linked-computers'));
+    await settle();
+    expect(screen.getByText('common.not_found')).toBeTruthy();
+    expect(daemon.calls.filter(({ call }) => call.includes('/api/link'))).toEqual([]);
+  });
+
   it('should give each section its own address', async () => {
     const { router } = await openApp('/settings', { 'GET /api/settings': settings });
 

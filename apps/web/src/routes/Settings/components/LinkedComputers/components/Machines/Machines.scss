@@ -1,0 +1,52 @@
+@use 'styles/variables' as *;
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// The lines between what belongs to one computer start with its text, so that each computer reads as one.
+.machine {
+  > * + * {
+    position: relative;
+
+    &::before {
+      position: absolute;
+      top: 0;
+      right: 0;
+      left: $space-lg;
+      border-top: $border-width solid $color-border;
+      content: '';
+    }
+  }
+
+  & + & {
+    border-top: $border-width solid $color-border-control;
+  }
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-2xs $space-sm;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 $space-md;
+}
+
+.ends {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+
+  > ul {
+    margin: 0;
+    padding-left: $space-xl;
+  }
+}

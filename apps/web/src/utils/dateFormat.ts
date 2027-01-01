@@ -15,6 +15,9 @@ export const formatDate = (at: Ms): string => date.format(at);
 /** "1:22AM". The space before AM differs between browsers, so it is taken out. */
 export const formatTime = (at: Ms): string => time.format(at).replace(/\s/g, '');
 
+/** "4:59", what is left of some minutes. */
+export const formatCountdown = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
 /** How long ago, in the largest whole unit: "now", "22 min. ago", "3 hr. ago". */
 export const formatAge = (at: Ms, now: Ms): string => {
   const minutes = Math.max(0, Math.floor((now - at) / 60_000));

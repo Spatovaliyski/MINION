@@ -5,7 +5,7 @@ import { Button } from 'components/ui/Button';
 import { Skeleton } from 'components/ui/Skeleton';
 import { RefreshCw, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useProjectConfig } from '../../hooks/useProjectFiles';
+import type { useProjectConfig } from '../../hooks/useProjectFiles';
 import cssClasses from '../shared.scss';
 
 const EXAMPLE = `{
@@ -15,9 +15,9 @@ const EXAMPLE = `{
 }`;
 
 /** The gates of the config file, read from the base branch when the page opens. */
-export function Checks({ titleId, project }: Checks.Props) {
+export function Checks({ titleId, project, config }: Checks.Props) {
   const { t } = useTranslation();
-  const { value, loading, error, refetch } = useProjectConfig(project.id);
+  const { value, loading, error, refetch } = config;
   const gates = value?.config?.gates ?? [];
   const file = { file: CONFIG_FILE, branch: project.baseBranch };
 
@@ -69,5 +69,6 @@ export namespace Checks {
   export interface Props {
     titleId: string;
     project: ProjectView;
+    config: ReturnType<typeof useProjectConfig>;
   }
 }

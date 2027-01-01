@@ -38,6 +38,15 @@ afterEach(() => {
 });
 
 describe('ProjectSettings', () => {
+  // Goes with LINK_ENABLED.
+  it('should show nothing of linked computers while they are switched off', async () => {
+    const { daemon } = await open();
+
+    expect(screen.queryByRole('link', { name: 'projectSettings.nav.helpers' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'linked.project.title' })).toBeNull();
+    expect(daemon.calls.filter(({ call }) => call.includes('/api/link'))).toEqual([]);
+  });
+
   it('should show what the project has used, and the latest goals below', async () => {
     const goal = (messageId: string, title: string) => ({ messageId, title, groups: [groupUsage()] });
     const split = { ...goal('m6', 'Add a shop'), groups: [groupUsage(), groupUsage({ group: 'worker' })] };

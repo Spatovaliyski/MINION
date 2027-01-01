@@ -3,12 +3,11 @@ import { Group } from 'components/Group';
 import { Button } from 'components/ui/Button';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatCountdown } from 'utils/dateFormat';
 import shared from '../../../shared.scss';
 import { usePairing } from '../../../Phone/usePairing';
 import { HomeNetworkService } from '../../HomeNetworkService';
 import cssClasses from './AddPc.scss';
-
-const minutes = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 /** Trust first, then the code: typed past a warning, it could go to somebody else in the network. */
 export function AddPc({ certificate, refetchDevices }: AddPc.Props) {
@@ -49,7 +48,7 @@ export function AddPc({ certificate, refetchDevices }: AddPc.Props) {
             {live && (
               <>
                 <p className={cssClasses.code}>{live.code}</p>
-                <p className={cssClasses.hint}>{t('homeNetwork.add.left', { time: minutes(secondsLeft) })}</p>
+                <p className={cssClasses.hint}>{t('homeNetwork.add.left', { time: formatCountdown(secondsLeft) })}</p>
               </>
             )}
             {/* Announced, because both happen by themselves while the owner is at the other PC. */}

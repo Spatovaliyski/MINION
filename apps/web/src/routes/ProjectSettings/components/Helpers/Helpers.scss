@@ -1,0 +1,29 @@
+@use 'styles/variables' as *;
+
+// In line with the rows above it.
+.checks {
+  @include group-text;
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+
+  > fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  legend {
+    margin-bottom: $space-xs;
+    padding: 0;
+    color: $color-ink;
+    font-weight: $weight-medium;
+  }
+}
+
+.hint {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}

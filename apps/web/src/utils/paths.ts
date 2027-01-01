@@ -18,6 +18,7 @@ export const paths = {
   accounts: '/settings/accounts',
   phoneSettings: '/settings/phone',
   homeNetworkSettings: '/settings/home-network',
+  linkedSettings: '/settings/linked-computers',
   computerSettings: '/settings/computer',
   /** Choosing, installing and signing in to agents, on the first start or from a chat that has none. */
   start: '/start',
