@@ -1,4 +1,4 @@
-import { FETCHED, ONE, STAR, UNKNOWN, type Part, type Step, type Word } from './script.ts';
+import { FETCHED, ONE, STAR, UNKNOWN, WITHOUT_SLASH, type Part, type Step, type Word } from './script.ts';
 
 export type Dialect = 'bash' | 'powershell' | 'cmd';
 
@@ -56,7 +56,7 @@ export interface Reading {
 }
 
 /** The same place: the parts of a PowerShell object that lead to it, or are it. */
-const SAME = new Set(['fullname', 'path', 'providerpath', 'localpath', 'value', 'tostring', 'id', 'trim', 'fullpath', 'definition']);
+const SAME = new Set(['fullname', 'path', 'providerpath', 'localpath', 'value', 'tostring', 'id', 'trim', 'fullpath', 'definition', 'guid']);
 
 const isMarked = (value: string): boolean => /[\uE001\uE002]/.test(value);
 
@@ -85,7 +85,7 @@ const valuesOf = (part: Part, reading: Reading): readonly string[] => {
     case 'run': {
       const plain = part.kind === 'run' ? reading.output(part.steps, 'run') : change(reading.variable(part.name) ?? [UNKNOWN], part.change);
       if (part.member === 'delete' || part.member === 'kill') reading.method(part.member, plain);
-      const values = part.member === undefined || SAME.has(part.member) ? plain : part.member.startsWith('download') ? [FETCHED] : unknownFrom(plain);
+      const values = part.member === undefined || SAME.has(part.member) ? plain : part.member === WITHOUT_SLASH ? plain.map(value => value.replace(/[\\/]+$/, '')) : part.member.startsWith('download') ? [FETCHED] : unknownFrom(plain);
       // In Bash a value without quotes is split at its spaces. Elsewhere it stays one.
       return values.map(value => (part.quoted || reading.dialect !== 'bash' ? hide(value) : value.replace(/[{},~[\]*?]/g, hide)));
     }

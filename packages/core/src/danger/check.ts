@@ -4,8 +4,8 @@ import type { Call, Judge, State } from './call.ts';
 import { readCmd } from './cmd.ts';
 import { Places, shown, type Surroundings } from './places.ts';
 import { readPowerShell } from './powershell.ts';
-import { DOWNLOADERS, foundBy, judgeCall } from './programs.ts';
-import { DECODED, FETCHED, FOUND, holdsOurSigns, isUnclear, ONE, OWN_PROCESS, STAR, Unreadable, UNKNOWN, type Command, type Step, type Word } from './script.ts';
+import { DOWNLOADERS, foundBy, foundByFd, judgeCall, madeBy } from './programs.ts';
+import { DECODED, FETCHED, fitsAll, FOUND, foundWith, holdsOurSigns, isUnclear, ONE, OWN_PROCESS, STAR, Unreadable, UNKNOWN, type Command, type Step, type Word } from './script.ts';
 import { readWord, type Dialect, type Reading } from './words.ts';
 
 /** A longer one is not read. Whole files are written with a here-document. */
@@ -15,6 +15,8 @@ const MAX_DEPTH = 12;
 /** Programs looked at in one command. Loops in loops could make it endless. */
 const MAX_CALLS = 1000;
 const MAX_SHOWN = 300;
+/** Ways to read a text that is put together with `+`. */
+const MAX_SUMS = 64;
 
 const READERS: Record<Dialect, (text: string) => Step[]> = { bash: readBash, powershell: readPowerShell, cmd: readCmd };
 
@@ -29,6 +31,9 @@ const EACH = new Set(['foreach-object', 'foreach', '%']);
 const WHERE = new Set(['where-object', 'where', '?']);
 /** What they write is no path: a day, a number, a commit. */
 const HARMLESS = new Set(['date', 'get-date', 'uuidgen', 'new-guid', 'id', 'nproc', 'wc', 'seq', 'uname', 'get-random']);
+
+/** Code that only prints the temporary folder. */
+const PRINTS_TEMP = /^(?:import tempfile\s*;\s*)?(?:(?:console\.log|process\.stdout\.write|print)\()?(?:require\((['"])(?:node:)?os\1\)|os|tempfile)\.(?:tmpdir|gettempdir)\(\)\)?\s*;?$/;
 
 const nameOf = (given: string): string =>
   given
@@ -180,6 +185,8 @@ export class CommandCheck implements Judge {
     if (dialect === 'powershell' && (EACH.has(name.text) || WHERE.has(name.text))) state.variables.set('_', before?.output ?? [UNKNOWN]);
     const args: string[] = [];
     const joined: boolean[] = [];
+    /** For each word, where its values end in `args`. */
+    const ends = new Map<Word, number>();
     for (const word of words.slice(1)) {
       if (dialect === 'powershell' && word.parts[0]?.kind === 'text' && word.parts[0].value === '+' && !word.parts[0].quoted) continue;
       const values = this.#typed(word, dialect) ?? readWord(word, reading);
@@ -187,6 +194,7 @@ export class CommandCheck implements Judge {
         args.push(value);
         joined.push(dialect === 'powershell' && (word.isJoined === true || at > 0));
       });
+      ends.set(word, args.length);
     }
     const input = step.input !== null ? [readWord(step.input, { ...reading, dialect: 'cmd' }).join('\n')] : before ? before.output : step.readsFile ? [UNKNOWN] : null;
 
@@ -204,7 +212,7 @@ export class CommandCheck implements Judge {
     }
 
     let output: readonly string[];
-    if (name.isValue) output = this.#expression(words, name.values, args, dialect);
+    if (name.isValue) output = this.#expression(words, name.values, { ...this.#callOf('', dialect, state), args, joined }, ends);
     else if (name.text === '') output = [''];
     else {
       const rest = name.values.slice(1);
@@ -315,14 +323,29 @@ export class CommandCheck implements Judge {
   // What programs write ------------------------------------------------------
 
   /** `'a','b'`, `$x`, `$x + '\y'`, `(…)`. */
-  #expression(words: readonly Word[], first: readonly string[], args: readonly string[], dialect: Dialect): readonly string[] {
+  #expression(words: readonly Word[], first: readonly string[], call: Call, ends: ReadonlyMap<Word, number>): readonly string[] {
+    const { args, joined, dialect } = call;
     if (words.length <= 1) return first;
     if (dialect === 'cmd' || words.slice(1).every(word => word.isJoined)) return [...first, ...args];
-    if (plainOf(words[1]) === '+') return first.flatMap(start => args.map(end => start + end));
-    return [UNKNOWN];
+    if (plainOf(words[1]) !== '+') return [UNKNOWN];
+    let sums = first;
+    let at = 0;
+    words.forEach((word, i) => {
+      if (plainOf(word) !== '+') return;
+      const next = words.findIndex((each, later) => later > i && plainOf(each) === '+');
+      const from = at;
+      at = ends.get(words.at(next === -1 ? -1 : next - 1)!) ?? at;
+      const method = plainOf(words[i + 1]);
+      // `'x' + [guid]::NewGuid()`: its first word is the name.
+      const values = method?.includes('::') ? this.#ofDotNet({ ...call, name: method.toLowerCase(), args: args.slice(from + 1, at), joined: joined.slice(from + 1, at) }) : args.slice(from, at);
+      sums = sums.flatMap(start => values.map(end => start + end));
+      if (sums.length > MAX_SUMS) sums = [...sums.slice(0, MAX_SUMS), UNKNOWN];
+    });
+    return sums;
   }
 
-  #outputOf({ name, args, input, dialect, state }: Call, before: Stage | undefined): readonly string[] {
+  #outputOf(call: Call, before: Stage | undefined): readonly string[] {
+    const { name, args, input, dialect, state } = call;
     const rest = args.filter(arg => !/^-/.test(arg));
     if (DOWNLOADERS.has(name) || /downloadstring|downloaddata/i.test(name)) return [FETCHED];
     if ((name === 'base64' && args.some(arg => /^(?:-d|-D|--decode)$/.test(arg))) || (name === 'xxd' && args.some(arg => /^-\w*r/.test(arg))) || (name === 'openssl' && args.includes('-d')) || /::frombase64string$/.test(name)) return [DECODED];
@@ -330,6 +353,8 @@ export class CommandCheck implements Judge {
     const marked = [...(input ?? []), ...args].find(text => /[\uE001\uE002]/.test(text));
     if (marked && !['jq', 'grep', 'awk', 'head', 'wc', 'node', 'python', 'python3'].includes(name)) return [marked.includes(FETCHED) ? FETCHED : DECODED];
     if (HARMLESS.has(name)) return ['0'];
+    if (name.includes('::')) return this.#ofDotNet(call);
+    if (/^(?:node|bun|python3?|py)$/.test(name) && args.length === 2 && /^-[pec]$/.test(args[0]!) && PRINTS_TEMP.test(args[1]!.trim())) return [this.tempDir];
     switch (name) {
       case 'echo':
       case 'write-output':
@@ -359,6 +384,13 @@ export class CommandCheck implements Judge {
         const [start = UNKNOWN, ...more] = rest;
         return [[start, ...more].join('/')];
       }
+      case 'new-item':
+      case 'ni':
+      case 'md':
+      case 'mkdir': {
+        const made = dialect === 'powershell' ? madeBy(call) : [];
+        return made.length > 0 ? made : [UNKNOWN];
+      }
       case 'start-process':
       case 'saps':
         return [OWN_PROCESS];
@@ -385,19 +417,54 @@ export class CommandCheck implements Judge {
     if (LISTS.has(name)) return this.#listed(args, dialect);
     if (['fd', 'fdfind', 'rg', 'grep'].includes(name) && (!before || name === 'fd')) {
       const places = rest.slice(1).filter(arg => /[\\/]|^\.\.?$/.test(arg));
-      return (places.length > 0 ? places : ['.']).map(place => `${place}/${FOUND}`);
+      const sign = name.startsWith('fd') ? foundByFd(args) : FOUND;
+      return (places.length > 0 ? places : ['.']).map(place => `${place}/${sign}`);
     }
     if (before && PASSES_ON.has(name)) return before.output.map(text => (/^(?:head|tail|sort\S*|cat|tee|uniq)$/.test(name) ? text : text.replaceAll(STAR, FOUND)));
     return [UNKNOWN];
   }
 
+  /** What is usual for temporary files. `[IO.Path]::GetTempPath()` comes as a name and, in brackets, what it is given. */
+  #ofDotNet({ name, args, joined, dialect, state }: Call): readonly string[] {
+    const end = args.findIndex((_, at) => at > 0 && !joined[at]);
+    const given = end === -1 ? args : args.slice(0, end);
+    // What is added to it with `+`. Any other operator can make something else of it.
+    const added = end === -1 ? [] : args.slice(end);
+    if (added.some(text => text.startsWith('-')) || joined.slice(end === -1 ? args.length : end).some(Boolean)) return [UNKNOWN];
+    const [first = UNKNOWN, ...more] = given;
+    const made = (): string => {
+      switch (name.replace(/^\[system\./, '[')) {
+        case '[guid]::newguid':
+        case '[io.path]::getrandomfilename':
+          return more.length === 0 ? '0' : UNKNOWN;
+        case '[io.path]::gettemppath':
+          // With a comma after it, it is the first of a list.
+          return first === '' && (more.length === 0 || added.length === 0) ? [`${this.tempDir}${this.isWindows ? '\\' : '/'}`, ...more].join('\0') : UNKNOWN;
+        case '[io.path]::gettempfilename':
+        case '[io.directory]::createtempsubdirectory':
+          return more.length === 0 ? `${this.tempDir}/${FOUND}` : UNKNOWN;
+        case '[io.directory]::createdirectory':
+          return more.length === 0 ? first : UNKNOWN;
+        case '[environment]::getenvironmentvariable':
+          return more.length === 0 ? (this.#variable(`env:${first.toLowerCase()}`, dialect, state)?.join('\0') ?? UNKNOWN) : UNKNOWN;
+        case '[io.path]::combine':
+          // One that starts anew would count alone.
+          return more.some(part => /^[\\/]|^.?:|\.\./.test(part)) ? UNKNOWN : given.join('/');
+        default:
+          return UNKNOWN;
+      }
+    };
+    return made().split('\0').map(text => text + added.join(''));
+  }
+
   #listed(args: readonly string[], dialect: Dialect): readonly string[] {
     const at = args.findIndex(arg => /^-(?:fi|inc)/i.test(arg));
     const isPicked = dialect === 'powershell' && at !== -1;
+    const sign = foundWith(!isPicked || args.some((arg, i) => /^-(?:fi|inc)/i.test(args[i - 1] ?? '') && !fitsAll(arg)));
     const isNamed = args.some(arg => /^-(?:path|literalpath|lp)$/i.test(arg));
     const paths = args.filter((arg, i) => !arg.startsWith('-') && (i === 0 || !/^-(?:fi\w*|inc\w*|exc\w*|ea|erroraction|depth|attributes)$/i.test(args[i - 1]!)));
     const places = dialect === 'powershell' && !isNamed ? paths.slice(0, 1) : paths;
-    return (places.length > 0 ? places : ['.']).map(place => (/[\uE010\uE011]/.test(place) ? place : `${place.replace(/(?<=.)[\\/]$/, '')}/${isPicked || (places.length > 0 && dialect === 'powershell' && paths.length > places.length) ? FOUND : STAR}`));
+    return (places.length > 0 ? places : ['.']).map(place => (/[\uE010\uE011]/.test(place) ? place : `${place.replace(/(?<=.)[\\/]$/, '')}/${isPicked || (places.length > 0 && dialect === 'powershell' && paths.length > places.length) ? sign : STAR}`));
   }
 
   // Judging ------------------------------------------------------------------

@@ -10,6 +10,7 @@ const READ_TIMEOUT_MS = 60_000;
 /** Writing a whole working tree may include downloads by git-lfs. */
 export const WRITE_TIMEOUT_MS = 15 * 60_000;
 const LOCK_WAIT_MS = 5_000;
+const MAX_KEPT_ERRORS = 16 * 1024;
 
 export interface RunOptions {
   /** On top of the fixed ones. */
@@ -21,6 +22,19 @@ export interface RunOptions {
   allow?: readonly number[] | 'any';
   /** Otherwise incomplete output is an error. */
   mayTruncate?: boolean;
+}
+
+export interface PipeOptions extends Pick<RunOptions, 'config' | 'env' | 'timeoutMs' | 'allow'> {
+  /**
+   * Written as it comes. For lists and commands: the platform doesn't say when a program is slow to read,
+   * so a large input belongs in a file.
+   */
+  input?: string | AsyncIterable<string | Uint8Array>;
+  /** Each piece as it arrives, and nothing is kept. What it throws ends the program and is thrown on. */
+  onOutput?(chunk: Uint8Array): void;
+  /** Of the output. */
+  maxBytes?: number;
+  signal?: AbortSignal | undefined;
 }
 
 export type RunResult = CommandResult & { code: number };
@@ -48,7 +62,11 @@ export interface RunnerOptions {
   identity: { name: string; email: string };
 }
 
-const reasonIn = (stderr: string): string => {
+/** What a caller can do something about: free space on the disk. */
+export const diskFull = (detail?: string): OrcError => new OrcError('unavailable', 'The disk is full', { reason: 'disk', ...(detail === undefined ? {} : { detail }) });
+export const isDiskFull = (text: string): boolean => /No space left on device|not enough space on the disk|Disk quota exceeded/i.test(text);
+
+export const reasonIn = (stderr: string): string => {
   const lines = stderr.split(/\r?\n/).map(line => line.trim()).filter(line => line !== '');
   const line = lines.findLast(text => /^(fatal|error):/.test(text)) ?? lines.at(-1) ?? 'no reason given';
   return line.replace(/^(fatal|error): */, '').slice(0, 500);
@@ -132,6 +150,66 @@ export const createRunner = ({ platform, gitPath, identity }: RunnerOptions) => 
   };
 
   /**
+   * For more data than fits in memory, in both directions and binary. Never signs in anywhere. Recorded, so that
+   * it doesn't outlive a crash. Ends the program when time, size or `signal` says so.
+   */
+  const pipe = async (cwd: string, args: readonly string[], options: PipeOptions = {}): Promise<{ code: number; stderr: string }> => {
+    const { input = '', onOutput, maxBytes = Infinity, timeoutMs = WRITE_TIMEOUT_MS, signal, allow = [] } = options;
+    signal?.throwIfAborted();
+    const child = platform.spawn(await findGit(), [...args], { cwd, env: envFor(options), owner: { kind: 'setup' } });
+    let problem: { error: unknown } | null = null;
+    let stderr = '';
+    let bytes = 0;
+    const stop = (error: unknown) => {
+      if (problem) return;
+      problem = { error };
+      void child.kill().catch(() => {});
+    };
+    child.onStderr(chunk => {
+      stderr = (stderr + Buffer.from(chunk).toString()).slice(-MAX_KEPT_ERRORS);
+    });
+    child.onStdout(chunk => {
+      if (problem) return;
+      bytes += chunk.byteLength;
+      if (bytes > maxBytes) return stop(new OrcError('unavailable', `Git returned too much output: git ${args[0]}`, { reason: 'too_large' }));
+      try {
+        onOutput?.(chunk);
+      } catch (error) {
+        stop(error);
+      }
+    });
+    const feed = async () => {
+      try {
+        if (typeof input === 'string') child.stdin.write(input);
+        else for await (const piece of input) child.stdin.write(piece);
+      } catch (error) {
+        // Not killed: at the end of its input Git puts back what it has locked.
+        problem ??= { error };
+      }
+      child.stdin.end();
+    };
+    void feed();
+    const onAbort = () => stop(signal?.reason);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => stop(new OrcError('unavailable', `Git took too long: git ${args[0]}`)), timeoutMs);
+    try {
+      const exit = await child.exit;
+      // Assigned in the callbacks above, which the compiler doesn't see.
+      const found = problem as { error: unknown } | null;
+      if (found) throw found.error;
+      if (exit.code === null) throw new OrcError('unavailable', `Git could not run: ${exit.error ?? `ended by ${exit.signal ?? 'the system'}`}`);
+      if (exit.code !== 0 && allow !== 'any' && !allow.includes(exit.code)) {
+        if (isDiskFull(stderr)) throw diskFull();
+        throw new OrcError('internal', `Git could not run "git ${args[0]}": ${reasonIn(stderr)}`, { exitCode: exit.code });
+      }
+      return { code: exit.code, stderr };
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  };
+
+  /**
    * `cwd` must be the top folder of a working tree. Otherwise a worktree without its .git file
    * would lead to whatever repository surrounds it, for example the owner's home folder.
    */
@@ -180,6 +258,6 @@ export const createRunner = ({ platform, gitPath, identity }: RunnerOptions) => 
     };
   };
 
-  return { run, start, open, commitAt, makeSafe, openSafely: async (cwd: string) => makeSafe(await open(cwd)) };
+  return { run, pipe, start, open, commitAt, makeSafe, openSafely: async (cwd: string) => makeSafe(await open(cwd)) };
 };
 export type Runner = ReturnType<typeof createRunner>;

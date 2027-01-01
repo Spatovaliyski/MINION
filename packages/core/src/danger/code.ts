@@ -8,11 +8,16 @@ const TEXTS = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g
 const NO_PATH = /^(?:node:)?(?:fs(?:\/promises)?|path|os|child_process|util|url|utf-?8|fs-extra|rimraf|shutil|sys|glob)$/i;
 const HOME = /\bhomedir\b|\bexpanduser\b|\bPath\.home\b|\b(?:HOME|USERPROFILE|HOMEPATH)\b|\bDir\.home\b/;
 
+/** `os.tmpdir() + '/x'`, up to the quote. Without what comes before it, `/x` would be in the root of the drive. */
+const TEMP_START = /(?:(?:(?:require\((['"])(?:node:)?os\1\)|\w+)\.)?(?:tmpdir|gettempdir)\(\)|process\.env\.(?:TEMP|TMP|TMPDIR)|os\.environ\[(['"])(?:TEMP|TMP|TMPDIR)\2\])\s*\+\s*r?(['"`])/g;
+
 /**
  * Code that stands in the command itself. Only its texts are read, so what it puts together stays
  * unknown. Without a word for deleting there is nothing to say against it.
  */
-export const judgeCode = (code: string, call: Call, judge: Judge): void => {
+export const judgeCode = (given: string, call: Call, judge: Judge): void => {
+  const tempDir = judge.tempDir.replaceAll('\\', '/').replace(/['"`]/g, '\\$&');
+  const code = given.replace(TEMP_START, (...[, , , quote]: string[]) => quote! + tempDir);
   const texts = [...code.matchAll(TEXTS)].map(found => (found[1] ?? found[2] ?? found[3])!.replace(/\\(.)/g, (all, sign: string) => (sign === '\\' || /['"`]/.test(sign) ? sign : all)));
   if (RUNS.test(code)) for (const text of texts) if (/\s/.test(text.trim())) judge.script(text, 'bash', call);
   if (!DELETES.test(code)) return;

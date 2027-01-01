@@ -6,5 +6,18 @@ export { commitSubject, taskBranch } from './names.ts';
 export { asideOf, worktreeDir } from './paths.ts';
 export { type PagePlace } from './page.ts';
 export { type PushOptions, type PushPlace, type PushResult } from './push.ts';
+export {
+  PROJECT_LIMITS,
+  receivedRef,
+  RETURNED_LIMITS,
+  taskRef,
+  transferProblem,
+  type OutgoingPack,
+  type PackOptions,
+  type ReceivedRef,
+  type ReceiveOptions,
+  type TransferLimits,
+  type TransferProblem,
+} from './transfer.ts';
 export { worktreeEnv } from './safety.ts';
 export { createCommittedFiles, type BlobReader, type CommittedFile, type CommittedFiles } from './committed.ts';
