@@ -32,10 +32,10 @@ const useTeamState = (roles: readonly Role[]): string => {
 };
 
 /**
- * Above the composer: whether the team or one agent alone answers here, and on which account, model and
+ * Above the composer: whom to ask, whether the team or one agent alone answers here, and on which account, model and
  * effort. All of it is in the chat itself and counts at once, so there is nothing to open over it or to save.
  */
-export function ChatSetup({ data, accounts, to }: ChatSetup.Props) {
+export function ChatSetup({ data, accounts, to, picker }: ChatSetup.Props) {
   const { t } = useTranslation();
   const teamId = React.useId();
   const navigate = useNavigate();
@@ -71,16 +71,19 @@ export function ChatSetup({ data, accounts, to }: ChatSetup.Props) {
         </div>
       )}
       <div className={cssClasses.bar}>
-        <SegmentedControl<ProjectMode>
-          label={t('chatSetup.mode')}
-          options={[
-            { value: 'team', label: t('chatSetup.team') },
-            { value: 'direct', label: t('chatSetup.direct') },
-          ]}
-          value={isDirect ? 'direct' : 'team'}
-          disabled={busy || !isOnline}
-          onChange={mode => void choose(mode)}
-        />
+        <div className={cssClasses.choose}>
+          {picker !== undefined && <div className={cssClasses.ask}>{picker}</div>}
+          <SegmentedControl<ProjectMode>
+            label={t('chatSetup.mode')}
+            options={[
+              { value: 'team', label: t('chatSetup.team') },
+              { value: 'direct', label: t('chatSetup.direct') },
+            ]}
+            value={isDirect ? 'direct' : 'team'}
+            disabled={busy || !isOnline}
+            onChange={mode => void choose(mode)}
+          />
+        </div>
         {isDirect ? (
           <div className={cssClasses.agent}>
             <AgentChoices role={direct} accounts={accounts} disabled={saving || !isOnline} onChange={role => void saveRoles([{ name: DIRECT_ROLE, role }])} />
@@ -102,5 +105,7 @@ export namespace ChatSetup {
     accounts: readonly AccountView[];
     /** Whose conversation is on screen. */
     to: AgentAddress;
+    /** Chooses another recipient. Stands before the switch. */
+    picker?: React.ReactNode;
   }
 }

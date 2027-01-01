@@ -15,6 +15,24 @@
   gap: $space-xs $space-sm;
 }
 
+// The toggle of the members stays at the far end, also on a row of its own.
+.bar > button {
+  margin-inline-start: auto;
+}
+
+.choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-xs $space-sm;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ask {
+  min-width: 0;
+}
+
 .agent {
   min-width: 0;
   max-width: 100%;

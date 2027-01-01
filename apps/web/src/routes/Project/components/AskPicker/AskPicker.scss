@@ -1,6 +1,6 @@
 @use 'styles/variables' as *;
 
-// Like the choice of approvals in the message box, but with a line around it: it stands beside a sentence.
+// Like the choice of approvals in the message box, but with a line around it: it stands outside that box.
 // The element too, to be stronger than IconButton's square.
 button.trigger {
   gap: $space-xs;

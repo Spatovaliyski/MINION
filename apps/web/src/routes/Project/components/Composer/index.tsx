@@ -54,7 +54,7 @@ interface HintInput extends Pick<Composer.Props, 'isWaiting' | 'taskState'> {
 }
 
 /** Writes to one agent. Mount it with a `key` per recipient: each has its own unsent text. */
-export function Composer({ projectId, to, naming, picker, approvals, runningSessionId, isWaiting, hasWorkers = false, hasQuestion = false, isFirst = false, isBlocked = false, taskState, goOn, note, handle, onAnswerKeys, onSent }: Composer.Props) {
+export function Composer({ projectId, to, naming, picker, approvals, runningSessionId, isWaiting, hasWorkers = false, hasQuestion = false, isFirst = false, isBlocked = false, taskState, goOn, note, handle, onAnswerKeys, onSent, onSendingChange }: Composer.Props) {
   const { t } = useTranslation();
   const location = useLocation();
   const { connection } = useConnection();
@@ -69,6 +69,10 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
   const [mode, setMode] = React.useState<Mode>('queue');
   const input = React.useRef<HTMLTextAreaElement>(null);
   const latest = React.useRef(text);
+
+  React.useEffect(() => {
+    onSendingChange?.(sending);
+  }, [sending, onSendingChange]);
 
   React.useEffect(() => {
     latest.current = text;
@@ -199,7 +203,7 @@ export namespace Composer {
     to: AgentAddress;
     /** What the Manager is called. Only the texts of its own chat use it. */
     naming: LeadNaming;
-    /** Chooses another recipient. Not while a message is on its way: its text would be taken along. */
+    /** Chooses another recipient, where it has no place outside. Not while a message is on its way: its text would be taken along. */
     picker?: (isSending: boolean) => React.ReactNode;
     /** Chooses who decides what the agents may do. */
     approvals?: React.ReactNode;
@@ -226,5 +230,7 @@ export namespace Composer {
     note?: string;
     /** After a try to send, also one that failed. */
     onSent?: (isSent: boolean) => void;
+    /** For what is outside and has to wait while a message is on its way. */
+    onSendingChange?: (isSending: boolean) => void;
   }
 }

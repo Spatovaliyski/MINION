@@ -2,7 +2,7 @@ import { DIRECT_ROLE, type ProjectMode, type Role } from '@orc/contracts';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../../../testing/app';
 import type { Answers } from '../../../../../testing/daemon';
-import { account, event, levels, message, model, overview, project, role, session, snapshot } from '../../../../../testing/fixtures';
+import { account, event, levels, message, model, overview, project, question, role, session, snapshot } from '../../../../../testing/fixtures';
 import { pickModel } from '../../../../../testing/modelMenu';
 
 const work = account({ models: [model('gpt', 'GPT', { isDefault: true, efforts: levels('low', 'high') }), model('mini', 'Mini')] });
@@ -63,6 +63,37 @@ describe('ChatSetup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'composer.send' }));
     await settle();
     expect(daemon.changes().at(-1)).toMatchObject({ call: SEND, body: { to: `role:${DIRECT_ROLE}`, body: 'Fix the login' } });
+  });
+
+  it('should have whom to ask in its row, before the switch and the members', async () => {
+    await setup();
+    const ask = screen.getByRole('button', { name: /^composer\.ask\./ });
+    const members = screen.getByRole('button', { name: /chatSetup\.members/ });
+
+    expect(ask.compareDocumentPosition(mode('team'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(mode('team').compareDocumentPosition(members)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(members.parentElement!.contains(ask)).toBe(true);
+  });
+
+  it('should keep whom to ask by the message box where a question hides the switch', async () => {
+    window.matchMedia = (query: string) => ({ matches: query.includes('max-height'), media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+    await setup('team', '/projects/p1', { 'GET /api/projects/p1/snapshot': snapshot({ roles: [lead, developer], questions: [question()] }) });
+
+    const asks = screen.getAllByRole('button', { name: /^composer\.ask\./ });
+    expect(asks).toHaveLength(1);
+    expect(asks[0]!.closest('fieldset')).toBeNull();
+    expect(asks[0]!.parentElement!.parentElement!.nextElementSibling).toBe(input().closest('form'));
+  });
+
+  it('should not let the recipient change while a message is on its way', async () => {
+    await setup('team', '/projects/p1', { [SEND]: () => new Promise<Response>(() => {}) });
+    const ask = () => screen.getByRole<HTMLButtonElement>('button', { name: /^composer\.ask\./ });
+    fireEvent.change(input(), { target: { value: 'Hi' } });
+    expect(ask().disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'composer.send' }));
+    await settle();
+    expect(ask().disabled).toBe(true);
   });
 
   it('should stay with the team when the choice fails', async () => {

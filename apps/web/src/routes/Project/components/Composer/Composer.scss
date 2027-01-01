@@ -29,7 +29,7 @@
   }
 }
 
-// Whom the message is for, and what happens to it. One row, because a phone needs the height for the conversation.
+// What happens to the message, and where it has no place above, whom it is for. One row, because a phone needs the height for the conversation.
 .above {
   display: flex;
   align-items: center;

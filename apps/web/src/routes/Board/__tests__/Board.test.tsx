@@ -1,3 +1,4 @@
+import { NEW_TASK, paths } from 'utils/paths';
 import { AUTO_EFFORT } from '@orc/contracts';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { failWith, type Answers } from '../../../testing/daemon';
@@ -345,9 +346,9 @@ describe('Board', () => {
     expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'board.new.create' }).disabled).toBe(false);
   });
 
-  it('should open the form from the chat with the Manager, and only once', async () => {
+  it('should open the form when another page asks for it, and only once', async () => {
     const { router } = await openApp('/projects/p1', { 'GET /api/projects/p1/snapshot': snapshot({ roles }) });
-    fireEvent.click(screen.getByRole('link', { name: 'composer.small_change' }));
+    await act(() => router.navigate(paths.board('p1'), { state: NEW_TASK }));
     await settle();
 
     expect(router.state.location.pathname).toBe('/projects/p1/board');

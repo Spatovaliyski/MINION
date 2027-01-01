@@ -77,13 +77,11 @@
   color: $color-ink-muted;
 }
 
-// Never two rows, because an open keyboard leaves little height: on a phone both texts wrap instead.
+// Who merges. Its text wraps, so that an open keyboard, which leaves little height, doesn't get a second row.
 .line {
   flex: 1 1 10rem;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: $space-md;
 }
 
 // Nothing else is beside it in the chat of a worker, so the facts go below it rather than make it wrap.
@@ -112,57 +110,15 @@
   }
 }
 
-// The other chats have more beside the policy, and no room left.
-.apart {
-  flex-basis: 100%;
-  justify-content: flex-start;
+// Beside the meter, as wide as what it says. Where that has no room, it takes a row and shortens there.
+.beside {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 // Takes no gap of the dock while nothing waits.
 .needed:not(:has(button)) {
   display: none;
-}
-
-// As quiet as the texts beside it.
-.direct {
-  display: inline-flex;
-  align-items: center;
-  min-height: $control-height-sm;
-  padding: 0 $space-xs;
-  border-radius: $radius-sm;
-  color: $color-ink-muted;
-  font-size: $font-sm;
-  font-weight: $weight-medium;
-  text-decoration: none;
-
-  &:hover {
-    background: $color-hover;
-    color: $color-ink;
-  }
-
-  @include touch {
-    min-height: $touch-target;
-  }
-
-  @include compact {
-    padding: 0;
-  }
-}
-
-.short {
-  display: none;
-  white-space: nowrap;
-}
-
-// From the width at which the meter shortens too: the policy keeps the room, and the line stays low.
-@container (max-width: #{$chat-meter-full}) {
-  .short {
-    display: inline;
-  }
-
-  .long {
-    @include visually-hidden;
-  }
 }
 
 .ended {
