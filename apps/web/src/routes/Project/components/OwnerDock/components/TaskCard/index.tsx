@@ -18,7 +18,7 @@ import cssClasses from './TaskCard.scss';
 const TICK_MS = 30_000;
 
 /** The words that "Needs you" has for the same thing. */
-const KINDS: Record<TaskNeed['kind'], AttentionKind> = { failed: 'task', stuck: 'stuck', close: 'close', declined: 'declined', blocked: 'merge' };
+const KINDS: Record<TaskNeed['kind'], AttentionKind> = { failed: 'task', stuck: 'stuck', left: 'left', close: 'close', declined: 'declined', blocked: 'merge' };
 
 /** A task that stands still until the owner looks at it. What to do about it needs the whole task, so this only leads there. */
 export function TaskCard({ task, need, data, tools, className }: TaskCard.Props) {

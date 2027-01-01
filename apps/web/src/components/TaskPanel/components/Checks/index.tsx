@@ -3,6 +3,7 @@ import { Elapsed } from 'components/Elapsed';
 import { TaskState } from 'components/TaskState';
 import { Button } from 'components/ui/Button';
 import { useGateLog } from 'hooks/useGateLog';
+import { useMachineName } from 'hooks/useMachines';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from 'utils/dateFormat';
@@ -32,6 +33,7 @@ function Log({ run }: { run: GateRunView }) {
 
 function Run({ run }: { run: GateRunView }) {
   const { t } = useTranslation();
+  const nameOf = useMachineName();
   // A failed check is opened to see why, and that is nearly always the reason to look here.
   const [isOpen, setIsOpen] = React.useState(run.status === 'failed' || run.status === 'timeout');
   const facts = [
@@ -40,6 +42,7 @@ function Run({ run }: { run: GateRunView }) {
     run.exitCode !== null && t('taskPanel.checks.exit', { code: run.exitCode }),
     run.endedAt !== null && t('taskPanel.checks.took', { time: formatElapsed(run.endedAt - run.startedAt) }),
     formatDateTime(run.startedAt),
+    run.machineId !== undefined && t('linked.task.check_on', { name: nameOf(run.machineId) }),
   ].filter(Boolean);
 
   return (

@@ -59,7 +59,6 @@ export function Helpers({ titleId, project, config, isLocal, busy, onSave }: Hel
   const [asked, setAsked] = React.useState<{ machine: MachineView; isOn: boolean } | null>(null);
   const id = React.useId();
 
-  const isMain = (project.main?.state ?? 'here') === 'here';
   const machines = linkedMachines(link?.machines ?? []);
   const helpers = project.helpers ?? [];
   const gates = (config.value?.config?.gates ?? []).map(({ name }) => name);
@@ -72,16 +71,15 @@ export function Helpers({ titleId, project, config, isLocal, busy, onSave }: Hel
 
   return (
     <Group titleId={titleId} title={t('linked.project.title')} description={t('linked.project.intro')}>
-      {!isMain && <p className={cssClasses.text}>{t('linked.project.not_main')}</p>}
-      {isMain && !link && !error && <Skeleton shape="row" />}
-      {isMain && error && (
+      {!link && !error && <Skeleton shape="row" />}
+      {error && (
         <Row label={<span role="alert">{t('linked.load_failed')}</span>}>
           <Button size="sm" onClick={() => void reload()}>
             {t('linked.again')}
           </Button>
         </Row>
       )}
-      {isMain && link && machines.length === 0 && (
+      {link && machines.length === 0 && (
         <EmptyPlaceholder
           isRow
           icon={MonitorSmartphone}
@@ -89,55 +87,54 @@ export function Helpers({ titleId, project, config, isLocal, busy, onSave }: Hel
           cta={{ message: t('linked.project.link_one'), action: () => navigate(paths.linkedSettings) }}
         />
       )}
-      {isMain &&
-        machines.map(machine => {
-          const { name } = machine;
-          const helper = helpers.find(({ machineId }) => machineId === machine.id);
-          return (
-            <div key={machine.id} role="group" aria-label={name}>
+      {machines.map(machine => {
+        const { name } = machine;
+        const helper = helpers.find(({ machineId }) => machineId === machine.id);
+        return (
+          <div key={machine.id} role="group" aria-label={name}>
+            <Row
+              label={name}
+              htmlFor={`${id}-${machine.id}`}
+              hintId={`${id}-${machine.id}-hint`}
+              hint={
+                <>
+                  {machine.state !== 'connected' && `${t('linked.project.offline')} `}
+                  {t(`linked.project.lends.${machine.offer ? offeredBy(machine) : 'unknown'}`, { name })}
+                </>
+              }
+            >
+              <Switch
+                hideLabel
+                id={`${id}-${machine.id}`}
+                describedBy={`${id}-${machine.id}-hint`}
+                label={t('linked.project.use', { name })}
+                checked={helper !== undefined}
+                disabled={isFixed}
+                onChange={isOn => setAsked({ machine, isOn })}
+              />
+            </Row>
+            {helper && (
               <Row
-                label={name}
-                htmlFor={`${id}-${machine.id}`}
-                hintId={`${id}-${machine.id}-hint`}
-                hint={
-                  <>
-                    {machine.state !== 'connected' && `${t('linked.project.offline')} `}
-                    {t(`linked.project.lends.${machine.offer ? offeredBy(machine) : 'unknown'}`, { name })}
-                  </>
-                }
+                label={t('linked.project.ignored', { name })}
+                htmlFor={`${id}-${machine.id}-ignored`}
+                hintId={`${id}-${machine.id}-ignored-hint`}
+                hint={<span className={cssClasses.warn}>{t('linked.project.ignored_hint', { name })}</span>}
               >
                 <Switch
                   hideLabel
-                  id={`${id}-${machine.id}`}
-                  describedBy={`${id}-${machine.id}-hint`}
-                  label={t('linked.project.use', { name })}
-                  checked={helper !== undefined}
+                  id={`${id}-${machine.id}-ignored`}
+                  describedBy={`${id}-${machine.id}-ignored-hint`}
+                  label={t('linked.project.ignored', { name })}
+                  checked={helper.sendIgnoredFiles}
                   disabled={isFixed}
-                  onChange={isOn => setAsked({ machine, isOn })}
+                  onChange={sendIgnoredFiles => void save(helpers.map(other => (other.machineId === machine.id ? { ...other, sendIgnoredFiles } : other)))}
                 />
               </Row>
-              {helper && (
-                <Row
-                  label={t('linked.project.ignored', { name })}
-                  htmlFor={`${id}-${machine.id}-ignored`}
-                  hintId={`${id}-${machine.id}-ignored-hint`}
-                  hint={<span className={cssClasses.warn}>{t('linked.project.ignored_hint', { name })}</span>}
-                >
-                  <Switch
-                    hideLabel
-                    id={`${id}-${machine.id}-ignored`}
-                    describedBy={`${id}-${machine.id}-ignored-hint`}
-                    label={t('linked.project.ignored', { name })}
-                    checked={helper.sendIgnoredFiles}
-                    disabled={isFixed}
-                    onChange={sendIgnoredFiles => void save(helpers.map(other => (other.machineId === machine.id ? { ...other, sendIgnoredFiles } : other)))}
-                  />
-                </Row>
-              )}
-            </div>
-          );
-        })}
-      {isMain && machines.length > 0 && config.value && (
+            )}
+          </div>
+        );
+      })}
+      {machines.length > 0 && config.value && (
         <div className={own.checks}>
           <fieldset disabled={isFixed} aria-describedby={`${id}-gates`}>
             <legend>{t('linked.project.checks.title')}</legend>
@@ -157,7 +154,7 @@ export function Helpers({ titleId, project, config, isLocal, busy, onSave }: Hel
           </p>
         </div>
       )}
-      {isMain && isLocal === false && <p className={cssClasses.text}>{t('projectSettings.only_pc')}</p>}
+      {isLocal === false && <p className={cssClasses.text}>{t('projectSettings.only_pc')}</p>}
       <Question
         change={asked}
         busy={busy}

@@ -83,6 +83,8 @@
 }
 
 .who {
+  flex-wrap: wrap;
+  column-gap: $space-sm;
   color: $color-ink-muted;
   font-size: $font-sm;
 }
@@ -98,12 +100,25 @@
   white-space: nowrap;
 }
 
+// Below the names where a narrow lane has no room for both.
+.machine {
+  max-width: 100%;
+}
+
 // Often an agent's own words: plain text, and only the start of a long one.
 .line {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}
+
+// Its end says what happens next, so it is never cut off.
+.notice {
   color: $color-ink-muted;
   font-size: $font-sm;
   line-height: $line-sm;

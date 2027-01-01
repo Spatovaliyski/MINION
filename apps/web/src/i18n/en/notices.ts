@@ -7,6 +7,8 @@ export default {
     approval: 'Waiting for your approval',
     task: 'A task stopped',
     stuck: "A task can't start",
+    left: 'A linked computer is gone',
+    main: 'A question about the main computer',
     close: 'A result to read',
     merge: 'A merge is waiting',
     lead: 'The Manager paused',

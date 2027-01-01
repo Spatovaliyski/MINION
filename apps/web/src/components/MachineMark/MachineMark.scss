@@ -1,0 +1,30 @@
+@use 'styles/variables' as *;
+
+.mark {
+  // Holds the hidden words.
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: $space-2xs;
+  min-width: 0;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.silent {
+  color: $color-warn-ink;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spoken {
+  @include visually-hidden;
+}

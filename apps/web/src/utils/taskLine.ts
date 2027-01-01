@@ -118,6 +118,8 @@ export const taskLine = (task: TaskView, need: OwnerNeed | null, views: Views, s
       return [{ text: need.approval.title }];
     case 'merge':
       return [{ key: 'board.line.merge' }];
+    case 'left':
+      return [{ key: 'board.line.left' }];
     case 'close':
       return [{ key: closeLine(task) }];
     case 'declined':

@@ -1,4 +1,5 @@
 import { useNotes, useOverview } from 'hooks/useLive';
+import { useMachines } from 'hooks/useMachines';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
@@ -53,6 +54,7 @@ function useInputAt(): React.RefObject<number> {
 export function useNotices() {
   const overview = useOverview();
   const { notes, error } = useNotes(null);
+  const { handovers } = useMachines();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -80,8 +82,8 @@ export function useNotices() {
   // Without the notes their proposals would look new each time they arrive.
   const isComplete = overview !== null && (notes !== null || error !== null);
   React.useEffect(() => {
-    if (isComplete) queue.update(noticesOf(overview, notes ?? [], Date.now()));
-  }, [queue, isComplete, overview, notes]);
+    if (isComplete) queue.update(noticesOf(overview, notes ?? [], Date.now(), handovers));
+  }, [queue, isComplete, overview, notes, handovers]);
 
   React.useEffect(() => () => queue.stop(), [queue]);
 }

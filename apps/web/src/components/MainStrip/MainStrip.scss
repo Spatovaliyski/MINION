@@ -1,0 +1,41 @@
+@use 'styles/variables' as *;
+
+// Calm: it says how things are, and asks for nothing.
+.strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $strip-height;
+  padding: $space-2xs $space-xl;
+  border-bottom: $border-width solid $color-border;
+  background: $color-hover;
+  color: $color-ink-muted;
+
+  > svg {
+    flex: none;
+  }
+
+  @include compact {
+    padding: $space-2xs $space-lg;
+  }
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  color: $color-ink-body;
+  overflow-wrap: anywhere;
+}
+
+.link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: $color-ink;
+  font-weight: $weight-medium;
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}

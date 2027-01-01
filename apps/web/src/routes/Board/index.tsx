@@ -4,6 +4,7 @@ import { PushLine } from 'components/PushLine';
 import { TaskCard } from 'components/TaskCard';
 import { Button } from 'components/ui/Button';
 import { useOverview, useProject } from 'hooks/useLive';
+import { useMachines } from 'hooks/useMachines';
 import { useNow } from 'hooks/useNow';
 import { usePush } from 'hooks/usePush';
 import { useLiveSystem } from 'hooks/useSystem';
@@ -14,6 +15,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import type { ProjectData } from 'utils/liveViews';
+import { allSlots, decidesHere, placeOfTask, silenceOf } from 'utils/machines';
 import { ownerNeed, type OwnerNeed } from 'utils/ownerNeed';
 import { filledDraftOf, FOCUS_COMPOSER, paths, wantsNewTask } from 'utils/paths';
 import { placeLine } from 'utils/push';
@@ -35,6 +37,7 @@ const ACTIONS: Record<OwnerNeed['kind'], string> = {
   close: 'board.action.result',
   blocked: 'board.action.open',
   stuck: 'board.action.open',
+  left: 'board.action.open',
   declined: 'board.action.open',
   failed: 'board.action.open',
 };
@@ -53,6 +56,9 @@ function Columns({ data, push }: { data: ProjectData; push: PushView | null }) {
   const { linkTo } = useTaskAddress();
   const system = useLiveSystem();
   const now = useNow(TICK_MS);
+  const { machines } = useMachines();
+  // A copy to read: whoever opens a task finds nothing to decide there.
+  const canDecide = decidesHere(data.project);
   const { columns, cancelled } = toBoard(data);
 
   const dependencies = (task: TaskView) =>
@@ -68,6 +74,7 @@ function Columns({ data, push }: { data: ProjectData; push: PushView | null }) {
   const card = (task: TaskView) => {
     const need = ownerNeed(task, data);
     const place = placeLine(task, push);
+    const silence = need ? null : silenceOf(task, machines, now);
     return (
       <TaskCard
         task={task}
@@ -75,10 +82,12 @@ function Columns({ data, push }: { data: ProjectData; push: PushView | null }) {
         status={need ? 'needs_you' : taskStatus(task)}
         roleTitle={data.roles.find(role => role.name === task.role)?.title ?? task.role}
         accountName={isOver(task) ? undefined : accounts.find(account => account.id === task.accountId)?.alias}
-        lines={[...cardLines(taskLine(task, need, data, system, now)), ...(place ? [place] : [])]}
+        machineId={placeOfTask(task, data.gateRuns)}
+        notice={silence ?? undefined}
+        lines={[...(silence ? [] : cardLines(taskLine(task, need, data, system, now))), ...(place ? [place] : [])]}
         dependsOn={isOver(task) ? [] : dependencies(task)}
         since={sinceOf(task, need, data)}
-        action={need ? t(need.kind === 'close' && task.kind === 'report' ? 'board.action.report' : ACTIONS[need.kind]) : undefined}
+        action={need && canDecide ? t(need.kind === 'close' && task.kind === 'report' ? 'board.action.report' : ACTIONS[need.kind]) : undefined}
       />
     );
   };
@@ -111,6 +120,7 @@ function BoardPage({ projectId }: { projectId: Id }) {
   const location = useLocation();
   const navigate = useNavigate();
   const worker = useLiveSystem()?.slots.worker;
+  const { machines } = useMachines();
   const [isAdding, setIsAdding] = React.useState(() => wantsNewTask(location.state));
   /** Which draft the form shows. Null: the one that the owner writes there by themselves. */
   const [filledDraft, setFilledDraft] = React.useState(() => filledDraftOf(location.state));
@@ -145,32 +155,35 @@ function BoardPage({ projectId }: { projectId: Id }) {
       {t('board.new.open')}
     </Button>
   );
+  const canDecide = decidesHere(data.project);
+  const helpers = allSlots(machines.filter(({ id }) => data.project.helpers?.some(({ machineId }) => machineId === id)));
   const isEmpty = data.tasks.length === 0;
   // Closed and cancelled tasks aren't counted, so there can be tasks and nothing to count.
-  const description =
+  const counts =
     progress.total === 0
       ? undefined
       : worker
         ? t('board.subtitle_workers', { ...progress, used: worker.inUse, slots: worker.total })
         : t('board.subtitle', { ...progress });
+  const description = counts && helpers ? `${counts} ${t('board.subtitle_helpers', { used: helpers.used, slots: helpers.total })}` : counts;
 
   return (
-    <AppFrame title={t('board.title')} description={isEmpty ? undefined : description} actions={newTask} projectId={projectId} isFullWidth>
+    <AppFrame title={t('board.title')} description={isEmpty ? undefined : description} actions={canDecide ? newTask : undefined} projectId={projectId} isFullWidth>
       <div className={cssClasses.page}>
-        <PushLine project={data.project} push={push} busy={isStarting} onPush={send} />
+        {canDecide && <PushLine project={data.project} push={push} busy={isStarting} onPush={send} />}
         {isEmpty ? (
           <EmptyPlaceholder
             icon={SquareKanban}
             title={t('board.empty_title')}
             message={t('board.empty')}
-            cta={{ message: t('board.to_manager'), action: () => navigate(paths.role(projectId, LEAD_ROLE), { state: FOCUS_COMPOSER }) }}
+            cta={canDecide ? { message: t('board.to_manager'), action: () => navigate(paths.role(projectId, LEAD_ROLE), { state: FOCUS_COMPOSER }) } : undefined}
             className={cssClasses.fill}
           />
         ) : (
           <Columns data={data} push={current} />
         )}
       </div>
-      {isAdding && (
+      {isAdding && canDecide && (
         <NewTask key={filledDraft} draftKey={filledDraft ?? undefined} project={data.project} roles={data.roles} tasks={data.tasks} onClose={() => setIsAdding(false)} />
       )}
     </AppFrame>

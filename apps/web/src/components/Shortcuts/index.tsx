@@ -1,6 +1,7 @@
 import { Dialog } from 'components/ui/Dialog';
 import { useNotes, useOverview } from 'hooks/useLive';
 import { ShortcutsContext, type ShortcutsApi } from 'hooks/useShortcuts';
+import { useMachines } from 'hooks/useMachines';
 import { useSystem } from 'hooks/useSystem';
 import { useToast } from 'hooks/useToast';
 import * as React from 'react';
@@ -51,13 +52,14 @@ export function Shortcuts({ children }: Shortcuts.Props) {
   const overview = useOverview();
   const system = useSystem();
   const { notes } = useNotes(null);
+  const { handovers } = useMachines();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { addToast } = useToast();
   const [open, setOpen] = React.useState<Open>(null);
   const last = React.useRef<Jump | null>(null);
   // The same list as the "Needs you" strip.
-  const needs = overview ? attentionList(overview, system?.resourceBlock ?? null, notes ?? []) : [];
+  const needs = overview ? attentionList(overview, system?.resourceBlock ?? null, notes ?? [], handovers) : [];
 
   const goToNext = () => {
     setOpen(null);

@@ -1,0 +1,17 @@
+@use 'styles/variables' as *;
+
+.decision {
+  padding: $space-md $space-lg;
+}
+
+.move + .move,
+.decision + .move {
+  border-top: $border-width solid $color-border;
+}
+
+.title {
+  padding: $space-md $space-lg 0;
+  color: $color-ink;
+  font-weight: $weight-medium;
+  overflow-wrap: anywhere;
+}

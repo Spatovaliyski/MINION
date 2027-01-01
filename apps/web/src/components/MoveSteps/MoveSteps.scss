@@ -1,0 +1,119 @@
+@use 'styles/variables' as *;
+
+.move {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+  padding: $space-md $space-lg;
+  color: $color-ink-body;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-xs $space-lg;
+  margin: 0;
+  padding: 0;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  list-style: none;
+
+  // Two beside each other in some rows only would hide their order.
+  @include compact {
+    flex-direction: column;
+  }
+
+  li {
+    // Holds the hidden words.
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: $space-xs;
+  }
+
+  svg {
+    flex: none;
+  }
+}
+
+.done svg {
+  color: $color-ok;
+}
+
+// The colour of what MINION does by itself.
+.steps .current {
+  color: $color-ink;
+  font-weight: $weight-medium;
+
+  svg {
+    color: $color-pipe-ink;
+  }
+}
+
+.now {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+
+  p {
+    max-width: $measure;
+  }
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  @include progress-bar;
+}
+
+.work {
+  margin: $space-2xs 0 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-sm;
+    min-height: $touch-target;
+
+    > span {
+      min-width: 0;
+    }
+
+    > button {
+      flex: none;
+    }
+  }
+
+  li + li {
+    border-top: $border-width solid $color-border;
+  }
+}
+
+.stop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-sm $space-md;
+}
+
+.hint {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+.hidden {
+  @include visually-hidden;
+}

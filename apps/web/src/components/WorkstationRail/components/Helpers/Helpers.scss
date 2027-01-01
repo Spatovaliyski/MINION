@@ -1,0 +1,84 @@
+@use 'styles/variables' as *;
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+}
+
+h2.heading {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  border-radius: $radius-lg;
+  background: $color-surface-card;
+  list-style: none;
+}
+
+.helper {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2xs;
+  padding: $space-sm $space-md;
+
+  & + & {
+    border-top: $border-width solid $color-border;
+  }
+}
+
+// What is wrong goes below a name that leaves it no room.
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-2xs $space-sm;
+  color: $color-ink-muted;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: $color-ink;
+  font-weight: $weight-medium;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note,
+.jobs {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.jobs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  a {
+    color: $color-ink;
+
+    @include touch {
+      display: inline-flex;
+      align-items: center;
+      min-height: $touch-target;
+    }
+  }
+}

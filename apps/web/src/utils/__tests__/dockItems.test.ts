@@ -1,6 +1,7 @@
 import type { ApprovalView } from '@orc/contracts';
-import { approval, push, question, T0, task } from '../../testing/fixtures';
+import { approval, handover, push, question, T0, task } from '../../testing/fixtures';
 import { dockItems, type AgentChat } from '../dockItems';
+import { mainNeeds } from '../mainNeed';
 
 const SHA = 'a'.repeat(40);
 const merge = (o: Partial<ApprovalView> = {}) => approval({ id: 'merge', turnId: null, taskId: 't2', detail: { kind: 'merge', headSha: SHA, recommendation: null }, ...o });
@@ -61,5 +62,12 @@ describe('dockItems', () => {
   it('should have only what its own turn asks for in the chat of a role', () => {
     const approvals = [approval({ turnId: 'theirs' }), approval({ id: 'ap2', turnId: 'other' }), approval({ id: 'ap3', turnId: 'theirs', taskId: 't1' })];
     expect(keys({ approvals }, { address: 'role:designer', taskId: null, turnId: 'theirs' })).toEqual(['approval:ap1']);
+  });
+
+  it("should have a decision about the main computer only in the Manager's chat, and after what stops an agent", () => {
+    const project9 = handover({ direction: 'in', projectId: 'p9' });
+    const mains = mainNeeds([], [project9]);
+    expect(dockItems(views({ questions: [question()], tasks: [task({ state: 'needs_owner' })] }), null, mains).map(({ key }) => key)).toEqual(['question:q1', 'proposal:h1', 'task:t1']);
+    expect(dockItems(views(), { address: 'task:t1', taskId: 't1', turnId: null }, mains)).toEqual([]);
   });
 });

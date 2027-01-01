@@ -1,4 +1,4 @@
-import type { Finding, Id, Lending, LinkPairing, LinkState } from '@orc/contracts';
+import type { Finding, HandoverReview, HandoverView, Id, Lending, LinkPairing, LinkState, Sha } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
 /** The other computers that run MINION and share work with this one. All but `state` is for the PC only. */
@@ -64,5 +64,53 @@ export class LinkService extends HttpClient {
   /** Replaces all of it. `severalMains`: the owner knows what it means to work for more than one. */
   async lend(id: Id, lending: Lending, severalMains: boolean): Promise<void> {
     await this.call('setLending', { params: { id }, body: { lending, ...(severalMains && { severalMains }) } });
+  }
+
+  /** What this computer keeps of a project of that main. */
+  async deleteCopy(machineId: Id, projectId: Id): Promise<void> {
+    await this.call('deleteProjectCopy', { params: { id: machineId, projectId } });
+  }
+
+  /** Those that go on, and the latest one of each project. */
+  async handovers(): Promise<HandoverView[]> {
+    return (await this.call('listHandovers')).handovers;
+  }
+
+  /** Asks that computer to become the main one of the project. */
+  async propose(projectId: Id, machineId: Id): Promise<void> {
+    await this.call('proposeHandover', { params: { id: projectId }, body: { machineId } });
+  }
+
+  async accept(handoverId: Id, rootPath: string): Promise<void> {
+    await this.call('acceptHandover', { params: { id: handoverId }, body: { rootPath } });
+  }
+
+  /** Also refuses one that was proposed here. */
+  async cancelHandover(handoverId: Id): Promise<void> {
+    await this.call('cancelHandover', { params: { id: handoverId } });
+  }
+
+  review(handoverId: Id): Promise<HandoverReview> {
+    return this.call('reviewHandover', { params: { id: handoverId } });
+  }
+
+  /** From now on the arrived project may run here. */
+  async confirmArrival(handoverId: Id): Promise<void> {
+    await this.call('confirmHandover', { params: { id: handoverId } });
+  }
+
+  /** Only after the other one was unlinked. `name`: that of the project, as the owner typed it. */
+  async recoverMain(projectId: Id, name: string): Promise<void> {
+    await this.call('recoverMain', { params: { id: projectId }, body: { name } });
+  }
+
+  /** Ends that two computers claim the project. */
+  async chooseMain(projectId: Id, main: 'here' | 'there'): Promise<void> {
+    await this.call('chooseMain', { params: { id: projectId }, body: { main } });
+  }
+
+  /** Runs the commits of a helper that is gone on this computer, without an approval. Fails with `stale` for another commit. */
+  async continueHere(taskId: Id, headSha: Sha): Promise<void> {
+    await this.call('continueHere', { params: { id: taskId }, body: { headSha } });
   }
 }

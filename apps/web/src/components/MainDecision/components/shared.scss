@@ -1,0 +1,133 @@
+@use 'styles/variables' as *;
+
+// What the dialogs about the main computer have in common.
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: $space-lg;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+}
+
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.heading,
+h3.heading {
+  padding: 0;
+  color: $color-ink;
+  font-size: $font-body;
+  font-weight: $weight-semibold;
+}
+
+.hint {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.warning {
+  color: $color-warn-ink;
+}
+
+.list {
+  margin: 0;
+  padding-left: $space-xl;
+}
+
+// One of a few choices, each with a sentence, in one frame.
+.choices {
+  overflow: hidden;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-lg;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-md;
+  padding: $space-sm $space-lg;
+  color: $color-ink;
+  cursor: pointer;
+
+  & + & {
+    border-top: $border-width solid $color-border;
+  }
+
+  &:has(input:checked) {
+    background: $color-accent-soft;
+  }
+
+  &:has(input:disabled) {
+    color: $color-ink-muted;
+    cursor: default;
+  }
+
+  // The ring would be cut off at the rounded edge.
+  &:has(input:focus-visible) {
+    outline: $focus-width solid $color-accent;
+    outline-offset: -$focus-width;
+  }
+
+  input {
+    @include radio-ring;
+    margin-top: $space-2xs;
+  }
+
+  small {
+    display: block;
+    color: $color-ink-muted;
+    font-size: $font-sm;
+    line-height: $line-sm;
+  }
+}
+
+// What came from the other computer, so plain text and never markup.
+.code {
+  max-height: $code-max-height;
+  margin: 0;
+  padding: $space-sm $space-md;
+  overflow: auto;
+  border-radius: $radius-sm;
+  background: $color-surface-field;
+  color: $color-ink;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  white-space: pre-wrap;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: $space-xs $space-md;
+  margin: 0;
+
+  dt {
+    color: $color-ink-muted;
+  }
+
+  dd {
+    margin: 0;
+    color: $color-ink;
+  }
+}
+
+.texts summary {
+  display: list-item;
+  color: $color-ink;
+  cursor: pointer;
+
+  @include touch {
+    min-height: $touch-target;
+    align-content: center;
+  }
+}

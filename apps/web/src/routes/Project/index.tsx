@@ -8,6 +8,8 @@ import { Menu } from 'components/ui/Menu';
 import { useArchivedSession } from 'hooks/useArchivedSession';
 import { useDecisions } from 'hooks/useDecisions';
 import { useConnection, useOverview, useProject, useTimeline } from 'hooks/useLive';
+import { useMachineName, useMachines } from 'hooks/useMachines';
+import { useNow } from 'hooks/useNow';
 import { useProjectUsage } from 'hooks/useProjectUsage';
 import { AppFrame } from 'layouts/AppFrame';
 import classnames from 'classnames';
@@ -17,10 +19,12 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { dockItems } from 'utils/dockItems';
 import type { ProjectData } from 'utils/liveViews';
+import { decidesHere, silenceOf } from 'utils/machines';
+import { mainNeeds } from 'utils/mainNeed';
 import { FOCUS_COMPOSER, NEW_TASK, paths } from 'utils/paths';
 import { chatStateOf, leadNaming, roleNameOf } from 'utils/roleChats';
 import { sessionPlace } from 'utils/sessionPlace';
-import { workingSince } from 'utils/taskLine';
+import { lineText, workingSince } from 'utils/taskLine';
 import { setupOf, setupText } from 'utils/turnSetup';
 import { managerState } from 'utils/managerState';
 import { AskPicker } from './components/AskPicker';
@@ -38,6 +42,8 @@ import { Welcome } from './components/Welcome';
 import { useOwnerDock } from './hooks/useOwnerDock';
 import cssClasses from './Project.scss';
 import { Loading } from './Project.skeleton';
+
+const TICK_MS = 30_000;
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
@@ -123,6 +129,10 @@ function Actions({ data, chatRole }: { data: ProjectData; chatRole: string | nul
 function Conversation({ data, role, accounts, sessionId, session, isArchived }: ConversationProps) {
   const { t } = useTranslation();
   const { connection } = useConnection();
+  const { machines, handovers } = useMachines();
+  const nameOf = useMachineName();
+  const now = useNow(TICK_MS);
+  const canDecide = decidesHere(data.project);
   const task = data.tasks.find(row => row.id === session?.taskId);
   const roleName = roleNameOf(data.roles, role, t);
   const naming = leadNaming(data.roles, t);
@@ -142,9 +152,17 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
   const isDirect = !task && role === DIRECT_ROLE;
   const isOff = !task && data.roles.some(({ name, active }) => name === role && !active);
   const isManagers = !task && role === LEAD_ROLE && !hasEnded;
-  const workers = isManagers && !isAway ? awaitedBy(data) : null;
+  const workers = canDecide && isManagers && !isAway ? awaitedBy(data) : null;
   // The Manager's chat is where the owner looks, so it has all of the project. Any other one has what its own agent waits for.
-  const items = hasEnded ? [] : dockItems(data, isManagers ? null : { address: recipient, taskId: task?.id ?? null, turnId: session?.runningTurn?.id ?? null });
+  // A project that is offered to this computer has no chat here yet, so each Manager's chat says so.
+  const mains = isManagers ? mainNeeds([data.project], handovers).filter(({ kind, projectId }) => kind === 'proposal' || projectId === data.project.id) : [];
+  const items = hasEnded
+    ? []
+    : dockItems(data, isManagers ? null : { address: recipient, taskId: task?.id ?? null, turnId: session?.runningTurn?.id ?? null }, mains).filter(({ kind }) => canDecide || kind === 'main');
+  // Of an ended conversation nobody knows, because a task can have changed the computer since.
+  const silence = task && !hasEnded ? silenceOf(task, machines, now) : null;
+  const hasHelpers = canDecide && (data.project.helpers?.length ?? 0) > 0;
+  const machine = hasEnded ? null : task?.machineId !== undefined ? nameOf(task.machineId) : hasHelpers ? t('linked.this_computer') : null;
   // These belong to no turn, so no transcript has them.
   const merges = isManagers ? data.approvals.filter(({ detail }) => detail.kind === 'merge' || detail.kind === 'push') : [];
   const dock = useOwnerDock(items, `${data.project.id}/${recipient}`);
@@ -164,7 +182,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
 
   // Nothing was asked for yet, and nothing is on its way.
   const isFirst =
-    isManagers && !session?.runningTurn && timeline.error === null && !timeline.loading && timeline.items.length === 0 && !timeline.hasOlder && queued.length === 0 && items.length === 0 && data.tasks.length === 0;
+    canDecide && isManagers && !session?.runningTurn && timeline.error === null && !timeline.loading && timeline.items.length === 0 && !timeline.hasOlder && queued.length === 0 && items.length === 0 && data.tasks.length === 0;
 
   if (timeline.error === 'not_found') return <EmptyPlaceholder icon={CircleX} isProblem message={t('session.not_found')} className={cssClasses.fill} />;
 
@@ -193,7 +211,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           docked={new Set(items.map(({ key }) => key))}
           isLive={!hasEnded}
           onShow={dock.pointTo}
-          emptyText={task || isArchived ? t('session.empty_worker') : role === LEAD_ROLE ? t('session.empty_lead', naming) : isDirect ? t('session.empty_direct') : t('session.empty_role', { role: roleName })}
+          emptyText={task || isArchived || !canDecide ? t('session.empty_worker') : role === LEAD_ROLE ? t('session.empty_lead', naming) : isDirect ? t('session.empty_direct') : t('session.empty_role', { role: roleName })}
         />
       )}
       <div className={classnames(cssClasses.dock, dock.inView !== null && cssClasses.waiting, dock.inView !== null && dock.inView !== 'task' && cssClasses.asking)}>
@@ -204,9 +222,10 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           progressNote={task?.progressNote ?? null}
           wait={hasEnded ? [] : wait}
           workers={workers}
-          paused={!hasEnded && pausedReason !== null ? { projectId: data.project.id, role, name: roleName, reason: pausedReason } : null}
+          silence={silence && lineText(silence, t)}
+          paused={canDecide && !hasEnded && pausedReason !== null ? { projectId: data.project.id, role, name: roleName, reason: pausedReason } : null}
         />
-        {!task && !hasEnded && (
+        {!task && !hasEnded && canDecide && (
           <div className={cssClasses.setup}>
             <ChatSetup data={data} accounts={accounts} to={recipient} />
           </div>
@@ -216,7 +235,11 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
             <OwnerDock items={items} dock={dock} data={data} namesAsker={isManagers} handle={card} onEmpty={() => composer.current?.takeFocus()} />
           </div>
         )}
-        {hasEnded ? (
+        {!canDecide ? (
+          <p className={cssClasses.ended}>
+            {t(data.project.main?.state === 'elsewhere' ? 'mainComputer.read_only' : 'mainComputer.read_only_decide', { name: nameOf(data.project.main?.machineId) })}
+          </p>
+        ) : hasEnded ? (
           <PastDock data={data} accounts={accounts} session={session} task={task} to={recipient} />
         ) : isOff ? (
           <p className={cssClasses.ended}>{t('chatSetup.off', { name: roleName })}</p>
@@ -242,8 +265,8 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
         )}
         <div className={cssClasses.under}>
           <div className={classnames(cssClasses.line, task && cssClasses.whole)}>
-            <PolicyLine project={data.project} task={task} naming={naming} isDirect={isDirect} />
-            {!task && role === LEAD_ROLE && !hasEnded && (
+            {canDecide && <PolicyLine project={data.project} task={task} naming={naming} isDirect={isDirect} />}
+            {!task && role === LEAD_ROLE && !hasEnded && canDecide && (
               <Link className={cssClasses.direct} to={paths.board(data.project.id)} state={NEW_TASK}>
                 <span className={cssClasses.long}>{t('composer.small_change')}</span>
                 <span className={cssClasses.short} aria-hidden>
@@ -257,6 +280,7 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           {(session || !isArchived) && (
             <SessionFacts
               className={classnames(cssClasses.facts, !task && cssClasses.apart)}
+              machine={machine}
               setup={runsWith && setupText(runsWith.setup, runsWith.models, t)}
               skills={session?.skills ?? []}
               {...sessionPlace(data.project, session, task)}
@@ -335,7 +359,7 @@ function ProjectPage({ projectId, sessionId, namedRole }: { projectId: Id; sessi
       title={title}
       // Away from the PC nobody knows what the agent does now.
       subtitle={connection === 'offline' ? data.project.name : t('session.subtitle', { project: data.project.name, state: t(key, { reason }) })}
-      tools={<Actions data={data} chatRole={session && !task && !hasEnded ? role : null} />}
+      tools={decidesHere(data.project) ? <Actions data={data} chatRole={session && !task && !hasEnded ? role : null} /> : undefined}
       projectId={projectId}
       isStream
       // The Chat tab and the switch above the composer say whose the project's own chat is. Any other one has to be named.

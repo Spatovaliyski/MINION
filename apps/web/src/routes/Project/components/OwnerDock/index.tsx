@@ -1,5 +1,6 @@
 import { roleOf, taskIdOf, type Sender } from '@orc/contracts';
 import { ApprovalCard } from 'components/ApprovalCard';
+import { MainDecision } from 'components/MainDecision';
 import { QuestionCard } from 'components/QuestionCard';
 import { Button } from 'components/ui/Button';
 import { IconButton } from 'components/ui/IconButton';
@@ -93,7 +94,7 @@ export function OwnerDock({ items, dock, data, namesAsker, handle, onEmpty }: Ow
   };
 
   const askerOf = (item: DockItem): string | undefined => {
-    if (!namesAsker || item.kind === 'task') return undefined;
+    if (!namesAsker || item.kind === 'task' || item.kind === 'main') return undefined;
     if (item.kind === 'question') return nameOf(item.question.askedBy);
     const { taskId, turnId, detail } = item.approval;
     const task = tasks.find(({ id }) => id === taskId);
@@ -124,6 +125,8 @@ export function OwnerDock({ items, dock, data, namesAsker, handle, onEmpty }: Ow
         return <ApprovalCard approval={item.approval} asker={askerOf(item)} {...common} />;
       case 'question':
         return <QuestionCard question={item.question} asker={askerOf(item)} handle={isShown ? card : undefined} {...common} />;
+      case 'main':
+        return <MainDecision need={item.need} {...common} />;
       case 'task':
         return <TaskCard task={item.task} need={item.need} data={data} {...common} />;
     }

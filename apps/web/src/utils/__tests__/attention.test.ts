@@ -1,4 +1,4 @@
-import { approval, hold, note, overview, project, question, T0, task } from '../../testing/fixtures';
+import { approval, handover, hold, note, overview, project, question, T0, task } from '../../testing/fixtures';
 import { attentionList } from '../attention';
 
 const keys = (o: Parameters<typeof overview>[0], block: Parameters<typeof attentionList>[1] = null) => attentionList(overview(o), block).map(item => item.key);
@@ -76,5 +76,17 @@ describe('attentionList', () => {
 
   it('should leave out holds that end with an answer', () => {
     expect(keys({ holds: [hold({ kind: 'owner_question', questionId: 'q1' }), hold({ id: 'h2', kind: 'owner_testing', expiresAt: T0 })] })).toEqual(['hold:h2']);
+  });
+
+  it('should have work that a helper left behind, and what is to decide about the main computer, also of a project that is not here yet', () => {
+    const left = task({ wait: [{ code: 'machine_lost', text: 'Gone', until: null, machineId: 'm1' }], makers: ['m1'], headSha: 'abc1234' });
+    const list = attentionList(overview({ tasks: [left] }), null, [], [handover({ direction: 'in', projectId: 'p9' }), handover({ id: 'h2' })]);
+    expect(list.map(({ key, projectId }) => [key, projectId])).toEqual(expect.arrayContaining([['left:t1', 'p1'], ['proposal:h1', null]]));
+    expect(list).toHaveLength(2);
+  });
+
+  it('should ask for nothing in a project that another computer decides about', () => {
+    const projects = [project({ main: { state: 'elsewhere', machineId: 'm1', epoch: 2 } })];
+    expect(keys({ projects, approvals: [approval({ taskId: 't1' })], questions: [question()], tasks: [task({ state: 'needs_owner' })] })).toEqual([]);
   });
 });

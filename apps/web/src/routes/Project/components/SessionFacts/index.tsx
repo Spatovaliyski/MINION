@@ -1,5 +1,5 @@
 import classnames from 'classnames';
-import { Cpu, Folder, GitBranch, Sparkles, type LucideIcon } from 'lucide-react';
+import { Cpu, Folder, GitBranch, Monitor, Sparkles, type LucideIcon } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import cssClasses from './SessionFacts.scss';
@@ -30,11 +30,12 @@ const endOf = (path: string): string => {
 const withoutId = (branch: string): string => branch.replace(/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}-/, '…');
 
 /** What the agent of this chat uses and where it works. A press shows all of it, because a phone can't hover. */
-export function SessionFacts({ setup, skills, branch, folder, className }: SessionFacts.Props) {
+export function SessionFacts({ machine = null, setup, skills, branch, folder, className }: SessionFacts.Props) {
   const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
   const names = skills.join(', ');
   const facts: Fact[] = [
+    ...(machine !== null ? [{ key: 'machine', Icon: Monitor, short: machine, long: machine, full: t('composer.facts.machine', { name: machine }) }] : []),
     ...(setup !== null ? [{ key: 'setup', Icon: Cpu, short: setup, long: setup, full: t('composer.facts.setup', { text: setup }) }] : []),
     ...(skills.length > 0
       ? [{ key: 'skills', Icon: Sparkles, short: skills.slice(0, MAX_SHOWN_SKILLS).join(', '), more: skills.length - MAX_SHOWN_SKILLS, long: names, full: t('composer.facts.skills', { names }) }]
@@ -65,6 +66,8 @@ export function SessionFacts({ setup, skills, branch, folder, className }: Sessi
 
 export namespace SessionFacts {
   export interface Props {
+    /** The computer it runs on. Left out where there is only one. */
+    machine?: string | null;
     /** Model and effort, ready to be read. Null when they are not known or shown elsewhere. */
     setup: string | null;
     /** In the order of their first use. */
