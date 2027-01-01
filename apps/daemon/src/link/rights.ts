@@ -39,7 +39,7 @@ export const judge = (read: Pick<Reader, 'remoteJob' | 'handover'>, from: Id, me
 };
 
 /** Why this computer doesn't do a piece of work for that one, going by what its own owner has chosen. Null when it may. */
-export const refusalOf = (lending: Lending, { work, full, foreign }: Pick<LinkMessage<'job.offer'>, 'work' | 'full' | 'foreign'>): JobRefusal | null => {
+export const refusalOf = (lending: Omit<Lending, 'accounts' | 'slots'>, { work, full, foreign }: { work: { kind: 'check' } | { kind: 'report' | 'change'; role: string }; full: boolean; foreign: boolean }): JobRefusal | null => {
   if (lending.mode === 'off' || (lending.mode === 'checks' && work.kind !== 'check')) return 'lending';
   if (work.kind === 'report' && !lending.reports) return 'lending';
   if (work.kind === 'change' && !lending.roles.includes(work.role)) return 'role';

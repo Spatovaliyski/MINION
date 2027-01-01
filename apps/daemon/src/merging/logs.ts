@@ -19,7 +19,7 @@ export const logFolder = (dataDir: string): string => path.join(dataDir, 'logs',
 export const logPathOf = (dataDir: string, runId: string): string => path.join(logFolder(dataDir), `${runId}.log`);
 
 /** The end of a file that may still be growing. Null when it is gone. */
-const readEnd = (file: string): { text: string; whole: boolean } | null => {
+export const readEnd = (file: string, max = READ_BYTES): { text: string; whole: boolean } | null => {
   let handle: number;
   try {
     handle = openSync(file, 'r');
@@ -29,7 +29,7 @@ const readEnd = (file: string): { text: string; whole: boolean } | null => {
   }
   try {
     const { size } = fstatSync(handle);
-    const from = Math.max(0, size - READ_BYTES);
+    const from = Math.max(0, size - max);
     const bytes = Buffer.alloc(size - from);
     const read = readSync(handle, bytes, 0, bytes.length, from);
     const text = bytes.toString('utf8', 0, read);

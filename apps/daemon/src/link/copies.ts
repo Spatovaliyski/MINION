@@ -23,6 +23,8 @@ export interface CopyPlace {
   root: string;
   repo: string;
   worktrees: string;
+  /** Folders that are there for one check alone. */
+  checks: string;
   /** What says of a folder that it is ready, and which files were put into it. */
   notes: string;
   logs: string;
@@ -78,7 +80,7 @@ export const createCopies = ({ core, git, jobs, space, folder, isConnected }: Co
   const placeOf: Copies['placeOf'] = (machineId, projectId) => {
     const root = path.join(folder, machineId, shortName(projectId));
     const at = (name: string): string => path.join(root, name);
-    return { root, repo: at('repo'), worktrees: at('work'), notes: at('notes'), logs: at('logs'), incoming: at('incoming') };
+    return { root, repo: at('repo'), worktrees: at('work'), checks: at('checks'), notes: at('notes'), logs: at('logs'), incoming: at('incoming') };
   };
   const isBusy = (machineId: Id, projectId: Id): boolean =>
     (users.get(keyOf(machineId, projectId))?.size ?? 0) > 0 || store.read.openRemoteJobs({ machineId, direction: 'in', projectId }).length > 0;

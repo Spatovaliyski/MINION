@@ -34,12 +34,16 @@ export interface Computer {
   /** Added to its clock. */
   clock: { offset: number };
   options: LinkOptions;
+  /** Whether it keeps itself from sleeping. */
+  isAwake(): boolean;
   state(): Promise<LinkState>;
   /** The fingerprint is the id of a computer for the others. */
   id(): Promise<Id>;
   machine(other: Computer): Promise<MachineView>;
   pairing(): Promise<LinkPairing | null>;
   address(): Promise<string>;
+  /** Until `restart`. */
+  stop(): Promise<void>;
   restart(): Promise<void>;
 }
 
@@ -63,12 +67,18 @@ export const startComputer = async (name: string, link: LinkOptions = {}, { isOn
     ...link,
     timing: { ...QUICK, ...link.timing },
   };
-  const computer = { name, dataDir, log, clock, options } as Computer;
+  let isStopped = false;
+  let awake = 0;
+  const keepAwake = () => {
+    awake++;
+    return () => void awake--;
+  };
+  const computer = { name, dataDir, log, clock, options, isAwake: () => awake > 0 } as Computer;
   const start = async () => {
     const fake = (provider: 'claude' | 'codex') => createFakeProvider({ provider, scripts: [], signedInByDefault: true });
     computer.app = await startApp(
       { port: 0, webPort: null, dataDir, demo: false, open: 'none', webDist: path.join(dir, 'dist') },
-      { platform: testPlatform(dataDir), providers: () => ({ claude: fake('claude'), codex: fake('codex') }), log: write, clock: () => Date.now() + clock.offset, link: options },
+      { platform: { ...testPlatform(dataDir), keepAwake }, providers: () => ({ claude: fake('claude'), codex: fake('codex') }), log: write, clock: () => Date.now() + clock.offset, link: options },
     );
     computer.browser = await pairLocal(computer.app);
   };
@@ -84,10 +94,15 @@ export const startComputer = async (name: string, link: LinkOptions = {}, { isOn
     },
     pairing: async () => (await computer.browser.call('linkPairing')).pairing,
     address: async () => `127.0.0.1:${(await state()).local!.port}`,
-    restart: async () => {
+    stop: async () => {
       // As outside of tests, where it never changes.
       if (options.enabled) options.port = (await state()).local!.port;
+      isStopped = true;
       await computer.app.stop();
+    },
+    restart: async () => {
+      if (!isStopped) await computer.stop();
+      isStopped = false;
       await start();
     },
   } satisfies Partial<Computer>);

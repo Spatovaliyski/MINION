@@ -222,8 +222,9 @@ export const lentSessionsTable = defineTable<LentSessionRecord>('lent_sessions',
   'machineId', 'sessionId', 'projectId', 'taskId', 'accountId', 'providerRef', 'createdAt',
 ]);
 export const remoteJobsTable = defineTable<RemoteJobRecord>('remote_jobs', [
-  'machineId', 'id', 'direction', 'projectId', 'taskId', 'turnId', 'kind', 'epoch', 'state', 'lastSeq', 'sentSeq', 'leaseUntil', 'createdAt', 'endedAt',
-]);
+  'machineId', 'id', 'direction', 'projectId', 'taskId', 'turnId', 'kind', 'epoch', 'role', 'isFull', 'isForeign', 'accountId', 'asked', 'state', 'lastSeq', 'sentSeq',
+  'leaseUntil', 'createdAt', 'endedAt',
+], { json: ['asked'], bool: ['isFull', 'isForeign'] });
 export const handoversTable = defineTable<HandoverRecord>(
   'handovers',
   [

@@ -49,6 +49,7 @@ const NUMBERS_AHEAD = 64;
 
 /** Handled here for everybody: answers go to the exchange that waits for them. */
 const ANSWERS = [
+  'job.accepted', 'job.refused',
   'sync.have', 'sync.ready', 'sync.failed', 'pack.begin', 'pack.chunk', 'pack.end', 'prepare.done', 'prepare.failed', 'commit.done', 'commit.failed',
 ] as const satisfies readonly JobMessageName[];
 
@@ -64,6 +65,8 @@ export interface Jobs {
   ackedUpTo(ref: JobRef): number;
   /** Calls it once, when the job has ended for whatever reason. */
   onOver(ref: JobRef, ...callbacks: (() => void)[]): void;
+  /** Calls it each time the other side says that it has no such job any more, or never had. */
+  onGone(callback: (ref: JobRef) => void): void;
   /** Something changed that can end a job. Called with each event, and by whoever ends one without an event. */
   look(): void;
   /** The connection to this computer is gone or another one. */
@@ -90,6 +93,7 @@ export const createJobs = ({ store }: Pick<Core, 'store'>, sessions: Pick<Sessio
   /** What was on its way when an exchange broke off. The other side can't know that yet, so it is dropped without a word. */
   const leftovers = new Map<string, { count: number; hears: readonly JobMessageName[] }>();
   const returns = new Set<() => void>();
+  const goneCallbacks: ((ref: JobRef) => void)[] = [];
   let isStopped = false;
 
   const isConnected = (machineId: Id): boolean => sessions.state(machineId) === 'connected';
@@ -230,6 +234,7 @@ export const createJobs = ({ store }: Pick<Core, 'store'>, sessions: Pick<Sessio
   // It has lost the job, for example by turning lending off. What that means for the job is up to whoever gave it away.
   sessions.receive('job.gone', (machineId, { jobId }) => {
     for (const talk of talks.get(keyOf({ machineId, jobId })) ?? []) talk.abort(new OrcError('unavailable', 'The other computer no longer has this work', { reason: 'gone' }));
+    for (const callback of goneCallbacks) callback({ machineId, jobId });
   });
   sessions.receive('ack', (machineId, { jobId, seq }) => {
     const key = keyOf({ machineId, jobId });
@@ -274,6 +279,7 @@ export const createJobs = ({ store }: Pick<Core, 'store'>, sessions: Pick<Sessio
     ack,
     ackedUpTo: ref => acks.get(keyOf(ref)) ?? 0,
     onOver,
+    onGone: callback => void goneCallbacks.push(callback),
     look,
     lasting: async (ref, signal, graceMs, attempt) => {
       for (;;) {
