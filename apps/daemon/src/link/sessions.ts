@@ -28,7 +28,7 @@ export interface LinkTiming {
   maxRetryMs: Ms;
   /** For a connection to show that it is still alive, when a second one has come up. */
   proofOfLifeMs: Ms;
-  /** From one computer in a minute, see `isExtra`. */
+  /** From one computer in a minute, see `isPiece`. */
   maxMessages: number;
 }
 export const LINK_TIMING: LinkTiming = {
@@ -42,7 +42,7 @@ export const LINK_TIMING: LinkTiming = {
   /**
    * Counted for the busiest minute there can be: LINK_MAX_OPEN_JOBS jobs that all begin and end in it, with about 15 messages each for
    * commits, folder and work, and 21 for its checks, are about 600. What both say of themselves, pings and a few dozen copies to forget stay
-   * below 150. This is half as much again. At the most, each one costs a write to the disk, and 20 in a second leave time for everybody else.
+   * below 150. This leaves more than half as much again. At the most, each one costs a write to the disk, and 20 in a second leave time for everybody else.
    */
   maxMessages: 1200,
 };
