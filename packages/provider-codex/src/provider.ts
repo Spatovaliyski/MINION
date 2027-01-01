@@ -120,7 +120,7 @@ export const createCodexProvider: CreateProvider = deps => {
       });
     },
 
-    run: (request, approve) => runTurn(of(request.account), request, approve, deps.log),
+    run: (request, approve) => runTurn(of(request.account), request, approve, deps),
 
     async readQuota(account) {
       // Keys have a budget instead, and Codex refuses the question.

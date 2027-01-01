@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { applyTurnText, type AgentEvent, type ApprovalRequest, type TurnRequest } from '@orc/contracts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { applyTurnText, type AgentEvent, type ApprovalRequest, type Danger, type TurnRequest } from '@orc/contracts';
 import { createBench, isAlive, type Bench } from '../testing/bench.ts';
 
 const benches: Bench[] = [];
@@ -300,6 +300,64 @@ describe('approvals', () => {
     expect(ofType(denied.events, 'text')[0]?.text).toBe('not pushed: {"decision":"decline"}');
     expect(denied.done.outcome).toBe('ok');
     expect(asked[0]).toMatchObject({ turnId: 'turn1', title: expect.stringContaining('I need the network'), detail: { kind: 'command', command: "pwsh -Command 'git push'", cwd: b.cwd, shell: 'codex' } });
+  });
+
+  describe('with full access', () => {
+    const danger: Danger = { isCertain: true, why: 'push', target: null };
+    const full = { access: 'full' as const };
+    const answers = (events: AgentEvent[]) => ofType(events, 'text')[0]?.text;
+
+    it('has Codex ask about every command, and lets one run that nothing speaks against', async () => {
+      const b = bench();
+      const approve = vi.fn(async () => 'deny' as const);
+      expect(answers((await b.run('may I run', full, { approve })).events)).toBe('pushed');
+      expect(answers((await b.run('may I edit', full, { approve })).events)).toBe('{"decision":"accept"}');
+      expect(approve).not.toHaveBeenCalled();
+      expect(b.received('thread/start')[0]?.params).toMatchObject({ sandbox: 'danger-full-access', approvalPolicy: 'untrusted', approvalsReviewer: 'user' });
+      expect(b.checked).toEqual([
+        { shell: 'codex', command: "pwsh -Command 'git push'", cwd: b.cwd, root: b.cwd, tempDir: join(b.root, 'scratch', 'codex-temp-acc1'), accountDir: b.account.homeDir, isDirect: false },
+      ]);
+    });
+
+    it('waits for the owner when the check finds something, and tells the agent why', async () => {
+      const b = bench({ check: () => danger });
+      const asked: ApprovalRequest[] = [];
+      const run = (answer: 'allow' | 'deny') => b.run('may I run', full, { approve: async request => (asked.push(request), answer) });
+      expect(answers((await run('allow')).events)).toBe('pushed');
+      expect(b.received('turn/steer')).toEqual([]);
+      const denied = await run('deny');
+      expect(answers(denied.events)).toBe('not pushed: {"decision":"decline"}');
+      expect(denied.done.outcome).toBe('ok');
+      expect(asked[1]?.detail).toEqual({ kind: 'command', command: "pwsh -Command 'git push'", cwd: b.cwd, shell: 'codex', danger });
+      expect(b.received('turn/steer')[0]?.params.input[0].text).toContain('it would publish commits, and the owner did not allow it');
+    });
+
+    it('refuses what can not be checked, and asks about what is no command', async () => {
+      const b = bench({
+        check: () => {
+          throw new Error('broken');
+        },
+      });
+      const approve = vi.fn(async () => 'deny' as const);
+      expect(answers((await b.run('may I run', full, { approve })).events)).toContain('decline');
+      expect(approve).not.toHaveBeenCalled();
+      expect(answers((await b.run('type into it', full, { approve })).events)).toContain('decline');
+      expect(approve).toHaveBeenCalledOnce();
+    });
+
+    it('does not start when Codex would not ask', async () => {
+      const { done, events } = await bench({ flags: ['never-asks'] }).run('may I run', full);
+      expect(done).toMatchObject({ outcome: 'error', text: expect.stringContaining('would not let MINION check') });
+      expect(ofType(events, 'text')).toEqual([]);
+    });
+  });
+
+  it('adds what the check finds to a question of a turn with a sandbox', async () => {
+    const b = bench({ check: () => ({ isCertain: false, why: 'unknown_target', target: '$X' }) });
+    await allowWrites(b);
+    const asked: ApprovalRequest[] = [];
+    await b.run('may I run', { access: 'write' }, { approve: async request => (asked.push(request), 'deny') });
+    expect(asked[0]?.detail).toMatchObject({ danger: { why: 'unknown_target', target: '$X' } });
   });
 
   it('names no shell for a command that asks for more than to run', async () => {

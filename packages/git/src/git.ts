@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { lstat, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { APP_NAME, APP_SLUG, OrcError, type GitPort, type Platform, type PushChoice, type Sha } from '@orc/contracts';
 import { clone, type CloneOptions, type CloneResult } from './clone.ts';
@@ -8,6 +8,7 @@ import { firstCommit, isUnborn, looseFiles, type FirstCommit, type LooseFiles } 
 import { copyIgnored, listCopyCandidates } from './ignored.ts';
 import { createSerializer } from './lock.ts';
 import type { WorktreeEntry } from './parse.ts';
+import { pagePlace, type PagePlace } from './page.ts';
 import { push, pushPlace, type PushOptions, type PushPlace, type PushResult } from './push.ts';
 import { folderKey } from './paths.ts';
 import { createRunner, failure, WRITE_TIMEOUT_MS, type SafeSession, type Session, SHA } from './runner.ts';
@@ -52,6 +53,10 @@ export interface Git extends GitPort {
   clone(address: string, folder: string, options: CloneOptions): Promise<CloneResult>;
   /** Where this branch would be pushed to. Asks no remote, so it says what this computer knows. */
   pushPlace(repo: string, branch: string): Promise<PushPlace>;
+  /** Where a browser shows this repository, by the remote that `branch` follows, or else the first one. Asks no remote. */
+  pagePlace(repo: string, branch: string): Promise<PagePlace>;
+  /** Whether `dir` is a worktree of `repo` still. Without `dir`: whether `repo` is the top folder of a repository still. */
+  isFolderOf(repo: string, dir?: string): Promise<boolean>;
   /** The newest `limit` commits that `to` has and `from` lacks, newest first, and how many there are. All of `to` when `from` is null. */
   unpushed(repo: string, from: Sha | null, to: Sha, limit: number): Promise<{ commits: { sha: Sha; parents: Sha[]; subject: string }[]; count: number }>;
   /** The only thing here that sends anything away. Exactly what the owner was shown, never with force. Never asks for anything. */
@@ -190,6 +195,18 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
     pushPlace: (repo, branch) => {
       requireBranch(branch);
       return pushPlace(runner, repo, branch);
+    },
+    pagePlace: (repo, branch) => {
+      requireBranch(branch);
+      return pagePlace(runner, repo, branch);
+    },
+    isFolderOf: async (repo, dir) => {
+      const project = await runner.open(repo).catch(ifNotFound);
+      if (project === null || dir === undefined) return project !== null;
+      // A link in its place could lead anywhere, and an agent can make one.
+      if ((await lstat(dir).catch(() => null))?.isDirectory() !== true) return false;
+      const worktree = await runner.open(dir).catch(ifNotFound);
+      return worktree !== null && worktree.linked && worktree.repoKey === project.repoKey;
     },
     push: (repo, branch, choice, options) => {
       requireBranch(branch);

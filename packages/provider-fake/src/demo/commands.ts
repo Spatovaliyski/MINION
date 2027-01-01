@@ -24,6 +24,21 @@ export const commandScripts: FakeScript[] = [
     ],
   },
   {
+    // Only the text of a command. Nothing in the demo runs one.
+    name: 'demo-danger',
+    match: { prompt: command('danger') },
+    steps: [
+      say('I want to make room, so I would like to delete a folder outside of the project.'),
+      {
+        type: 'approval',
+        title: 'Run a command',
+        detail: { kind: 'command', command: 'cd .. && rm -rf ./old-photos', cwd: null, shell: 'bash' },
+        allowed: [say('Allowed. This is a demo, so I only say that I did it.')],
+        denied: [say('Not allowed. I leave that folder alone and go on without it.')],
+      },
+    ],
+  },
+  {
     name: 'demo-unchanged',
     match: { prompt: command('unchanged') },
     steps: [
@@ -59,7 +74,7 @@ export const chattyScript: FakeScript = {
     look('Grep', 'TODO'),
     say(
       'I read a few files. A real agent would now answer in detail.\n\n' +
-        'Try "/demo approval", "/demo unchanged", "/demo limit", "/demo error", "/demo crash" or "/demo hang" to see those states.',
+        'Try "/demo approval", "/demo danger", "/demo unchanged", "/demo limit", "/demo error", "/demo crash" or "/demo hang" to see those states.',
     ),
     { type: 'quota', windows: [{ label: '5h', minutes: 300, usedPct: 24, resetsInMs: 3 * 3600_000 }] },
     { type: 'done', text: 'Done looking around.' },

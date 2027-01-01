@@ -1,4 +1,5 @@
 import type { Id, Ms, ProviderId } from './common.ts';
+import type { Editor, FolderEntry } from './opening.ts';
 import type { InstallableName, InstallPhase, InstallProblem, ProgramPackage } from './installing.ts';
 
 export type ProgramName = 'git' | 'claude' | 'codex' | 'tailscale';
@@ -130,7 +131,15 @@ export interface Platform {
   removeDir(path: string, parent: string): Promise<void>;
   /** Creates it, readable only for this user where the system supports that. */
   privateDir(path: string): Promise<void>;
+  /** In the owner's browser. Only http and https. */
   openUrl(url: string): Promise<void>;
+  /** Those that are on this computer, in the order of `editorSchema`. */
+  findEditors(): Editor[];
+  /**
+   * Opens a folder in a program that belongs to the owner: it gets the owner's own environment without anything of this
+   * app, is not recorded, and goes on when this app ends. `unavailable` when the program isn't there.
+   */
+  openFolder(folder: string, entry: FolderEntry): Promise<void>;
   /** Opens a visible terminal window that runs this command. */
   openTerminal(exe: string, args: string[], options: { cwd: string; env: Record<string, string> }): Promise<void>;
   /** Returns the function that lets the computer sleep again. */

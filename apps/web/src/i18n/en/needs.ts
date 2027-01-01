@@ -1,3 +1,4 @@
+import type { DangerWhy } from '@orc/contracts';
 import type { AttentionKind } from 'utils/attention';
 
 export default {
@@ -6,6 +7,8 @@ export default {
   title: 'Needs you',
   empty: 'Nothing needs you right now.',
   count: {
+    danger_one: '1 dangerous command',
+    danger_other: '{{count}} dangerous commands',
     machine_one: '1 computer problem',
     machine_other: '{{count}} computer problems',
     question_one: '1 question',
@@ -32,6 +35,7 @@ export default {
     note_other: '{{count}} proposed notes',
   },
   kind: {
+    danger: 'Dangerous command',
     machine: 'Computer',
     question: 'Question',
     approval: 'Approval',
@@ -80,6 +84,31 @@ export default {
   always_allow: 'Always allow in this project',
   always_hint:
     '"Always allow" covers this exact command in this shell and folder, for all agents of this project, until you delete it in the project settings. It can run files the agents have changed.',
+  danger: {
+    title: 'Dangerous command stopped',
+    label: 'Dangerous command stopped: {{what}}',
+    what: {
+      outside: 'It would delete, move or overwrite something outside its folder',
+      own_folder: 'It would delete its whole working folder',
+      system: 'It would change a place of the system, your own files or MINION',
+      branch: 'It would delete, move or rename a branch, tag or worktree of your project',
+      push: 'It would put commits online',
+      history: 'It would throw away work or history of your project',
+      machine: 'It would change disks, services or settings of this computer',
+      rights: 'It would change who may use files outside its folder',
+      process: 'It would end programs that it did not start',
+      download: 'It would run something straight from the internet',
+      encoded: 'It hides what it would run',
+      unknown_target: 'MINION can not tell what it would delete',
+      everything: 'It would delete everything in its working folder',
+      unknown_process: 'MINION can not tell which program it would end',
+      unread: 'MINION can not tell what it would run',
+    } satisfies Record<DangerWhy, string>,
+    target: 'What it would hit:',
+    hint: 'It has not run. Allowed, exactly this command runs once. Otherwise the agent is told why and goes on without it.',
+    deny: "Don't run it",
+    stop_agent: 'Stop the agent',
+  },
   approve_merge: 'Approve merge',
   reject_merge: 'Reject',
   merge_rejected: 'Not merged. Open the task to say what should be different, or to cancel it.',

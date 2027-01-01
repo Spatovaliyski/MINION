@@ -1,6 +1,6 @@
 import { query, type EffortLevel, type HookCallback, type Options, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { MCP_SERVER_NAME, type Approve, type ProviderAccount, type TurnRequest } from '@orc/contracts';
-import { checkToolCall, TEAM_TOOLS, toolsFor } from './guard.ts';
+import { DANGER_REASONS, MCP_SERVER_NAME, type Approve, type CheckCommand, type Danger, type ProviderAccount, type TurnRequest } from '@orc/contracts';
+import { checkToolCall, dangerOf, TEAM_TOOLS, toolsFor } from './guard.ts';
 import type { Child } from './spawn.ts';
 import { approvalDetail } from './translate.ts';
 
@@ -36,6 +36,7 @@ export interface TurnLaunch extends Launch {
   /** The app's own folder. */
   dataDir: string;
   tempDir: string;
+  checkCommand: CheckCommand;
   abort: AbortController;
 }
 
@@ -44,12 +45,12 @@ export const turnOptions = (launch: TurnLaunch): Options => {
   const { access, cwd, mcp, isDirect = false } = request;
   const isAutoReviewed = access === 'write' && request.isAutoReviewed === true;
   const model = request.model ?? (request.resumeRef ? USUAL_MODEL : undefined);
-  const guarded = { access, isDirect, root: cwd, accountDir: request.account.homeDir, dataDir: launch.dataDir, tempDir: launch.tempDir };
+  const guarded = { access, isDirect, root: cwd, accountDir: request.account.homeDir, dataDir: launch.dataDir, tempDir: launch.tempDir, checkCommand: launch.checkCommand };
   // The shell keeps its folder between commands. Only the hook is told which one it is, and the
   // question for the owner comes after it, with the same call id.
-  const shellFolders = new Map<string, string>();
-  const forgetFolder: HookCallback = async input => {
-    if ('tool_use_id' in input && input.tool_use_id) shellFolders.delete(input.tool_use_id);
+  const checked = new Map<string, { folder: string | null; danger: Danger | null }>();
+  const forget: HookCallback = async input => {
+    if ('tool_use_id' in input && input.tool_use_id) checked.delete(input.tool_use_id);
     return {};
   };
 
@@ -99,10 +100,10 @@ export const turnOptions = (launch: TurnLaunch): Options => {
             async input => {
               if (input.hook_event_name !== 'PreToolUse') return {};
               // An error in a hook would let the call through.
-              const verdict = !mcp ? NO_TOOLS : await checkToolCall(guarded, input.tool_name, input.tool_input, input.cwd || cwd).catch(
+              const verdict = !mcp ? NO_TOOLS : await checkToolCall(guarded, input.tool_name, input.tool_input, input.cwd || null).catch(
                 () => ({ decision: 'deny', reason: 'The call could not be checked.' }) as const,
               );
-              if (verdict?.decision !== 'deny' && input.cwd) shellFolders.set(input.tool_use_id, input.cwd);
+              if (verdict?.decision !== 'deny') checked.set(input.tool_use_id, { folder: input.cwd || null, danger: verdict?.danger ?? null });
               if (!verdict) return {};
               return {
                 hookSpecificOutput: {
@@ -116,30 +117,43 @@ export const turnOptions = (launch: TurnLaunch): Options => {
         },
       ],
       // For the calls nobody is asked about.
-      PostToolUse: [{ hooks: [forgetFolder] }],
-      PostToolUseFailure: [{ hooks: [forgetFolder] }],
+      PostToolUse: [{ hooks: [forget] }],
+      PostToolUseFailure: [{ hooks: [forget] }],
     },
     canUseTool: async (tool, input, { signal, title, toolUseID, suppressAlwaysAllowRule }) => {
-      const folder = shellFolders.get(toolUseID) ?? null;
-      shellFolders.delete(toolUseID);
+      const known = checked.get(toolUseID);
+      checked.delete(toolUseID);
       if (!mcp) return { behavior: 'deny', message: NO_TOOLS.reason };
       // The hook has refused these already. Not even full access or the owner may let one through.
       if (tool.startsWith('mcp__') && !tool.startsWith(TEAM_TOOLS)) return { behavior: 'deny', message: `${tool} is not available here.` };
       // Team tools are allowed above already. The owner must never be asked about them.
-      if (access === 'full' || tool.startsWith(TEAM_TOOLS)) return { behavior: 'allow', decisionClassification: 'config' };
+      if (tool.startsWith(TEAM_TOOLS)) return { behavior: 'allow', decisionClassification: 'config' };
+      const folder = known?.folder ?? null;
+      let danger: Danger | null;
+      try {
+        danger = known ? known.danger : dangerOf(guarded, tool, input, folder);
+      } catch {
+        return { behavior: 'deny', message: 'The command could not be checked, so it did not run.' };
+      }
+      if (access === 'full' && !danger) return { behavior: 'allow', decisionClassification: 'config' };
       const ended = AbortSignal.any([signal, abort.signal]);
       const detail = approvalDetail(tool, input, folder);
       if (suppressAlwaysAllowRule && detail.kind === 'command') delete detail.shell;
+      if (danger && detail.kind === 'command') detail.danger = danger;
       const answer = await approve({
         turnId: request.turnId,
         title: title ?? `Claude wants to use ${tool}`,
         detail,
         signal: ended,
       }).catch(() => 'deny' as const);
-      return answer === 'allow' && !ended.aborted ? { behavior: 'allow' } : { behavior: 'deny', message: 'Denied by the owner.' };
+      if (answer === 'allow' && !ended.aborted) return { behavior: 'allow' };
+      return { behavior: 'deny', message: danger ? stoppedText(danger) : 'Denied by the owner.' };
     },
   };
 };
+
+/** Without the target: the agent knows its command. */
+const stoppedText = ({ why }: Danger): string => `This command did not run: ${DANGER_REASONS[why]}, and the owner did not allow it. Do not try the same in another way. Go on without it, and say so in your result if something is left open.`;
 
 /**
  * What of Git's own folder no command may change. The owner can ask an agent without a team for a commit, so

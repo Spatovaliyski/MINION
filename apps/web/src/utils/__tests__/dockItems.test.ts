@@ -31,6 +31,12 @@ describe('dockItems', () => {
     expect(keys({ questions: [question({ audience: 'lead' })] })).toEqual([]);
   });
 
+  it('should put a dangerous command before older requests', () => {
+    const dangerous = approval({ id: 'bad', createdAt: T0 + 9, detail: { kind: 'command', command: 'rm -rf /', cwd: null, danger: { isCertain: true, why: 'system', target: '/' } } });
+
+    expect(keys({ approvals: [approval(), dangerous], questions: [question()] })).toEqual(['approval:bad', 'approval:ap1', 'question:q1']);
+  });
+
   it("should have only a worker's own approvals and questions in its chat", () => {
     const chat: AgentChat = { address: 'task:t1', taskId: 't1', turnId: 'turn1' };
     expect(

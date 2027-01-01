@@ -497,14 +497,15 @@ describe('when it runs', () => {
 
   it('lets the rest of the daemon go on meanwhile', async () => {
     for (let i = 0; i < 100; i++) for (let k = 0; k < 30; k++) put(path.join(dataDir, 'worktrees', 't1', `${i}`, `${k}`), 1);
-    let longest = 0;
-    let last = performance.now();
-    const timer = setInterval(() => {
-      longest = Math.max(longest, performance.now() - last);
-      last = performance.now();
-    }, 1);
+    // Counted in turns of the event loop, not in time: a busy PC makes every stretch of work longer.
+    let turns = 0;
+    let next = setImmediate(function count() {
+      turns++;
+      next = setImmediate(count);
+    });
     await cleanNow();
-    clearInterval(timer);
-    expect(longest).toBeLessThan(200);
+    clearImmediate(next);
+    // A few files at a time, so that 3000 of them take many turns. Read in one go, they would take a handful.
+    expect(turns).toBeGreaterThan(500);
   });
 });

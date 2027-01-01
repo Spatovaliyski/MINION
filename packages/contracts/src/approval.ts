@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { commandShellSchema } from './commands.ts';
 import { approvalStatusSchema, idSchema, msSchema, shaSchema } from './common.ts';
+import { dangerSchema } from './danger.ts';
 import { pushListSchema, pushRemoteSchema, pushWhySchema } from './push.ts';
 
 const command = z.object({
@@ -10,6 +11,8 @@ const command = z.object({
   cwd: z.string().nullable(),
   /** Left out when the text isn't all there is to it, such as a command that also asks to leave the sandbox. */
   shell: commandShellSchema.optional(),
+  /** What the check of commands found. Such a command waits for the owner in every mode, and no rule may answer for it. Left out: nothing. */
+  danger: dangerSchema.optional(),
 });
 
 /** Everything in here can be written by an agent. Show it as plain text, never as markup. */

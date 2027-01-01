@@ -9,15 +9,17 @@ import { useDecisions } from 'hooks/useDecisions';
 import { useEnvironment } from 'hooks/useEnvironment';
 import { useProject } from 'hooks/useLive';
 import { usePush } from 'hooks/usePush';
+import { useSessionControls } from 'hooks/useSessionControls';
 import { useTaskAddress } from 'hooks/useTaskAddress';
 import { useTaskDiff } from 'hooks/useTaskDiff';
 import { useToast } from 'hooks/useToast';
-import { CircleAlert, ShieldAlert } from 'lucide-react';
+import { CircleAlert, OctagonAlert, ShieldAlert } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { SHOW_CHANGES } from 'utils/paths';
 import { choiceOf } from 'utils/push';
+import { roleNameOf } from 'utils/roleChats';
 import cssClasses from './ApprovalCard.scss';
 
 const DECIDED_TONE: Record<Exclude<ApprovalStatus, 'pending'>, Badge.Tone> = { allowed: 'ok', denied: 'danger', expired: 'neutral' };
@@ -30,6 +32,7 @@ const toText = (input: unknown): string => (typeof input === 'string' ? input : 
 type MergeDetail = Extract<ApprovalDetail, { kind: 'merge' }>;
 type PushDetail = Extract<ApprovalDetail, { kind: 'push' }>;
 type AgentDetail = Exclude<ApprovalDetail, MergeDetail | PushDetail>;
+type CommandDetail = Extract<ApprovalDetail, { kind: 'command' }>;
 
 // Everything below was written by an agent, so it is shown as plain text and never as markup.
 function Detail({ detail, isWhole }: { detail: AgentDetail; isWhole: boolean }) {
@@ -60,14 +63,15 @@ function Detail({ detail, isWhole }: { detail: AgentDetail; isWhole: boolean }) 
 }
 
 /** What is asked, what it is about, and the answers. */
-function Frame({ label, kind, heading, aside, children, actions, place }: FrameProps) {
+function Frame({ label, kind, heading, aside, children, actions, place, isDanger = false }: FrameProps) {
   const { tools, asker, className } = place;
+  const Icon = isDanger ? OctagonAlert : CircleAlert;
   if (tools) {
     // Its height has a limit there, so all but the line at the top and the answers scrolls.
     return (
-      <Card className={classnames(cssClasses.card, cssClasses.docked, className)} role="group" aria-label={label} tabIndex={-1}>
+      <Card className={classnames(cssClasses.card, cssClasses.docked, isDanger && cssClasses.danger, className)} role="group" aria-label={label} tabIndex={-1}>
         <div className={cssClasses.bar}>
-          <CircleAlert size={14} strokeWidth={1.75} aria-hidden />
+          <Icon size={14} strokeWidth={1.75} aria-hidden />
           <span className={cssClasses.kind}>{kind}</span>
           <div className={cssClasses.tools}>{tools}</div>
         </div>
@@ -84,9 +88,9 @@ function Frame({ label, kind, heading, aside, children, actions, place }: FrameP
     );
   }
   return (
-    <Card className={cssClasses.card} role="group" aria-label={label}>
+    <Card className={classnames(cssClasses.card, isDanger && cssClasses.danger)} role="group" aria-label={label}>
       <div className={cssClasses.header}>
-        <CircleAlert size={16} strokeWidth={1.75} aria-hidden />
+        <Icon size={16} strokeWidth={1.75} aria-hidden />
         <div className={cssClasses.heading}>
           {/* Some agents give the kind as the title. */}
           {kind !== heading && <span className={cssClasses.kind}>{kind}</span>}
@@ -109,10 +113,69 @@ interface FrameProps {
   /** The answer that lets it happen comes first. None of them has focus by itself: allowing must be a choice. */
   actions: React.ReactNode;
   place: Place;
+  /** In red, so that nobody takes it for a usual request. */
+  isDanger?: boolean;
 }
 
 /** Where the card stands. */
 type Place = Omit<ApprovalCard.Props, 'approval'>;
+
+/**
+ * A command that was stopped, because it would do harm. Not allowing it is the first answer here, and there is
+ * none for good. Who asks is always named: it may be an agent that should not go on.
+ */
+function Dangerous({ approval, detail, danger, place }: { approval: ApprovalView; detail: CommandDetail; danger: NonNullable<CommandDetail['danger']>; place: Place }) {
+  const { t } = useTranslation();
+  const { busy, decide } = useDecisions();
+  const { busy: isStopping, interrupt } = useSessionControls();
+  const { project } = useProject(approval.projectId);
+  const session = project?.sessions.find(({ runningTurn }) => runningTurn !== null && runningTurn.id === approval.turnId);
+  const task = project?.tasks.find(({ id }) => id === approval.taskId);
+  const role = session && project ? roleNameOf([...project.roles, ...(project.direct ? [project.direct] : [])], session.role, t) : null;
+  const what = t(`needs.danger.what.${danger.why}`);
+
+  return (
+    <Frame
+      isDanger
+      label={t('needs.danger.label', { what })}
+      kind={t('needs.danger.title')}
+      heading={what}
+      actions={
+        <>
+          <Button kind="primary" loading={busy} onClick={() => void decide(approval, 'deny')}>
+            {t('needs.danger.deny')}
+          </Button>
+          <Button kind="danger" disabled={busy} onClick={() => void decide(approval, 'allow')}>
+            {t('needs.allow')}
+          </Button>
+          {session && (
+            <Button disabled={busy} loading={isStopping} onClick={() => void interrupt(session.id)}>
+              {t('needs.danger.stop_agent')}
+            </Button>
+          )}
+        </>
+      }
+      place={{ ...place, asker: undefined }}
+    >
+      <div className={cssClasses.body}>
+        {role !== null && <p>{task ? t('needs.asked_by', { role, task: task.title }) : t('needs.asked_by_role', { role })}</p>}
+        <Detail detail={detail} isWhole />
+        <Target danger={danger} />
+        <p className={cssClasses.note}>{t('needs.danger.hint')}</p>
+      </div>
+    </Frame>
+  );
+}
+
+function Target({ danger }: { danger: NonNullable<CommandDetail['danger']> }) {
+  const { t } = useTranslation();
+  // Not through the translation: an agent wrote it.
+  return danger.target === null ? null : (
+    <p className={cssClasses.target}>
+      {t('needs.danger.target')} <code>{danger.target}</code>
+    </p>
+  );
+}
 
 function Action({ approval, detail, place }: { approval: ApprovalView; detail: AgentDetail; place: Place }) {
   const { t } = useTranslation();
@@ -120,6 +183,7 @@ function Action({ approval, detail, place }: { approval: ApprovalView; detail: A
   const { isLocal } = useEnvironment();
   const hintId = React.useId();
   // The daemon accepts it from the PC only.
+  const danger = detail.kind === 'command' ? detail.danger : undefined;
   const canRemember = detail.kind === 'command' && detail.canRemember === true && isLocal === true;
   const always = canRemember && (
     <Button disabled={busy} aria-describedby={hintId} onClick={() => void remember(approval)}>
@@ -147,7 +211,13 @@ function Action({ approval, detail, place }: { approval: ApprovalView; detail: A
       place={place}
     >
       <div className={cssClasses.body}>
-        <Detail detail={detail} isWhole={canRemember} />
+        <Detail detail={detail} isWhole={canRemember || danger !== undefined} />
+        {danger && (
+          <>
+            <p>{t(`needs.danger.what.${danger.why}`)}</p>
+            <Target danger={danger} />
+          </>
+        )}
         {canRemember && (
           <div id={hintId} className={cssClasses.note}>
             {detail.kind === 'command' && detail.shell && <p>{t(`projectSettings.commands.shell.${detail.shell}`)}</p>}
@@ -296,6 +366,7 @@ export function ApprovalCard({ approval, ...place }: ApprovalCard.Props) {
 
   if (detail.kind === 'merge') return <Merge approval={approval} detail={detail} place={place} />;
   if (detail.kind === 'push') return <Push approval={approval} detail={detail} place={place} />;
+  if (detail.kind === 'command' && detail.danger?.isCertain) return <Dangerous approval={approval} detail={detail} danger={detail.danger} place={place} />;
   return <Action approval={approval} detail={detail} place={place} />;
 }
 

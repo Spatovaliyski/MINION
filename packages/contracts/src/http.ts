@@ -24,6 +24,7 @@ import { GATE_TAIL_LINES, MAX_PICTURES, OWNER_TESTING_DEFAULT_MINUTES, OWNER_TES
 import { noteSchema, noteTextSchema } from './memory.ts';
 import { effortSchema } from './models.ts';
 import { homeNetworkSchema, homePairingSchema, typedCodeSchema } from './home.ts';
+import { openingSchema, openRequestSchema } from './opening.ts';
 import { phoneAccessSchema } from './phone.ts';
 import { MAX_PICTURE_BODY_BYTES, newPicturesSchema } from './pictures.ts';
 import { earlierRoleSchema, MAX_GOAL, newTeamSchema, projectScanSchema, proposalAccountSchema, teamProposalSchema } from './proposal.ts';
@@ -470,6 +471,20 @@ export const routes = {
     body: z.strictObject({ rules: z.string().max(20_000) }),
     response: z.object({ rules: z.string() }),
   }),
+  /** What the owner can open outside the app: the project's folder and page, or with `taskId` the folder of that task. */
+  getOpening: route({
+    method: 'GET',
+    path: '/api/projects/:id/open',
+    access: 'local',
+    params: byId,
+    query: z.object({ taskId: idSchema.optional() }),
+    response: openingSchema,
+  }),
+  /**
+   * Starts one of the owner's own programs on this computer. `not_found` for a task of another project, `rule_broken`
+   * for a folder that is gone or a page that isn't there, `unavailable` for a program that isn't.
+   */
+  openProject: route({ method: 'POST', path: '/api/projects/:id/open', access: 'local', params: byId, body: openRequestSchema, response: ok }),
   /** Only takes it out of the app. Never touches the repository. `busy` while a turn runs. */
   removeProject: route({ method: 'DELETE', path: '/api/projects/:id', access: 'device', params: byId, response: ok }),
   /** Reads minion.json from the base branch now. */

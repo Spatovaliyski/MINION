@@ -106,6 +106,14 @@ export const wordNotices = (notices: readonly [Notice, ...Notice[]], overview: O
   const project = projects.size === 1 ? (overview.projects.find(({ id }) => id === first.projectId)?.name ?? '') : '';
   if (notices.length === 1) return { title: t(`notices.title.${first.kind}`), body: project, tag: first.key, to: first.to };
 
+  // Said by its name, however much else there is.
+  const danger = notices.find(({ kind }) => kind === 'danger');
+  if (danger) {
+    const name = overview.projects.find(({ id }) => id === danger.projectId)?.name;
+    const also = t('notices.also_needs', { count: notices.length - 1 });
+    return { title: t('notices.title.danger'), body: [name, also].filter(Boolean).join('. '), tag: danger.key, to: danger.to };
+  }
+
   const needs = notices.filter(({ kind }) => kind !== 'goal');
   const goals = notices.length - needs.length;
   const title = needs.length === 0 ? t('notices.goals', { count: goals }) : t('notices.needs', { count: needs.length });

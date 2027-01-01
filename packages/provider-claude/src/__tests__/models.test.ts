@@ -136,7 +136,7 @@ describe('asking for the models', () => {
     const program = await platform.findProgram('claude');
     if (!program) return skip('Claude Code is not installed');
     const logs: string[] = [];
-    const provider = createClaudeProvider({ commandSandbox: false })({ platform, program: async () => program, scratchDir: bench.dir, log: (_level, message) => void logs.push(message) });
+    const provider = createClaudeProvider({ commandSandbox: false })({ platform, program: async () => program, scratchDir: bench.dir, checkCommand: () => null, log: (_level, message) => void logs.push(message) });
     const models = await provider.listModels(bench.account);
     expect(models.map(({ id }) => id)).toEqual(expect.arrayContaining(['opus', 'sonnet', 'haiku']));
     expect(models.map(({ id }) => id)).not.toContain('default');

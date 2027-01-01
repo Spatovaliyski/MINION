@@ -7,9 +7,11 @@ import {
   type AgentEvent,
   type AgentRole,
   type Approve,
+  type CheckCommand,
   type Clock,
   type ContextPart,
   type CreateProvider,
+  type Danger,
   type DoneEvent,
   type Id,
   type Identity,
@@ -24,6 +26,7 @@ import {
   type SignIn,
   type SignInMethod,
   type TokenUse,
+  type TurnApprovalDetail,
   type TurnRequest,
 } from '@orc/contracts';
 import { openMcp, type McpSession } from './mcp-client.ts';
@@ -37,6 +40,8 @@ export interface FakeProviderOptions {
   clock?: Clock;
   /** Multiplies every delay in the scripts. 0 makes tests instant. */
   delayScale?: number;
+  /** Asked about every command, as the real ones do. Left out: nothing speaks against any. */
+  checkCommand?: CheckCommand;
   mcpTimeoutMs?: number;
   signInDelayMs?: number;
   signInSucceeds?: boolean;
@@ -166,6 +171,7 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
   const {
     provider,
     scripts,
+    checkCommand = () => null,
     clock = Date.now,
     delayScale = 1,
     mcpTimeoutMs = 30_000,
@@ -350,6 +356,9 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
     readFile: path => readInCwd(record.request.cwd, path),
   });
 
+  const findDanger = ({ cwd: root, account: { homeDir }, isDirect = false }: FakeTurn['request'], { command, cwd, shell = 'bash' }: Extract<TurnApprovalDetail, { kind: 'command' }>): Danger | null =>
+    checkCommand({ shell, command, cwd, root, accountDir: homeDir, tempDir: join(homeDir, 'temp'), isDirect });
+
   /** `literal`: the texts are final and may contain anything, also what looks like a placeholder. */
   async function* runStep(turn: Turn, step: FakeStep, literal: boolean): AsyncGenerator<AgentEvent> {
     const { request, signal } = turn;
@@ -426,17 +435,18 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
         return;
       }
       case 'approval': {
-        const { detail } = step;
+        // A script can't know the folder of its turn.
+        const detail = step.detail.kind === 'command' && step.detail.shell && step.detail.cwd === null ? { ...step.detail, cwd: request.cwd } : step.detail;
+        const danger = detail.kind === 'command' ? findDanger(request, detail) : null;
         const answer =
           // The simulated safety check finds nothing risky.
-          request.access === 'full' || (request.access === 'write' && request.isAutoReviewed)
+          !danger && (request.access === 'full' || (request.access === 'write' && request.isAutoReviewed))
             ? 'allow'
             : await untilAbort(
                 turn.approve({
                   turnId: request.turnId,
                   title: step.title,
-                  // A script can't know the folder of its turn.
-                  detail: detail.kind === 'command' && detail.shell && detail.cwd === null ? { ...detail, cwd: request.cwd } : detail,
+                  detail: danger && detail.kind === 'command' ? { ...detail, danger } : detail,
                   signal: AbortSignal.any([signal, turn.approvals.signal]),
                 }),
                 signal,

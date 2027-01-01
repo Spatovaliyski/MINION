@@ -31,6 +31,7 @@ import { createResources } from './machine/resources.ts';
 import { needProgram } from './machine/setup.ts';
 import { createStorage, type StorageOptions } from './machine/storage.ts';
 import { startUpkeep } from './machine/upkeep.ts';
+import { createOpening } from './opening/opening.ts';
 import { createPictures } from './pictures/pictures.ts';
 import { createNotes } from './memory/notes.ts';
 import { createMerging } from './merging/merging.ts';
@@ -48,6 +49,7 @@ import { recover } from './recovery.ts';
 import { createTasks } from './tasks/tasks.ts';
 import { createTeam } from './team/team.ts';
 import { createApprovals } from './turns/approvals.ts';
+import { createDangerCheck } from './turns/danger.ts';
 import { createDispatcher } from './turns/dispatcher.ts';
 import { createRunner } from './turns/runner.ts';
 import { createTextStream } from './turns/texts.ts';
@@ -91,10 +93,12 @@ const realProviders = async ({ platform, dataDir, log, ...core }: Core): Promise
   const [{ createClaudeProvider }, { createCodexProvider }] = await Promise.all([import('@orc/provider-claude'), import('@orc/provider-codex')]);
   const scratchDir = scratchFolder(dataDir);
   mkdirSync(scratchDir, { recursive: true });
+  const checkCommand = createDangerCheck({ platform, dataDir });
   const deps = (name: ProviderId): ProviderDeps => ({
     platform,
     program: () => needProgram({ platform, dataDir, log, ...core }, name),
     scratchDir,
+    checkCommand,
     log,
   });
   return {
@@ -259,6 +263,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
         storage.handlers,
         projects.handlers,
         cloning.handlers,
+        createOpening(core, git),
         createFirstCommit(core, git, overrides.appFolder).handlers,
         proposals.handlers,
         brain.handlers,

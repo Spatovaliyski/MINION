@@ -46,6 +46,9 @@ describe('ApprovalMenu', () => {
 
     await click(choice('full'));
     expect(screen.getByText('approvals.confirm.warning')).toBeTruthy();
+    // What MINION still stops, and what it can't see.
+    expect(screen.getByText('approvals.confirm.check')).toBeTruthy();
+    expect(screen.getByText('approvals.confirm.limits')).toBeTruthy();
     expect(daemon.changes()).toEqual([]);
     await click(screen.getByRole('button', { name: 'approvals.confirm.action' }));
 

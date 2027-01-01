@@ -25,6 +25,7 @@ import { createPlatform } from '@orc/platform';
 import { createFakeProvider, type FakeProvider, type FakeProviderOptions, type FakeScript } from '@orc/provider-fake';
 import type WebSocket from 'ws';
 import { startApp, type App, type Overrides } from '../app.ts';
+import { createDangerCheck } from '../turns/danger.ts';
 import { runGit } from './git.ts';
 
 // `ws` belongs to the socket plugin. Unlike Node's own client it can send any Host and Origin.
@@ -40,6 +41,8 @@ export const testPlatform = (dataDir: string): Platform => ({
   privateDir: async folder => void mkdirSync(folder, { recursive: true }),
   keepAwake: () => () => {},
   openUrl: async () => {},
+  findEditors: () => [],
+  openFolder: async () => {},
 });
 
 export interface Answer {
@@ -231,7 +234,7 @@ export const startBench = async (scripts: FakeScript[], options: { overrides?: O
   const platform: Platform = { ...testPlatform(dataDir), ...options.platform };
   await makeRepo(platform, repo);
   const { delayScale = 1 } = options;
-  const make = (provider: 'claude' | 'codex') => createFakeProvider({ provider, scripts, delayScale, signedInByDefault: true, ...options.fake });
+  const make = (provider: 'claude' | 'codex') => createFakeProvider({ provider, scripts, delayScale, checkCommand: createDangerCheck({ platform, dataDir }), signedInByDefault: true, ...options.fake });
 
   const bench = {} as Bench;
   const start = async () => {

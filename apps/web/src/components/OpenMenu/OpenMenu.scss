@@ -1,0 +1,32 @@
+@use 'styles/variables' as *;
+
+// The element too, to be stronger than IconButton's square.
+button.trigger {
+  gap: $space-xs;
+  width: auto;
+  padding: 0 $space-sm;
+  font-size: $font-md;
+
+  @include touch {
+    width: auto;
+    min-width: $touch-target;
+  }
+}
+
+.name {
+  white-space: nowrap;
+}
+
+.chevron {
+  color: $color-ink-subtle;
+}
+
+// In the title row, where the tabs need the room more.
+.folding {
+  .name,
+  .chevron {
+    @container top-bar (max-width: #{$header-tight-width}) {
+      display: none;
+    }
+  }
+}

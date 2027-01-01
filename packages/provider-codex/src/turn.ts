@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { effortSchema, MCP_SERVER_NAME, type AgentEvent, type Approve, type DoneEvent, type Log, type QuotaWindow, type ReportedSetup, type TurnAccess, type TurnRequest } from '@orc/contracts';
+import { join, resolve } from 'node:path';
+import { agentTempName, DANGER_REASONS, effortSchema, MCP_SERVER_NAME, type AgentEvent, type Approve, type Danger, type DoneEvent, type Log, type ProviderDeps, type QuotaWindow, type ReportedSetup, type TurnAccess, type TurnRequest } from '@orc/contracts';
 import type { CodexAccount } from './account.ts';
 import { commandEnv } from './environment.ts';
 import { callFailure, turnFailure, type Failure } from './failure.ts';
@@ -20,10 +20,14 @@ const INTERRUPT_DEADLINE_MS = 10_000;
 const LIMIT_LOOKUP_MS = 10_000;
 const ALIVE_EVERY_MS = 1000;
 
+/**
+ * With full access nothing of Codex limits a command, so it has to ask about each, and MINION's own check
+ * answers. In the other modes Codex only asks for what its sandbox doesn't let through.
+ */
 const SANDBOX: Record<TurnAccess, { ask: ThreadParams['sandbox']; reported: string; approvals: ThreadParams['approvalPolicy'] }> = {
   read: { ask: 'read-only', reported: 'readOnly', approvals: 'never' },
   write: { ask: 'workspace-write', reported: 'workspaceWrite', approvals: 'on-request' },
-  full: { ask: 'danger-full-access', reported: 'dangerFullAccess', approvals: 'never' },
+  full: { ask: 'danger-full-access', reported: 'dangerFullAccess', approvals: 'untrusted' },
 };
 
 const interrupted = (reason: string): DoneEvent => ({ type: 'done', outcome: 'interrupted', text: reason });
@@ -82,6 +86,9 @@ const threadParams = async (request: TurnRequest, serverEnv: Record<string, stri
 const ENDED_WITH_ANOTHER =
   'This turn ended too when another turn of this account was stopped: only ending Codex itself could stop that one. Nothing is wrong with this one.';
 
+/** What a turn needs of the deps of the whole adapter. */
+type TurnDeps = Pick<ProviderDeps, 'checkCommand' | 'scratchDir' | 'log'>;
+
 type End = { status: string; error: TurnError | null } | { closed: string };
 
 class Turn implements ThreadListener {
@@ -91,6 +98,7 @@ class Turn implements ThreadListener {
   readonly #signal: AbortSignal;
   readonly #emit: (event: AgentEvent) => void;
   readonly #log: Log;
+  readonly #deps: TurnDeps;
   readonly #ended = Promise.withResolvers<End>();
   /** The name of a tool that must not be here. */
   readonly #foreign = Promise.withResolvers<{ tool: string }>();
@@ -100,6 +108,8 @@ class Turn implements ThreadListener {
   readonly #streamed = new Set<string>();
   readonly #approvals = new Map<RequestId, AbortController>();
   readonly #tokens: TurnTokens;
+  /** To tell the agent something while it works. Set once the turn runs. */
+  #tell: ((message: string) => void) | null = null;
   #turnId: string | null = null;
   #events = 0;
   #aliveAt = 0;
@@ -108,7 +118,7 @@ class Turn implements ThreadListener {
   #lastError: TurnError | null = null;
   #using: ReportedSetup | null = null;
 
-  constructor(options: { account: CodexAccount; request: TurnRequest; approve: Approve; signal: AbortSignal; emit(event: AgentEvent): void; log: Log }) {
+  constructor(options: { account: CodexAccount; request: TurnRequest; approve: Approve; signal: AbortSignal; emit(event: AgentEvent): void; deps: TurnDeps }) {
     this.#account = options.account;
     this.#request = options.request;
     this.#approve = options.approve;
@@ -117,7 +127,8 @@ class Turn implements ThreadListener {
       this.#events += 1;
       options.emit(event);
     };
-    this.#log = options.log;
+    this.#deps = options.deps;
+    this.#log = options.deps.log;
     this.#tokens = new TurnTokens(options.request.resumeRef === undefined);
   }
 
@@ -174,7 +185,17 @@ class Turn implements ThreadListener {
       return this.#failed({ outcome: 'error', kind: 'sandbox', text: sandboxProblem(access, thread.sandbox) });
     }
 
+    if (access === 'full' && thread.approvals !== SANDBOX.full.approvals) {
+      await this.#unload(server, thread.id);
+      return this.#failed({ outcome: 'error', kind: 'other', text: 'Codex would not let MINION check its commands before they run, so the turn was not started.' });
+    }
+
     const detach = server.attach(thread.id, this);
+    this.#tell = message => {
+      const steer = { threadId: thread.id, expectedTurnId: this.#turnId, input: [{ type: 'text', text: message, text_elements: [] }] };
+      // Only a help: without it the agent knows no more than that the command was declined.
+      server.rpc.call('turn/steer', steer).catch((error: unknown) => this.#log('info', 'Codex did not pass on why a command was stopped', { error: String(error) }));
+    };
     try {
       const pictures = images.map(({ type, data }) => ({ type: 'image' as const, url: `data:${type};base64,${data}` }));
       const params: TurnStartParams = { threadId: thread.id, input: [{ type: 'text', text: prompt, text_elements: [] }, ...pictures], ...(effort !== undefined && { effort }) };
@@ -213,7 +234,7 @@ class Turn implements ThreadListener {
     }
   }
 
-  async #openThread(server: AppServer): Promise<{ id: string; sandbox: string | null; using: ReportedSetup | null }> {
+  async #openThread(server: AppServer): Promise<{ id: string; sandbox: string | null; approvals: string | null; using: ReportedSetup | null }> {
     const { resumeRef } = this.#request;
     const params = await threadParams(this.#request, server.env);
     if (resumeRef !== undefined) {
@@ -233,7 +254,8 @@ class Turn implements ThreadListener {
     const model = text(response.model);
     // The effort of the thread. One that this turn asks for comes after it, and Codex doesn't confirm that.
     const effort = this.#request.effort === undefined ? effortSchema.safeParse(response.reasoningEffort).data : undefined;
-    return { id, sandbox: text(record(response.sandbox).type), using: model ? { model, ...(effort !== undefined && { effort }) } : null };
+    const using = model ? { model, ...(effort !== undefined && { effort }) } : null;
+    return { id, sandbox: text(record(response.sandbox).type), approvals: text(response.approvalPolicy), using };
   }
 
   /** For a resumed thread, where no model means the one of its last turn and not the usual one. */
@@ -403,23 +425,44 @@ class Turn implements ThreadListener {
       return refuse(method);
     }
     const { access, turnId } = this.#request;
-    // Neither is expected, because these turns are told never to ask.
-    if (access === 'full') return { decision: 'accept' };
+    // Reading turns are told never to ask.
     if (access === 'read' || this.#signal.aborted) return refuse(method);
+    if (access === 'full' && !asksForCommand) return { decision: 'accept' };
 
     const question = asksForCommand ? commandApproval(params) : fileApproval(params, this.#items.get(text(params.itemId) ?? ''));
     if (!question) {
       this.#log('warn', 'Refused a Codex file change that did not say what it changes');
       return refuse(method);
     }
+    const { detail } = question;
+    let danger: Danger | null = null;
+    if (detail.kind === 'command') {
+      try {
+        danger = this.#check(detail.command, detail.cwd);
+      } catch (error) {
+        this.#log('error', 'A command could not be checked, so it was refused', { error: error instanceof Error ? error.name : 'unknown' });
+        return refuse(method);
+      }
+      if (danger) detail.danger = danger;
+      // Whatever isn't plainly a command goes to the owner.
+      else if (access === 'full') return { decision: 'accept' };
+    }
     const waiting = new AbortController();
     this.#approvals.set(id, waiting);
     try {
       const answer = await this.#approve({ turnId, ...question, signal: AbortSignal.any([waiting.signal, this.#signal]) });
-      return answer === 'allow' ? { decision: 'accept' } : refuse(method);
+      if (answer === 'allow') return { decision: 'accept' };
+      if (danger && !this.#signal.aborted) this.#tell?.(`MINION stopped your last command: ${DANGER_REASONS[danger.why]}, and the owner did not allow it. Do not try the same in another way. Go on without it, and say so in your result if something is left open.`);
+      return refuse(method);
     } finally {
       this.#approvals.delete(id);
     }
+  }
+
+  #check(command: string, cwd: string | null): Danger | null {
+    const { cwd: root, account, isDirect = false } = this.#request;
+    const tempDir = join(this.#deps.scratchDir, agentTempName(account));
+    return this.#deps.checkCommand({ shell: 'codex', command, cwd, root, tempDir, accountDir: account.homeDir, isDirect });
   }
 
   #start(item: ThreadItem): void {
@@ -480,11 +523,11 @@ class Queue {
   }
 }
 
-export async function* runTurn(account: CodexAccount, request: TurnRequest, approve: Approve, log: Log): AsyncGenerator<AgentEvent> {
+export async function* runTurn(account: CodexAccount, request: TurnRequest, approve: Approve, deps: TurnDeps): AsyncGenerator<AgentEvent> {
   const queue = new Queue();
   const abandoned = new AbortController();
   const signal = AbortSignal.any([request.signal, abandoned.signal]);
-  const turn = new Turn({ account, request, approve, signal, emit: event => queue.push(event), log });
+  const turn = new Turn({ account, request, approve, signal, emit: event => queue.push(event), deps });
   const finished = turn.execute().then(done => queue.push(done));
   try {
     yield* queue.read();

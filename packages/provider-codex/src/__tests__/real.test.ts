@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { AgentEvent, ApprovalRequest, TurnRequest } from '@orc/contracts';
+import type { AgentEvent, ApprovalRequest, CheckCommand, TurnRequest } from '@orc/contracts';
 import { CodexAccount } from '../account.ts';
 import { requireFileStore } from '../sign-in.ts';
 import { createBench, isAlive, type Bench } from '../testing/bench.ts';
@@ -17,8 +17,8 @@ import { startMockModel, type MockModel } from '../testing/mock-model.ts';
 const exe = installedCodex();
 const windows = process.platform === 'win32';
 const benches: Bench[] = [];
-const bench = (config?: string): Bench => {
-  const made = createBench({ exe: exe! });
+const bench = (config?: string, check?: CheckCommand): Bench => {
+  const made = createBench({ exe: exe!, ...(check && { check }) });
   benches.push(made);
   if (config) writeFileSync(join(made.account.homeDir, 'config.toml'), config);
   return made;
@@ -55,7 +55,7 @@ describe.skipIf(!exe)(`installed Codex ${exe?.version ?? '(not found)'}`, { time
     await expect(b.codex.readQuota(b.account)).rejects.toMatchObject({ code: 'unauthorized' });
     expect(readFileSync(join(b.account.homeDir, 'config.toml'), 'utf8')).toContain('cli_auth_credentials_store = "file"');
     expect(existsSync(join(b.account.homeDir, 'auth.json'))).toBe(false);
-    const account = new CodexAccount({ platform: b.platform, program: async () => exe!, scratchDir: b.cwd, log: () => {} }, b.account);
+    const account = new CodexAccount({ platform: b.platform, program: async () => exe!, scratchDir: b.cwd, checkCommand: () => null, log: () => {} }, b.account);
     await expect(account.use(requireFileStore)).resolves.toBeUndefined();
     await account.dispose();
   });
@@ -214,6 +214,24 @@ describe.skipIf(!exe)(`installed Codex ${exe?.version ?? '(not found)'}`, { time
       model.script({ tool: 'exec_command', args: { cmd: 'node -p process.env.ORC_TEST_PORT' } }, 'Read it');
       await b.run('hello', { ...mcp('env'), access: 'full', env: { ...b.platform.minimalEnv(), ORC_TEST_PORT: 'port-4100' } });
       expect(model.outputs.at(-1)).toContain('port-4100');
+    });
+
+    it('has every command checked with full access, and tells the model why one did not run', async () => {
+      // Long results: Codex puts a random id and a time into each output, in which a short number can turn up.
+      const [stopped, fine] = [{ cmd: 'node -p 1234*5678', result: '7006652' }, { cmd: 'node -p 2345*6789', result: '15920205' }];
+      const b = bench(model.config, ({ command }) => (command.includes('1234*5678') ? { isCertain: true, why: 'push', target: 'x' } : null));
+      const asked: ApprovalRequest[] = [];
+      for (const answer of ['deny', 'allow'] as const) {
+        const before = model.outputs.length;
+        model.script({ tool: 'exec_command', args: { cmd: stopped.cmd } }, { tool: 'exec_command', args: { cmd: fine.cmd } }, 'Fine');
+        const { done } = await b.run('hello', { ...mcp('full'), access: 'full' }, { approve: async request => (asked.push(request), answer) });
+        expect(done).toMatchObject({ outcome: 'ok', text: 'Fine' });
+        expect(model.outputs.at(-1)).toContain(fine.result);
+        expect(model.outputs.slice(before).some(output => output.includes(stopped.result))).toBe(answer === 'allow');
+        expect(model.bodies.at(-1)!.includes('it would publish commits, and the owner did not allow it')).toBe(answer === 'deny');
+      }
+      expect(asked.map(({ detail }) => detail)).toEqual([1, 2].map(() => expect.objectContaining({ kind: 'command', cwd: b.cwd, danger: { isCertain: true, why: 'push', target: 'x' } })));
+      expect(b.checked).toHaveLength(4);
     });
 
     it('ends as limit with the reset time', async () => {

@@ -8,6 +8,8 @@ const t = ((key: string, values?: { count?: number }) => (values ? `${key}:${val
 const keys = (notices: readonly Notice[]) => notices.map(({ key }) => key);
 const reading = (resetsAt: number | null): QuotaReading => ({ label: '5h', minutes: 300, usedPct: 100, resetsAt, model: null, observedAt: 0, source: 'limit' });
 
+const dangerous = approval({ id: 'bad', detail: { kind: 'command', command: 'rm -rf /', cwd: null, danger: { isCertain: true, why: 'system', target: '/' } } });
+
 describe('noticesOf', () => {
   it('should tell of what needs the owner, with the address that shows it', () => {
     const notices = noticesOf(
@@ -86,6 +88,14 @@ describe('wordNotices', () => {
   it('should name the kind of thing and the project, and nothing an agent wrote', () => {
     expect(wordNotices([asked], data, t)).toEqual({ title: 'notices.title.question', body: 'shop', tag: 'question:q1', to: '/projects/p1?needs=1' });
     expect(JSON.stringify(wordNotices([stopped], data, t))).not.toMatch(/secret/i);
+  });
+
+  it('should say that a command was dangerous, alone and among others, but not which', () => {
+    const list = overview({ approvals: [dangerous], questions: [question()], projects: [project({ name: 'Shop' })] });
+    const [first, ...rest] = noticesOf(list, [], 0);
+
+    expect(wordNotices([first!], list, t)).toEqual({ title: 'notices.title.danger', body: 'Shop', tag: 'approval:bad', to: '/projects/p1?needs=1' });
+    expect(wordNotices([rest[0]!, first!], list, t)).toEqual({ title: 'notices.title.danger', body: 'Shop. notices.also_needs:1', tag: 'approval:bad', to: '/projects/p1?needs=1' });
   });
 
   it('should put several into one, which opens the list', () => {

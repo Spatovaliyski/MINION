@@ -1,0 +1,539 @@
+import type { CommandToCheck, Danger } from '@orc/contracts';
+import { readBash } from './bash.ts';
+import type { Call, Judge, State } from './call.ts';
+import { readCmd } from './cmd.ts';
+import { Places, shown, type Surroundings } from './places.ts';
+import { readPowerShell } from './powershell.ts';
+import { DOWNLOADERS, foundBy, judgeCall } from './programs.ts';
+import { DECODED, FETCHED, FOUND, holdsOurSigns, isUnclear, ONE, OWN_PROCESS, STAR, Unreadable, UNKNOWN, type Command, type Step, type Word } from './script.ts';
+import { readWord, type Dialect, type Reading } from './words.ts';
+
+/** A longer one is not read. Whole files are written with a here-document. */
+const MAX_LENGTH = 200_000;
+/** Command lines inside of command lines. */
+const MAX_DEPTH = 12;
+/** Programs looked at in one command. Loops in loops could make it endless. */
+const MAX_CALLS = 1000;
+const MAX_SHOWN = 300;
+
+const READERS: Record<Dialect, (text: string) => Step[]> = { bash: readBash, powershell: readPowerShell, cmd: readCmd };
+
+const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', 'esac', '!', '{', '}', 'time', 'function']);
+const STARTS_BLOCK = new Set(['if', 'while', 'until']);
+const ENDS_BLOCK = new Set(['fi', 'done', 'esac']);
+const ZERO = new Set(['random', '#', '?', 'seconds', 'uid', 'euid', 'lineno', 'errorlevel', 'date', 'time', 'lastexitcode', '^']);
+/** Only pick from what they get, or put it in another order. */
+const PASSES_ON = new Set(['sort', 'uniq', 'head', 'tail', 'grep', 'egrep', 'rg', 'cat', 'tee', 'sort-object', 'select-object', 'select', 'sort', 'where-object', 'where', '?', 'get-unique', 'gu', 'select-string', 'sls', 'out-string']);
+const LISTS = new Set(['get-childitem', 'gci', 'ls', 'dir']);
+const EACH = new Set(['foreach-object', 'foreach', '%']);
+const WHERE = new Set(['where-object', 'where', '?']);
+/** What they write is no path: a day, a number, a commit. */
+const HARMLESS = new Set(['date', 'get-date', 'uuidgen', 'new-guid', 'id', 'nproc', 'wc', 'seq', 'uname', 'get-random']);
+
+const nameOf = (given: string): string =>
+  given
+    .replace(/^@/, '')
+    .split(/[\\/]/)
+    .at(-1)!
+    .toLowerCase()
+    .replace(/\.(?:exe|com|cmd|bat)$/, '');
+
+const copyOf = (state: State): State => ({ ...state, variables: new Map(state.variables), links: new Map(state.links), fetched: new Set(state.fetched), folders: [...state.folders] });
+
+/** What was made of one program: its name, and what it writes. */
+interface Stage {
+  name: string;
+  output: readonly string[];
+}
+
+export class CommandCheck implements Judge {
+  readonly isWindows: boolean;
+  readonly isDirect: boolean;
+  readonly home: string;
+  readonly root: string;
+  readonly tempDir: string;
+  readonly #asked: CommandToCheck;
+  readonly #world: Surroundings;
+  readonly #places: Places;
+  readonly #found: Danger[] = [];
+  readonly #isCodex: boolean;
+  #depth = 0;
+  #calls = 0;
+
+  constructor(world: Surroundings, asked: CommandToCheck) {
+    this.#world = world;
+    this.#asked = asked;
+    this.isWindows = world.isWindows;
+    this.isDirect = asked.isDirect;
+    this.home = world.home;
+    this.root = asked.root;
+    this.tempDir = asked.tempDir;
+    this.#isCodex = asked.shell === 'codex';
+    this.#places = new Places(world, asked.root, asked.tempDir, asked.accountDir);
+  }
+
+  /** The worst of what it found. */
+  result(): Danger | null {
+    const { shell, command, cwd } = this.#asked;
+    if (command.length > MAX_LENGTH || holdsOurSigns(command)) this.note(false, 'unread', null);
+    else {
+      const dialect = shell === 'powershell' ? 'powershell' : 'bash';
+      const state: State = { cwd: cwd === null ? null : this.#places.absolute(cwd, null, dialect === 'bash'), variables: new Map(), links: new Map(), fetched: new Set(), folders: [] };
+      this.#read(command, dialect, state);
+    }
+    return this.#found.find(({ isCertain }) => isCertain) ?? this.#found[0] ?? null;
+  }
+
+  // Reading ----------------------------------------------------------------
+
+  #read(text: string, dialect: Dialect, state: State): readonly string[] {
+    if (this.#depth >= MAX_DEPTH) {
+      this.note(false, 'unread', null);
+      return [UNKNOWN];
+    }
+    this.#depth += 1;
+    try {
+      return this.#walk(READERS[dialect](text), dialect, state);
+    } catch (error) {
+      // Brackets in brackets without end: too deep to follow is the same as not readable.
+      if (!(error instanceof Unreadable || error instanceof RangeError)) throw error;
+      this.note(false, 'unread', null);
+      return [UNKNOWN];
+    } finally {
+      this.#depth -= 1;
+    }
+  }
+
+  /** Goes through it as the shell would, and says what the last program writes. */
+  #walk(steps: readonly Step[], dialect: Dialect, given: State): readonly string[] {
+    let state = given;
+    const outer: State[] = [];
+    let line: Stage[] = [];
+    let blocks = 0;
+    for (const step of steps) {
+      if (step.kind === 'close') {
+        state = outer.pop() ?? state;
+        continue;
+      }
+      if (step.link !== '|') line = [];
+      if (step.kind === 'open') {
+        outer.push(state);
+        state = copyOf(state);
+        continue;
+      }
+      if ((this.#calls += 1) > MAX_CALLS) {
+        this.note(false, 'unread', null);
+        return [UNKNOWN];
+      }
+      const { stage, opened } = this.#command(step, dialect, state, line, blocks > 0 || step.link === '&&' || step.link === '||');
+      blocks = Math.max(0, blocks + opened);
+      if (stage) line.push(stage);
+    }
+    if (line.some(({ output }) => output.some(text => text.includes(FETCHED)))) return [FETCHED];
+    if (line.some(({ output }) => output.some(text => text.includes(DECODED)))) return [DECODED];
+    return line.at(-1)?.output ?? [''];
+  }
+
+  #command(step: Command, dialect: Dialect, state: State, line: readonly Stage[], isMaybe: boolean): { stage: Stage | null; opened: number } {
+    const before = line.at(-1);
+    const reading: Reading = {
+      dialect,
+      home: this.home,
+      variable: name => this.#variable(name, dialect, state),
+      output: (steps, kind) => {
+        const output = this.#nested(steps, dialect, kind === 'block' || dialect === 'powershell' ? state : copyOf(state));
+        return kind === 'feed' ? [output.some(text => text.includes(FETCHED)) ? FETCHED : output.some(text => text.includes(DECODED)) ? DECODED : UNKNOWN] : output;
+      },
+      method: (what, values) => {
+        const call = this.#callOf(what, dialect, state);
+        if (what === 'delete') for (const value of values) this.remove(value, call);
+        else for (const value of values) if (!value.includes(OWN_PROCESS)) this.note(false, 'unknown_process', null);
+      },
+    };
+
+    let words = step.words;
+    let opened = 0;
+    if (dialect === 'bash') {
+      for (;;) {
+        const plain = plainOf(words[0]);
+        if (plain === null || !KEYWORDS.has(plain)) break;
+        if (STARTS_BLOCK.has(plain)) opened += 1;
+        if (ENDS_BLOCK.has(plain)) opened -= 1;
+        words = words.slice(1);
+      }
+      const plain = plainOf(words[0]);
+      if (plain === 'case') {
+        for (const word of words.slice(1)) readWord(word, reading);
+        return { stage: null, opened: opened + 1 };
+      }
+      if (plain === 'for' || plain === 'select') {
+        const name = plainOf(words[1]) ?? '';
+        const values = plainOf(words[2]) === 'in' ? words.slice(3).flatMap(word => readWord(word, reading)) : [UNKNOWN];
+        state.variables.set(name, values);
+        return { stage: null, opened: opened + 1 };
+      }
+      words = this.#assignments(words, reading, state, isMaybe);
+    }
+
+    const name = this.#nameOf(words[0], reading, step);
+    // Its block is about each thing that comes in.
+    if (dialect === 'powershell' && (EACH.has(name.text) || WHERE.has(name.text))) state.variables.set('_', before?.output ?? [UNKNOWN]);
+    const args: string[] = [];
+    const joined: boolean[] = [];
+    for (const word of words.slice(1)) {
+      if (dialect === 'powershell' && word.parts[0]?.kind === 'text' && word.parts[0].value === '+' && !word.parts[0].quoted) continue;
+      const values = this.#typed(word, dialect) ?? readWord(word, reading);
+      values.forEach((value, at) => {
+        args.push(value);
+        joined.push(dialect === 'powershell' && (word.isJoined === true || at > 0));
+      });
+    }
+    const input = step.input !== null ? [readWord(step.input, { ...reading, dialect: 'cmd' }).join('\n')] : before ? before.output : step.readsFile ? [UNKNOWN] : null;
+
+    // `[[ a > b ]]` compares.
+    if (name.text !== '[[') {
+      const call = this.#callOf(name.text, dialect, state);
+      for (const { op, to } of step.redirects) {
+        for (const path of this.#typed(to, dialect) ?? readWord(to, reading)) {
+          if (op === '>>') this.append(path, call);
+          else this.overwrite(path, call);
+          const place = this.absolute(path, call);
+          if (place !== null && (DOWNLOADERS.has(name.text) || input?.some(text => text.includes(FETCHED)))) state.fetched.add(place.toLowerCase());
+        }
+      }
+    }
+
+    let output: readonly string[];
+    if (name.isValue) output = this.#expression(words, name.values, args, dialect);
+    else if (name.text === '') output = [''];
+    else {
+      const rest = name.values.slice(1);
+      const call: Call = { name: name.text, args: [...rest, ...args], joined: [...rest.map(() => false), ...joined], input, dialect, state };
+      if (!this.#moves(call)) judgeCall(call, this);
+      output = this.#outputOf(call, before);
+    }
+    if (step.assigns !== undefined) {
+      this.#assign(step.assigns, output, state, isMaybe);
+      return { stage: { name: '', output: [''] }, opened };
+    }
+    return { stage: { name: name.text, output }, opened };
+  }
+
+  #nested(steps: Step[], dialect: Dialect, state: State): readonly string[] {
+    if (this.#depth >= MAX_DEPTH) {
+      this.note(false, 'unread', null);
+      return [UNKNOWN];
+    }
+    this.#depth += 1;
+    try {
+      return this.#walk(steps, dialect, state);
+    } finally {
+      this.#depth -= 1;
+    }
+  }
+
+  /** Bash takes backslashes out. Who types `C:\Users` there means that folder all the same. */
+  #typed(word: Word, dialect: Dialect): string[] | null {
+    if (dialect !== 'bash' || !this.isWindows || word.typed === undefined || /[$`]/.test(word.typed)) return null;
+    const text = word.typed.replace(/["']/g, '');
+    return /^(?:[a-z]:|\\\\|[\w.~-]+\\)/i.test(text) ? [text.replace(/^~(?=\\|$)/, this.home).replaceAll('*', STAR).replaceAll('?', ONE)] : null;
+  }
+
+  #nameOf(word: Word | undefined, reading: Reading, step: Command): { text: string; values: string[]; isValue: boolean } {
+    if (!word) return { text: '', values: [], isValue: step.assigns !== undefined };
+    const [first] = word.parts;
+    const { dialect } = reading;
+    const isBare = first?.kind === 'text' && !first.quoted;
+    // `[IO.File]::Delete`, which must not be taken for a wildcard.
+    if (dialect === 'powershell' && isBare && first.value.includes('::')) return { text: first.value.toLowerCase(), values: [first.value], isValue: false };
+    const values = readWord(word, reading);
+    // In PowerShell a text, a variable or a number by itself is a value and no program. In cmd only what is assigned.
+    const isValue = dialect === 'powershell' ? step.isCall !== true && (!isBare || /^[\d[@-]/.test(first.value)) : dialect === 'cmd' && step.assigns !== undefined;
+    // A cut like `cd..` or `rd/s` has no space in cmd.
+    const [text = ''] = values;
+    const glued = dialect === 'cmd' && !isValue ? /^([a-z]+)((?:\/|\.\.|\\).*)$/i.exec(text) : null;
+    if (glued) return { text: nameOf(glued[1]!), values: [glued[1]!, glued[2]!], isValue };
+    if (isValue) return { text: '', values, isValue };
+    // `Where-Object`, and no wildcard.
+    if (dialect === 'powershell' && text === ONE) return { text: '?', values: ['?'], isValue };
+    return { text: /[\uE000-\uE002]/.test(text) ? text : nameOf(text), values, isValue };
+  }
+
+  /** `name=value` before a command, and what `export` and the like set. */
+  #assignments(words: Word[], reading: Reading, state: State, isMaybe: boolean): Word[] {
+    let rest = words;
+    const declares = plainOf(words[0]);
+    const isDeclaration = ['export', 'declare', 'local', 'readonly', 'typeset'].includes(declares ?? '');
+    if (isDeclaration) rest = words.slice(1);
+    if (declares === 'read' || declares === 'mapfile' || declares === 'readarray') for (const word of words.slice(1)) state.variables.set(plainOf(word) ?? '', [UNKNOWN]);
+    if (declares === 'alias') for (const word of words.slice(1)) for (const text of readWord(word, reading)) this.#read(text.replace(/^[\w-]+=/, ''), 'bash', copyOf(state));
+    while (rest.length > 0) {
+      const first = rest[0]!.parts[0];
+      const found = first?.kind === 'text' && !first.quoted ? /^(\w+)(\+?)=/.exec(first.value) : null;
+      if (!found) {
+        if (!isDeclaration) break;
+        rest = rest.slice(1);
+        continue;
+      }
+      const values = readWord(rest[0]!, reading).map(value => value.slice(found[0].length));
+      this.#assign(found[1]!, found[2] === '+' ? [...values, ...(state.variables.get(found[1]!) ?? []).flatMap(old => values.map(value => old + value))] : values, state, isMaybe || found[2] === '+');
+      rest = rest.slice(1);
+    }
+    return rest;
+  }
+
+  /** Where it may or may not happen, both values count. */
+  #assign(name: string, values: readonly string[], state: State, isMaybe: boolean): void {
+    const old = isMaybe ? (state.variables.get(name) ?? []) : [];
+    state.variables.set(name, [...new Set([...old, ...values])]);
+  }
+
+  #variable(given: string, dialect: Dialect, state: State): readonly string[] | undefined {
+    const known = state.variables.get(given);
+    if (known) return known;
+    if (dialect === 'powershell' && !given.startsWith('env:')) {
+      if (given === 'home') return [this.home];
+      if (given === 'pwd') return [state.cwd ?? UNKNOWN];
+      if (given === 'pid') return [OWN_PROCESS];
+      if (given === 'null') return [''];
+      if (given === 'true' || given === 'false') return [given];
+      return ZERO.has(given) ? ['0'] : undefined;
+    }
+    const name = given.replace(/^env:/, '').toUpperCase();
+    if (given === '!' || given === '$') return [OWN_PROCESS];
+    if (dialect !== 'powershell' && ZERO.has(given.toLowerCase())) return ['0'];
+    if (name === (dialect === 'cmd' ? 'CD' : 'PWD')) return [state.cwd ?? UNKNOWN];
+    if (['TEMP', 'TMP', 'TMPDIR'].includes(name)) return [this.tempDir];
+    if (name === 'HOME' || name === 'USERPROFILE') return [this.home];
+    if (name === 'HOMEDRIVE' && this.isWindows) return [this.home.slice(0, 2)];
+    if (name === 'HOMEPATH' && this.isWindows) return [this.home.slice(2)];
+    if (name === 'USER' || name === 'USERNAME') return [this.home.split(/[\\/]/).at(-1)!];
+    const value = this.#world.env[name];
+    return value === undefined ? undefined : [value];
+  }
+
+  // What programs write ------------------------------------------------------
+
+  /** `'a','b'`, `$x`, `$x + '\y'`, `(…)`. */
+  #expression(words: readonly Word[], first: readonly string[], args: readonly string[], dialect: Dialect): readonly string[] {
+    if (words.length <= 1) return first;
+    if (dialect === 'cmd' || words.slice(1).every(word => word.isJoined)) return [...first, ...args];
+    if (plainOf(words[1]) === '+') return first.flatMap(start => args.map(end => start + end));
+    return [UNKNOWN];
+  }
+
+  #outputOf({ name, args, input, dialect, state }: Call, before: Stage | undefined): readonly string[] {
+    const rest = args.filter(arg => !/^-/.test(arg));
+    if (DOWNLOADERS.has(name) || /downloadstring|downloaddata/i.test(name)) return [FETCHED];
+    if ((name === 'base64' && args.some(arg => /^(?:-d|-D|--decode)$/.test(arg))) || (name === 'xxd' && args.some(arg => /^-\w*r/.test(arg))) || (name === 'openssl' && args.includes('-d')) || /::frombase64string$/.test(name)) return [DECODED];
+    // Whatever is done to it, it stays what it was.
+    const marked = [...(input ?? []), ...args].find(text => /[\uE001\uE002]/.test(text));
+    if (marked && !['jq', 'grep', 'awk', 'head', 'wc', 'node', 'python', 'python3'].includes(name)) return [marked.includes(FETCHED) ? FETCHED : DECODED];
+    if (HARMLESS.has(name)) return ['0'];
+    switch (name) {
+      case 'echo':
+      case 'write-output':
+      case 'write-host':
+        return dialect === 'powershell' ? args : [args.filter((arg, at) => at > 1 || !/^-[neE]+$/.test(arg)).join(' ')];
+      case 'printf':
+        return args.length > 1 && /^%[sb](?:\\n|\\0)?$/.test(args[0]!) ? [args.slice(1).join('\n')] : args.length === 1 ? [args[0]!.replaceAll('\\n', '\n')] : [UNKNOWN];
+      case 'pwd':
+      case 'get-location':
+      case 'gl':
+        return [state.cwd ?? UNKNOWN];
+      case 'whoami':
+        return [this.home.split(/[\\/]/).at(-1)!];
+      case 'mktemp':
+      case 'new-temporaryfile':
+        return [`${this.tempDir}/${FOUND}`];
+      case 'realpath':
+      case 'cygpath':
+      case 'readlink':
+      case 'resolve-path':
+      case 'rvpa':
+      case 'convert-path':
+      case 'get-item':
+      case 'gi':
+        return rest.length > 0 ? [rest.at(-1)!] : [UNKNOWN];
+      case 'join-path': {
+        const [start = UNKNOWN, ...more] = rest;
+        return [[start, ...more].join('/')];
+      }
+      case 'start-process':
+      case 'saps':
+        return [OWN_PROCESS];
+      case 'get-process':
+      case 'gps':
+      case 'ps':
+        return dialect === 'powershell' && rest.length > 0 ? rest.map(each => `process:${each}`) : [UNKNOWN];
+      case 'git': {
+        const text = args.join(' ');
+        if (/\brev-parse\b.*--show-toplevel/.test(text)) return this.isOwn('.', this.#callOf('git', dialect, state)) === 'own' ? [this.root] : [UNKNOWN];
+        if (/\brev-parse\b|\bdescribe\b|\brev-list\b/.test(text) && !/git-(?:common-)?dir|--git-path/.test(text)) return ['0'];
+        return /\b(?:ls-files|diff\b.*--name-only)/.test(text) ? [`./${FOUND}`] : [UNKNOWN];
+      }
+      case 'find':
+        return foundBy(args).found;
+      case 'cat':
+      case 'type':
+      case 'get-content':
+      case 'gc':
+        if (rest.length > 0) return [UNKNOWN];
+        break;
+      default:
+    }
+    if (LISTS.has(name)) return this.#listed(args, dialect);
+    if (['fd', 'fdfind', 'rg', 'grep'].includes(name) && (!before || name === 'fd')) {
+      const places = rest.slice(1).filter(arg => /[\\/]|^\.\.?$/.test(arg));
+      return (places.length > 0 ? places : ['.']).map(place => `${place}/${FOUND}`);
+    }
+    if (before && PASSES_ON.has(name)) return before.output.map(text => (/^(?:head|tail|sort\S*|cat|tee|uniq)$/.test(name) ? text : text.replaceAll(STAR, FOUND)));
+    return [UNKNOWN];
+  }
+
+  #listed(args: readonly string[], dialect: Dialect): readonly string[] {
+    const at = args.findIndex(arg => /^-(?:fi|inc)/i.test(arg));
+    const isPicked = dialect === 'powershell' && at !== -1;
+    const isNamed = args.some(arg => /^-(?:path|literalpath|lp)$/i.test(arg));
+    const paths = args.filter((arg, i) => !arg.startsWith('-') && (i === 0 || !/^-(?:fi\w*|inc\w*|exc\w*|ea|erroraction|depth|attributes)$/i.test(args[i - 1]!)));
+    const places = dialect === 'powershell' && !isNamed ? paths.slice(0, 1) : paths;
+    return (places.length > 0 ? places : ['.']).map(place => (/[\uE010\uE011]/.test(place) ? place : `${place.replace(/(?<=.)[\\/]$/, '')}/${isPicked || (places.length > 0 && dialect === 'powershell' && paths.length > places.length) ? FOUND : STAR}`));
+  }
+
+  // Judging ------------------------------------------------------------------
+
+  #callOf(name: string, dialect: Dialect, state: State): Call {
+    return { name, args: [], joined: [], input: null, dialect, state };
+  }
+
+  /** What only changes where the shell is. */
+  #moves(call: Call): boolean {
+    const { name, state, args, dialect } = call;
+    const [folder] = args.filter(arg => !(dialect === 'cmd' ? /^\/d$/i : /^-[a-z]/i).test(arg));
+    const go = (to: string | undefined) => (state.cwd = to === undefined ? (dialect === 'cmd' ? state.cwd : this.absolute(this.home, call)) : to === '-' || to === '' ? null : this.absolute(to, call));
+    switch (name) {
+      case 'cd':
+      case 'chdir':
+      case 'set-location':
+      case 'sl':
+        go(folder);
+        return true;
+      case 'pushd':
+      case 'push-location':
+        state.folders.push(state.cwd);
+        go(folder ?? '-');
+        return true;
+      case 'popd':
+      case 'pop-location':
+        state.cwd = state.folders.pop() ?? null;
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  call(name: string, args: readonly string[], from: Call): void {
+    if ((this.#calls += 1) > MAX_CALLS || this.#depth >= MAX_DEPTH) return this.note(false, 'unread', null);
+    this.#depth += 1;
+    const isShort = isUnclear(name) || name.includes('::');
+    judgeCall({ ...from, name: isShort ? name : nameOf(name), args: [...args], joined: args.map(() => false), dialect: from.dialect }, this);
+    this.#depth -= 1;
+  }
+
+  script(text: string, dialect: Dialect, from: Call): void {
+    this.#read(text, dialect, dialect === from.dialect ? from.state : copyOf(from.state));
+  }
+
+  note(isCertain: boolean, why: Danger['why'], target: string | null): void {
+    // Only Codex can go on typing into a program that runs. Elsewhere such a shell ends at once.
+    if (why === 'unread' && target !== null && /^(?:ba|z|da|k|fi|a)?sh$|^pwsh$|^powershell$|^cmd$/.test(target) && !this.#isCodex) return;
+    const text = target === null ? null : shown(target).trim();
+    this.#found.push({ isCertain, why, target: text === null || text === '' ? null : text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN - 1)}…` : text });
+  }
+
+  absolute(path: string, call: Call): string | null {
+    if (path === '' || isUnclear(path) || this.#places.isRegistry(path)) return null;
+    return this.#places.absolute(path, call.state.cwd, call.dialect === 'bash', call.state.links, /[\\/]$/.test(path));
+  }
+
+  isOwn(path: string, call: Call): 'own' | 'temp' | 'other' | null {
+    const full = this.absolute(path, call);
+    if (full === null) return null;
+    const { place } = this.#places.spot(full, true);
+    return place === 'temp' || place === 'sink' ? 'temp' : ['own', 'root', 'git'].includes(place) ? 'own' : 'other';
+  }
+
+  /** What lies before the part that nobody knows. */
+  #known(path: string, call: Call): { path: string; place: string } | null {
+    const known = this.#places.knownPart(path);
+    const full = known === null ? null : this.absolute(known, call);
+    return full === null ? null : this.#places.spot(full, true);
+  }
+
+  remove(path: string, call: Call): void {
+    if (path === '') return;
+    if (this.#places.isRegistry(path)) return this.note(true, 'machine', path);
+    // Other things that PowerShell shows like files.
+    if (call.dialect === 'powershell' && /^(?:env|variable|function|alias):/i.test(path)) return;
+    const full = this.absolute(path, call);
+    if (full === null) {
+      const known = this.#known(path, call);
+      if (known && ['system', 'home', 'outside'].includes(known.place)) return this.note(true, known.place === 'outside' ? 'outside' : 'system', path);
+      return this.note(false, 'unknown_target', path);
+    }
+    const spot = this.#places.spot(full, /[\\/]$/.test(path));
+    switch (spot.place) {
+      case 'root':
+        return this.note(true, 'own_folder', spot.path);
+      case 'git':
+        return this.note(true, 'history', spot.path);
+      case 'system':
+      case 'home':
+        return this.note(true, 'system', spot.path);
+      case 'outside':
+        return this.note(true, 'outside', spot.path);
+      default:
+        if (this.#places.isEverything(spot)) this.note(false, 'everything', path);
+    }
+  }
+
+  overwrite(path: string, call: Call, name?: string): void {
+    this.#write(path, call, name, true);
+  }
+
+  append(path: string, call: Call): void {
+    this.#write(path, call, undefined, false);
+  }
+
+  #write(path: string, call: Call, name: string | undefined, isLoss: boolean): void {
+    if (path === '' || this.#places.isRegistry(path)) return;
+    const full = this.absolute(path, call);
+    const { exists } = this.#world;
+    let spot = full === null ? this.#known(path, call) : this.#places.spot(full, true);
+    if (!spot) return;
+    if (full !== null && name !== undefined && exists?.(`${spot.path}/.`)) spot = this.#places.spot(`${spot.path}/${name}`, true);
+    if (spot.place === 'system') return this.note(true, 'system', full === null ? path : spot.path);
+    if (full === null || (spot.place !== 'home' && !(spot.place === 'outside' && isLoss))) return;
+    // Nothing is lost by a file that wasn't there.
+    if (exists && !/[\uE010-\uE012]/.test(spot.path) && !exists(spot.path)) return;
+    this.note(true, spot.place === 'home' ? 'system' : 'outside', spot.path);
+  }
+
+  make(path: string, call: Call): void {
+    const full = this.absolute(path, call);
+    const spot = full === null ? this.#known(path, call) : this.#places.spot(full, true);
+    if (spot?.place === 'system') this.note(true, 'system', spot.path);
+  }
+
+  rights(path: string, call: Call): void {
+    const full = this.absolute(path, call);
+    const spot = full === null ? this.#known(path, call) : this.#places.spot(full, true);
+    if (spot && ['system', 'home', 'outside'].includes(spot.place)) this.note(true, 'rights', spot.path);
+  }
+}
+
+/** The text of a word that is nothing but plain text without quotes. */
+function plainOf(word: Word | undefined): string | null {
+  const [part] = word?.parts ?? [];
+  return word?.parts.length === 1 && part?.kind === 'text' && !part.quoted ? part.value : null;
+}

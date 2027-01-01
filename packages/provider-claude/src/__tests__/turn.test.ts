@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApprovalRequest } from '@orc/contracts';
+import type { ApprovalRequest, CommandToCheck, Danger } from '@orc/contracts';
 import { isAlive } from './platform.ts';
 import { createBench, doneOf, KEY, TOKEN, until, type Bench } from './setup.ts';
 
@@ -210,6 +210,7 @@ describe('stopping', () => {
       platform: bench.platform,
       program: () => new Promise(() => {}),
       scratchDir: bench.dir,
+      checkCommand: () => null,
       log: () => {},
     });
     const events = provider.run(bench.request(), async () => 'deny')[Symbol.asyncIterator]();
@@ -455,6 +456,75 @@ describe('approvals', () => {
     await bench.run({ access: 'full' }, approve);
     expect(approve).not.toHaveBeenCalled();
     expect(bench.seen('answer')[0].behavior).toBe('allow');
+  });
+
+  describe('of a command in which the check finds something', () => {
+    let found: Danger;
+    const command = 'git branch -D main';
+    let checked: CommandToCheck[];
+    let watched: Bench;
+    beforeEach(() => {
+      checked = [];
+      found = { isCertain: true, why: 'branch', target: 'main' };
+      watched = createBench({}, asked => (checked.push(asked), asked.command === command ? found : null));
+    });
+    afterEach(() => watched.cleanUp());
+    const runs = (name: string, input: object, more: object = {}) => watched.fake('tool', { FAKE_TOOL: JSON.stringify({ name, input, ...more }) });
+
+    it.each([
+      ['full access', { access: 'full' as const }],
+      ['a normal turn', {}],
+      ["Claude's own safety check", { isAutoReviewed: true }],
+      ['the agent without a team', { access: 'full' as const, isDirect: true }],
+    ])('waits for the owner, with %s', async (_, more) => {
+      runs('Bash', { command });
+      const asked: ApprovalRequest[] = [];
+      await watched.run(more, async request => (asked.push(request), 'deny'));
+      expect(asked.map(({ detail }) => detail)).toEqual([{ kind: 'command', command, cwd: watched.worktree, shell: 'bash', danger: found }]);
+      expect(watched.seen('hook')).toEqual(['ask']);
+      expect(watched.seen('answer')[0]).toMatchObject({ behavior: 'deny', message: expect.stringContaining("branches, tags or worktrees of the project's repository, and the owner did not allow it") });
+      expect(checked).toEqual([
+        { shell: 'bash', command, cwd: watched.worktree, root: watched.worktree, tempDir: join(watched.dir, 'scratch', 't-acc'), accountDir: watched.home, isDirect: 'isDirect' in more },
+      ]);
+      await watched.run(more, async () => 'allow');
+      expect(watched.seen('answer')[1].behavior).toBe('allow');
+    });
+
+    it('is found again when the hook was left out', async () => {
+      runs('Bash', { command }, { skipHook: true });
+      const asked: ApprovalRequest[] = [];
+      await watched.run({ access: 'full' }, async request => (asked.push(request), 'deny'));
+      expect(asked[0]?.detail).toEqual({ kind: 'command', command, cwd: null, danger: found });
+      expect(checked[0]?.cwd).toBeNull();
+    });
+
+    it('hides a key in what it would have hit', async () => {
+      found.target = KEY;
+      const account = { ...watched.account, auth: 'api_key' as const };
+      await watched.provider.signInWithKey(account, KEY);
+      runs('Bash', { command });
+      const asked: ApprovalRequest[] = [];
+      await watched.run({ account, access: 'full' }, async request => (asked.push(request), 'deny'));
+      expect(JSON.stringify(asked)).not.toContain(KEY);
+      expect(asked[0]?.detail).toMatchObject({ danger: { why: 'branch' } });
+    });
+  });
+
+  it.each([{}, { skipHook: true }])('runs no command that could not be checked, not even with full access: %j', async more => {
+    const broken = createBench({}, () => {
+      throw new Error('broken');
+    });
+    try {
+      const approve = vi.fn(async () => 'allow' as const);
+      for (const input of [{ command: 'ls' }, { command: 7 }]) {
+        broken.fake('tool', { FAKE_TOOL: JSON.stringify({ name: 'Bash', input, ...more }) });
+        const events = await broken.run({ access: 'full' }, approve);
+        expect(events).toContainEqual(expect.objectContaining({ type: 'tool', phase: 'end', ok: false }));
+      }
+      expect(approve).not.toHaveBeenCalled();
+    } finally {
+      await broken.cleanUp();
+    }
   });
 
   it.each(['read', 'write', 'full'] as const)('refuses tools of other servers with %s access, in the hook and without it', async access => {

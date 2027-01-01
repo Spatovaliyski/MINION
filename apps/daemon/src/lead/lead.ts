@@ -227,7 +227,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
 
   const onEnd = (chat: Chat, questionId: Id | null) => (w: Writer, end: TurnEnd, at: Ms): void => {
     const { projectId, role } = chat;
-    const { session, turnId, outcome, errorKind, reason, answer } = end;
+    const { session, turnId, outcome, errorKind, stoppedBy, reason, answer } = end;
     if (questionId !== null) reply(w, chat, questionId, end, at);
     else if (answer) {
       const source = answer.block === null ? null : { turnId, block: answer.block };
@@ -236,6 +236,8 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
     }
 
     const { notBefore, pausedReason } = chatState(w, chat);
+    // Otherwise the same message would start it again at once.
+    if (stoppedBy === 'danger' && reason !== null) pauseChat(w, chat, reason, at);
     if (outcome === 'ok') {
       if (notBefore !== null) setChatNotBefore(w, chat, null);
     } else if (errorKind === 'overloaded') {
