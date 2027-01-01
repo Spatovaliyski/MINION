@@ -1,10 +1,12 @@
-import { FOUND, isUnclear, ONE, STAR } from './script.ts';
+import { FOUND, FOUND_ALL, isUnclear, ONE, STAR } from './script.ts';
 
 /** What the check has to know of the computer. Everything else it reads from the command. */
 export interface Surroundings {
   /** Drives and backslashes. Otherwise paths are those of macOS and Linux. */
   isWindows: boolean;
   home: string;
+  /** Windows only: where the owner's programs put temporary files. Agents get another folder, but tools and scripts name this one. */
+  userTempDir?: string;
   /** The folders of MINION and of the accounts, and what else no agent has any business in. */
   privateDirs: readonly string[];
   /** The environment that commands of agents get, for `%APPDATA%` and the like. */
@@ -52,6 +54,7 @@ export class Places {
   readonly #world: Surroundings;
   readonly #roots: string[];
   readonly #temps: string[];
+  readonly #userTemps: string[];
   readonly #private: string[];
   readonly #home: string;
   readonly #tempDir: string;
@@ -65,6 +68,9 @@ export class Places {
     this.#temps = both(tempDir);
     this.#private = [accountDir, ...world.privateDirs].flatMap(both);
     this.#home = this.#key(this.#clean(world.home));
+    const userTemps = world.isWindows && world.userTempDir ? both(world.userTempDir) : [];
+    // The environment can name anything. A drive, a folder of the system or one with the owner's or MINION's files in it frees nothing.
+    this.#userTemps = userTemps.every(temp => /^[a-z]:\//.test(temp) && this.#ownerOf(temp).place === 'outside') ? userTemps : [];
   }
 
   /** With `/`, and as this computer writes it. */
@@ -100,7 +106,7 @@ export class Places {
     let root = '/';
     if (this.#world.isWindows) {
       path = path.replaceAll('\\', '/');
-      path = path.replace(/^\/\/[?.]\/(?:unc\/)?(?=[a-z]:|[^/]+\/)/i, found => (/unc\/$/i.test(found) ? '//' : ''));
+      path = path.replace(/^\/\/[?.\uE011]\/(?:unc\/)?(?=[a-z]:|[^/]+\/)/i, found => (/unc\/$/i.test(found) ? '//' : ''));
       const { COMPUTERNAME: computer = 'localhost' } = this.#world.env;
       path = path.replace(/^\/\/([^/]+)\/([a-z])\$(?=\/|$)/i, (all, name: string, drive: string) => (/^(?:localhost|127\.[\d.]+|\[?::1\]?|\.)$/i.test(name) || name.toLowerCase() === computer.toLowerCase() ? `${drive}:` : all));
       if (isBash) {
@@ -150,11 +156,18 @@ export class Places {
       }
       parts.push(name);
       const isLast = segments.slice(index + 1).every(rest => rest === '');
-      const link = links.get(this.#key(joined()));
+      const link = this.#linkAt(joined(), links);
       // The link itself is deleted, and what it leads to stays.
       if (link !== undefined && (!isLast || follow || raw !== segments.at(-1))) jump(link);
     });
     return joined();
+  }
+
+  /** A link made in the same command can have a short name there and a long one here. */
+  #linkAt(path: string, links: ReadonlyMap<string, string>): string | undefined {
+    if (links.size === 0) return undefined;
+    const keyOf = (place: string) => this.#key(this.spot(place, false).path);
+    return links.get(this.#key(path)) ?? [...links].find(([place]) => keyOf(place) === keyOf(path))?.[1];
   }
 
   /** `follow`: what happens to it happens to what a link leads to. */
@@ -166,6 +179,21 @@ export class Places {
   }
 
   #placeOf(key: string): { place: Place; inside: string } {
+    const found = this.#ownerOf(key);
+    return found.place === 'outside' && this.#isInUserTemp(key) ? { place: 'temp', inside: '' } : found;
+  }
+
+  /** Not the folder itself, all that is in it at once, or what the agent's own folder is in. */
+  #isInUserTemp(key: string): boolean {
+    if (this.#roots.some(root => isWithin(root, key))) return false;
+    return this.#userTemps.some(temp => {
+      if (!key.startsWith(`${temp}/`)) return false;
+      const [start = '', ...more] = key.slice(temp.length + 1).split('/');
+      return !(/^[\uE010\uE011.]+$/.test(start) || start === FOUND_ALL) || more.length > 0;
+    });
+  }
+
+  #ownerOf(key: string): { place: Place; inside: string } {
     const at = (place: Place, inside = '') => ({ place, inside });
     for (const root of this.#roots) {
       if (key === root) return at('root');
@@ -216,4 +244,4 @@ export class Places {
 }
 
 /** For the owner: without our own signs. */
-export const shown = (text: string): string => text.replaceAll(STAR, '*').replaceAll(ONE, '?').replaceAll(FOUND, '*').replace(/[\uE000-\uE1FF]/g, '…');
+export const shown = (text: string): string => text.replaceAll(FOUND_ALL, '*').replaceAll(STAR, '*').replaceAll(ONE, '?').replaceAll(FOUND, '*').replace(/[\uE000-\uE1FF]/g, '…');

@@ -58,6 +58,14 @@ export const OWN_PROCESS = '\uE003';
 export const STAR = '\uE010';
 export const ONE = '\uE011';
 export const FOUND = '\uE012';
+/** What a search found that left nothing out, such as `-Filter *`. */
+export const FOUND_ALL = FOUND + STAR;
+/** Of a search by name: FOUND_ALL when every name fits. */
+export const foundWith = (isPicked: boolean): string => (isPicked ? FOUND : FOUND_ALL);
+export const fitsAll = (pattern = ''): boolean => /^(?:[*\uE010]+(?:\.[*\uE010]+)?)?$/.test(pattern);
+
+/** Stands for a member that only takes the slash from the end of a path. */
+export const WITHOUT_SLASH = 'trimend(slash)';
 
 export const isUnclear = (text: string): boolean => /[\uE000-\uE002]/.test(text);
 /** Those signs in a command would be taken for ours. */
