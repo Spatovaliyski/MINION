@@ -50,13 +50,15 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
   const title = useDraft(`${draftKey}:title`);
   const brief = useDraft(`${draftKey}:brief`);
   const acceptance = useDraft(`${draftKey}:acceptance`);
+  // Chosen for the owner when the form comes filled in. What they choose themselves isn't kept.
+  const { text: filledRole } = useDraft(`${draftKey}:role`);
   const { pictures, add, remove, target } = usePictures(draftKey);
   const workers = roles.filter(role => role.name !== LEAD_ROLE && role.active);
   const writers = workers.filter(role => role.access === 'write');
-  const [kind, setKind] = React.useState<TaskKind>(writers.length > 0 ? 'change' : 'report');
+  const [kind, setKind] = React.useState<TaskKind>(writers.length > 0 && workers.find(({ name }) => name === filledRole)?.access !== 'read' ? 'change' : 'report');
   // Work that nobody may write could never be merged. Reading is enough for a report.
   const able = kind === 'report' ? workers : writers;
-  const [pickedRole, setPickedRole] = React.useState(() => firstChoice(able, tasks)?.name ?? '');
+  const [pickedRole, setPickedRole] = React.useState(() => filledRole || (firstChoice(able, tasks)?.name ?? ''));
   const [dependsOn, setDependsOn] = React.useState<readonly Id[]>([]);
   // The team is live too: the chosen role can be gone while this is open.
   const role = able.find(row => row.name === pickedRole) ?? firstChoice(able, tasks);

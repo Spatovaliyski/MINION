@@ -149,6 +149,11 @@ export interface TaskRecord extends TaskCore {
   /** Stored before the fast-forward, so a restart can tell whether the merge happened. */
   mergeSha: Sha | null;
   mergeBaseSha: Sha | null;
+  /** While it is checked together with other tasks: its merge with the commit below it, which is the base branch or the merge of the task before it. */
+  stackSha: Sha | null;
+  stackBaseSha: Sha | null;
+  /** The last merge of that stack. The same for all its tasks. */
+  stackTopSha: Sha | null;
   flags: ReviewFlag[];
   handoff: Handoff | null;
   wait: WaitReason[];
@@ -333,6 +338,9 @@ export type TaskPatch = Partial<
     | 'submission'
     | 'mergeSha'
     | 'mergeBaseSha'
+    | 'stackSha'
+    | 'stackBaseSha'
+    | 'stackTopSha'
     | 'flags'
     | 'handoff'
     | 'progressNote'
@@ -342,7 +350,7 @@ export type TaskPatch = Partial<
 
 export type NewSession = Pick<SessionRecord, 'id' | 'projectId' | 'taskId' | 'role' | 'accountId' | 'title' | 'createdAt'>;
 export type SessionPatch = Partial<
-  Pick<SessionRecord, 'title' | 'providerRef' | 'tokenHash' | 'handoff' | 'costTotalUsd' | 'context' | 'skills' | 'endedAt' | 'archivedAt'>
+  Pick<SessionRecord, 'title' | 'accountId' | 'providerRef' | 'tokenHash' | 'handoff' | 'costTotalUsd' | 'context' | 'skills' | 'endedAt' | 'archivedAt'>
 >;
 
 export type NewMessage = Omit<MessageRecord, 'deliveredTurn' | 'attempts'>;
@@ -431,7 +439,7 @@ export interface Reader {
   openLeadSession(projectId: Id): SessionRecord | null;
   /** The conversation with a role that has no task, so none of its workers. For `lead` the same as above. */
   openRoleSession(projectId: Id, role: string): SessionRecord | null;
-  /** The newest one, ended and archived ones included: a new session starts from its handoff. */
+  /** The open one, else the one that ended last, archived or not: a new session starts from its handoff. */
   lastLeadSession(projectId: Id): SessionRecord | null;
   lastRoleSession(projectId: Id, role: string): SessionRecord | null;
   openTaskSession(taskId: Id): SessionRecord | null;

@@ -1,5 +1,6 @@
 import { agentRoleOf, DIRECT_ROLE, LEAD_ROLE, type Id, type ProjectView, type SessionView } from '@orc/contracts';
 import classnames from 'classnames';
+import { useOpenItems } from 'components/OpenMenu/useOpenItems';
 import { RemoveProject } from 'components/RemoveProject';
 import { TaskState } from 'components/TaskState';
 import { IconButton } from 'components/ui/IconButton';
@@ -9,12 +10,11 @@ import { UpdateCard } from 'components/UpdateCard';
 import { WorkstationSummary } from 'components/WorkstationSummary';
 import { useEarlierSessions } from 'hooks/useEarlierSessions';
 import { useConnection, useOverview, useProject } from 'hooks/useLive';
-import { useSessionControls } from 'hooks/useSessionControls';
 import { useShortcuts } from 'hooks/useShortcuts';
 import { useSidebar } from 'hooks/useSidebar';
 import { useWorkstation } from 'hooks/useWorkstation';
 import type { TFunction } from 'i18next';
-import { Archive, ArchiveRestore, Bot, Folder, FolderOpen, History, Keyboard, MessageSquare, Plus, Search, Settings, SquarePen, Trash2, Workflow } from 'lucide-react';
+import { Bot, Folder, FolderOpen, Keyboard, MessageSquare, Plus, Search, Settings, SquareArrowOutUpRight, SquarePen, Trash2, Workflow } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink } from 'react-router';
@@ -25,6 +25,8 @@ import { ownerNeed } from 'utils/ownerNeed';
 import { FOCUS_COMPOSER, paths } from 'utils/paths';
 import { isLeadSession, leadNaming, roleChatsOf, roleNameOf, titleOf, type RoleChat } from 'utils/roleChats';
 import { taskStatus, type TaskStatus } from 'utils/taskStatus';
+import { PastList, PastSessions } from './components/PastSessions';
+import { SessionRow } from './components/SessionRow';
 import cssClasses from './Sidebar.scss';
 
 const ICON = { size: 14, strokeWidth: 1.75, 'aria-hidden': true } as const;
@@ -58,52 +60,6 @@ const chatsOf = (overview: OverviewData, project: ProjectView, t: TFunction): Ro
 
 const linkClass = ({ isActive }: { isActive: boolean }) => classnames(cssClasses.link, isActive && cssClasses.active);
 
-interface SessionRowProps {
-  session: SessionView;
-  title: string;
-  /** More than fits the row, shown on hover. Default: the title. */
-  hint?: string;
-  /** Before the title. */
-  icon: React.ReactNode;
-  /** After it: a state or a word. */
-  end?: React.ReactNode;
-  archived: boolean;
-  onArchived: () => void;
-}
-
-function SessionRow({ session, title, hint, icon, end, archived, onArchived }: SessionRowProps) {
-  const { t } = useTranslation();
-  const { busy, setArchived } = useSessionControls();
-  return (
-    <li className={cssClasses.row}>
-      <NavLink to={paths.conversation(session)} className={linkClass}>
-        {icon}
-        <span className={cssClasses.title} title={hint ?? title}>
-          {title}
-        </span>
-        {end}
-      </NavLink>
-      <div className={cssClasses.menu}>
-        <Menu
-          label={t('sidebar.session_actions', { title })}
-          buttonClassName={cssClasses['menu-button']}
-          items={[
-            {
-              id: 'archive',
-              label: t(archived ? 'sidebar.restore' : 'sidebar.archive'),
-              icon: archived ? <ArchiveRestore {...ICON} /> : <Archive {...ICON} />,
-              disabled: busy,
-              onSelect: async () => {
-                if (await setArchived(session.id, !archived)) onArchived();
-              },
-            },
-          ]}
-        />
-      </div>
-    </li>
-  );
-}
-
 /** Whose move it is in a conversation with a role. Nothing while it has nothing to do. */
 function ChatMark({ chat: { state, reason } }: { chat: RoleChat }) {
   const { t } = useTranslation();
@@ -119,7 +75,7 @@ function RoleRow({ chat, projectId, onArchived }: { chat: RoleChat; projectId: I
   const { role, title, session } = chat;
   const icon = <MessageSquare {...ICON} />;
   const end = <ChatMark chat={chat} />;
-  if (session) return <SessionRow session={session} title={title} hint={askedOf(session, t)} icon={icon} end={end} archived={false} onArchived={onArchived} />;
+  if (session) return <SessionRow session={session} title={title} hint={askedOf(session, t)} icon={icon} end={end} onArchived={onArchived} />;
   return (
     <li className={cssClasses.row}>
       <NavLink to={paths.role(projectId, role)} className={linkClass}>
@@ -162,8 +118,9 @@ function ManagerMark({ state, needs }: { state: ManagerState; needs: number }) {
 /** The conversations of an unfolded project. */
 function Sessions({ project, overview, search, earlier, onArchived }: ProjectGroupProps) {
   const { t } = useTranslation();
-  // Only for what the roles are called.
-  const roles = useProject(project.id).project?.roles ?? [];
+  // For what the roles are called, and for what is over. Only an unfolded project is loaded.
+  const { project: data } = useProject(project.id);
+  const roles = data?.roles ?? [];
   const lead = overview.sessions.find(session => isLeadSession(session, project.id));
   const leadName = roleNameOf(roles, LEAD_ROLE, t);
   const workers = workersOf(overview, project.id).filter(
@@ -206,27 +163,19 @@ function Sessions({ project, overview, search, earlier, onArchived }: ProjectGro
           session={session}
           title={`${titleOf(roles, session.role)}: ${title}`}
           icon={status ? <TaskState status={status} isIconOnly /> : <MessageSquare {...ICON} />}
-          archived={false}
           onArchived={onArchived}
         />
       ))}
       {chats.map(chat => (
         <RoleRow key={chat.role} chat={chat} projectId={project.id} onArchived={onArchived} />
       ))}
-      {earlier && (earlier.length > 0 || search === '') && (
-        <li className={cssClasses.label}>{t(earlier.length > 0 ? 'sidebar.earlier' : 'sidebar.no_earlier')}</li>
+      {earlier && earlier.length > 0 && (
+        <>
+          <li className={cssClasses.label}>{t('sidebar.earlier')}</li>
+          <PastList sessions={earlier} roles={roles} tasks={data?.tasks ?? []} onArchived={onArchived} />
+        </>
       )}
-      {earlier?.map(session => (
-        <SessionRow
-          key={session.id}
-          session={session}
-          title={askedOf(session, t)}
-          icon={<MessageSquare {...ICON} />}
-          end={<span className={cssClasses.note}>{t(session.archivedAt !== null ? 'sidebar.archived' : 'sidebar.ended')}</span>}
-          archived={session.archivedAt !== null}
-          onArchived={onArchived}
-        />
-      ))}
+      {search === '' && data && <PastSessions projectId={project.id} sessions={data.sessions} roles={roles} tasks={data.tasks} />}
     </ul>
   );
 }
@@ -251,9 +200,10 @@ function ProjectGroup({ isCurrent, ...props }: ProjectGroupProps & { isCurrent: 
   /** Null until the owner folds or unfolds it. */
   const [chosen, setChosen] = React.useState<boolean | null>(null);
   const [isRemoving, setRemoving] = React.useState(false);
+  const opening = useOpenItems(project);
   const row = React.useRef<HTMLDivElement>(null);
   // Only the project on screen starts unfolded, unless something is being looked for in all of them.
-  const open = chosen ?? (isCurrent || search !== '' || earlier !== undefined);
+  const open = chosen ?? (isCurrent || search !== '');
   const { merged, total } = project.progress;
 
   // While searching, a project without a match only takes up space. The names of its roles aren't read
@@ -288,7 +238,12 @@ function ProjectGroup({ isCurrent, ...props }: ProjectGroupProps & { isCurrent: 
             label={t('sidebar.project_actions', { name: project.name })}
             buttonClassName={cssClasses['menu-button']}
             contextRef={row}
-            items={[{ id: 'remove', label: t('projectSettings.remove.action'), icon: <Trash2 {...ICON} />, danger: true, onSelect: () => setRemoving(true) }]}
+            onOpen={opening.refresh}
+            items={[
+              // A list of its own, so that what is found later can't push the way to remove it under the pointer.
+              ...(opening.items.length > 0 ? [{ id: 'open', label: t('open.title'), icon: <SquareArrowOutUpRight {...ICON} />, items: opening.items }] : []),
+              { id: 'remove', label: t('projectSettings.remove.action'), icon: <Trash2 {...ICON} />, danger: true, onSelect: () => setRemoving(true) },
+            ]}
           />
         </div>
       </div>
@@ -303,7 +258,7 @@ interface ProjectGroupProps {
   overview: OverviewData;
   /** Lower-case, empty when not searching. */
   search: string;
-  /** Undefined while they are not shown. */
+  /** The past sessions that were found. Undefined while nothing is looked for. */
   earlier: SessionView[] | undefined;
   onArchived: () => void;
 }
@@ -372,14 +327,13 @@ export function Sidebar({ projectId }: Sidebar.Props) {
   /** The field is there only once the side bar is open, so the wish waits for that. */
   const wantsSearch = React.useRef(false);
   const [text, setText] = React.useState('');
-  const [showEarlier, setShowEarlier] = React.useState(false);
   const projects = overview?.projects ?? [];
   const search = text.trim().toLowerCase();
-  // Searching covers the earlier sessions too, or an old one could never be found.
-  const isEarlierShown = showEarlier || search !== '';
+  // Searching covers the past sessions of every project too, or an old one could never be found.
+  const isSearching = search !== '';
   const { sessions: earlier, loading, refetch } = useEarlierSessions(
     projects.map(project => project.id),
-    { enabled: isEarlierShown, search },
+    { enabled: isSearching, search },
   );
   const current = projects.find(project => project.id === projectId) ?? projects[0];
   const goalPath = current ? paths.lead(current.id) : paths.newProject;
@@ -411,13 +365,6 @@ export function Sidebar({ projectId }: Sidebar.Props) {
       </label>
       <div className={cssClasses.heading}>
         <h2>{t('sidebar.projects')}</h2>
-        <IconButton
-          className={cssClasses.small}
-          label={t(showEarlier ? 'sidebar.hide_earlier' : 'sidebar.show_earlier')}
-          icon={<History {...ICON} />}
-          aria-pressed={showEarlier}
-          onClick={() => setShowEarlier(shown => !shown)}
-        />
         <Link to={paths.newProject} className={cssClasses.add} aria-label={t('sidebar.add_project')} title={t('sidebar.add_project')}>
           <Plus size={16} strokeWidth={1.75} aria-hidden />
         </Link>
@@ -432,7 +379,7 @@ export function Sidebar({ projectId }: Sidebar.Props) {
               overview={overview}
               search={search}
               isCurrent={project.id === current?.id}
-              earlier={isEarlierShown && !loading ? (earlier[project.id] ?? []) : undefined}
+              earlier={isSearching && !loading ? (earlier[project.id] ?? []) : undefined}
               onArchived={refetch}
             />
           ))}

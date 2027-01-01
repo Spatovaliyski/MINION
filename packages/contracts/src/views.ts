@@ -139,6 +139,10 @@ export const taskViewSchema = z.object({
   /** Null while the task has no commit of its own. In `review` that means: there is nothing to check or merge, only to close. */
   headSha: shaSchema.nullable(),
   mergeSha: shaSchema.nullable(),
+  /** In `merging`, together with others: its own merge, the commit below it, and the last merge of the stack, which all its tasks share. */
+  stackSha: shaSchema.nullable(),
+  stackBaseSha: shaSchema.nullable(),
+  stackTopSha: shaSchema.nullable(),
   flags: z.array(reviewFlagSchema),
   /** Why it isn't running. Empty unless the state is `ready`. */
   wait: z.array(waitReasonSchema),

@@ -1,3 +1,5 @@
+import { WENT_BACK } from '@orc/contracts';
+
 export interface Notice {
   text: string;
   /** What else the report says. Empty when the text is all of it. */
@@ -19,6 +21,7 @@ export const toNotice = (body: string, titles: ReadonlyMap<string, string>): Not
     // As a function, because a title may contain signs that mean something in a replacement.
     return { text: first.replace(TITLED, '').replace(ABOUT_TASK, () => `"${title}"`), details: rest.slice(1).join('\n') };
   }
+  if (first.startsWith(WENT_BACK)) return { text: first, details: rest.join('\n') };
   return { text: body.replace(new RegExp(ABOUT_TASK, 'gi'), found => {
     const title = titles.get(found.slice('task '.length));
     return title === undefined ? found : `"${title}"`;

@@ -139,6 +139,7 @@ describe('Sidebar', () => {
 
   it('should filter by title and find archived sessions too', async () => {
     const { daemon } = await setup();
+    daemon.calls.length = 0;
 
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Old' } });
     await settle(400);
@@ -149,11 +150,11 @@ describe('Sidebar', () => {
     expect(daemon.calls.filter(({ call }) => call === 'GET /api/projects/p1/sessions')).toHaveLength(2);
   });
 
-  it('should show earlier sessions on request and restore one', async () => {
+  it('should show an archived session on request and restore it', async () => {
     const { daemon } = await setup({ 'PATCH /api/sessions/s9': old });
     expect(nav().queryByText('Old tests')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'sidebar.show_earlier' }));
+    fireEvent.click(nav().getByRole('button', { name: 'sidebar.more' }));
     await settle();
     const row = nav().getByText('Old tests').closest('li')!;
     expect(row.textContent).toContain('sidebar.archived');

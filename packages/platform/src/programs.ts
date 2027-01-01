@@ -41,11 +41,11 @@ const foldersIn = (folder: string): string[] => {
 };
 
 /** Relative entries are skipped: they would run whatever lies in the current folder. */
-const pathFolders = (env: NodeJS.ProcessEnv, system: Os): string[] =>
+export const pathFolders = (env: NodeJS.ProcessEnv, system: Os): string[] =>
   (envValue(system, env, 'PATH') ?? '')
     .split(system === 'windows' ? ';' : ':')
     .map(folder => folder.replace(/^"|"$/g, ''))
-    .filter(folder => path.isAbsolute(folder));
+    .filter(folder => (system === 'windows' ? path.win32 : path.posix).isAbsolute(folder));
 
 /** The native program behind the `codex` command that npm installs, which is only a Node script. */
 const nativeCodex = (packageRoot: string, system: Os): string | null => {

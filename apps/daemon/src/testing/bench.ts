@@ -41,6 +41,8 @@ export const testPlatform = (dataDir: string): Platform => ({
   privateDir: async folder => void mkdirSync(folder, { recursive: true }),
   keepAwake: () => () => {},
   openUrl: async () => {},
+  findEditors: () => [],
+  openFolder: async () => {},
 });
 
 export interface Answer {

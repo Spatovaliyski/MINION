@@ -16,6 +16,7 @@ export * from './limits.ts';
 export * from './manual.ts';
 export * from './mcp.ts';
 export * from './models.ts';
+export * from './opening.ts';
 export * from './platform.ts';
 export * from './provider.ts';
 export * from './push.ts';

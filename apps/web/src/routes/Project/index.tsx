@@ -29,6 +29,7 @@ import { ContextMeter } from './components/ContextMeter';
 import { FirstTeam } from './components/FirstTeam';
 import { LiveRow } from './components/LiveRow';
 import { OwnerDock } from './components/OwnerDock';
+import { PastDock } from './components/PastDock';
 import { PolicyLine } from './components/PolicyLine';
 import { SessionFacts } from './components/SessionFacts';
 import { Transcript } from './components/Transcript';
@@ -149,7 +150,8 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
   const card = React.useRef<QuestionCard.Handle>(null);
   const composer = React.useRef<Composer.Handle>(null);
   const hasQuestion = dock.inView === 'question';
-  const queued = hasEnded
+  // Of a task that goes on, its own sessions show what was sent to it, also those that are over.
+  const queued = hasEnded && !task
     ? []
     : data.queuedMessages.filter(message => message.sender === 'owner' && message.recipient === recipient && !shown.has(message.id));
 
@@ -211,8 +213,10 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
             <OwnerDock items={items} dock={dock} data={data} namesAsker={isManagers} handle={card} onEmpty={() => composer.current?.takeFocus()} />
           </div>
         )}
-        {hasEnded || isOff ? (
-          <p className={cssClasses.ended}>{hasEnded ? t('composer.ended') : t('chatSetup.off', { name: roleName })}</p>
+        {hasEnded ? (
+          <PastDock data={data} accounts={accounts} session={session} task={task} to={recipient} />
+        ) : isOff ? (
+          <p className={cssClasses.ended}>{t('chatSetup.off', { name: roleName })}</p>
         ) : (
           <Composer
             key={recipient}

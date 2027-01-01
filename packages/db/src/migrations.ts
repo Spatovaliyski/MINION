@@ -749,6 +749,13 @@ CREATE TABLE pushes (
 ) STRICT;
 `;
 
+/** Tasks that are merged on top of each other and checked together. All three are set or none. */
+const MERGE_STACKS = `
+ALTER TABLE tasks ADD COLUMN stack_sha TEXT;
+ALTER TABLE tasks ADD COLUMN stack_base_sha TEXT CHECK ((stack_base_sha IS NULL) = (stack_sha IS NULL));
+ALTER TABLE tasks ADD COLUMN stack_top_sha TEXT CHECK ((stack_top_sha IS NULL) = (stack_sha IS NULL));
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -769,6 +776,7 @@ export const migrations: readonly Migration[] = [
   { version: 17, name: 'seen by agents', sql: SEEN_BY_AGENTS },
   { version: 18, name: 'question choices', sql: QUESTION_CHOICES },
   { version: 19, name: 'pushes', sql: PUSHES },
+  { version: 20, name: 'merge stacks', sql: MERGE_STACKS },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

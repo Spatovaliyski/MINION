@@ -1,20 +1,20 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { canMerge, clockTime } from '@orc/core';
-import { OrcError, type Id, type Ms, type ProjectRecord, type Sha, type TaskPatch, type TaskRecord, type Writer } from '@orc/contracts';
+import { OrcError, type GateRunRecord, type Id, type Ms, type ProjectConfig, type ProjectRecord, type Sha, type TaskPatch, type TaskRecord, type Writer } from '@orc/contracts';
 import { commitSubject, worktreeDir } from '@orc/git';
 import { need, needProject } from '../emit.ts';
 import { afterMerge } from '../pushing/pushing.ts';
 import { openHold } from '../tasks/holds.ts';
 import { emitTask, isOver, isReviewedByOwner, step, tellEnded } from '../tasks/steps.ts';
-import { isBusy, patiently } from './checkRun.ts';
+import { isBusy, patiently, type Verdict } from './checkRun.ts';
 import type { CheckoutWatch } from './checkoutWatch.ts';
 import type { Folders } from './folders.ts';
 import { named, titled } from './texts.ts';
 import { BROKEN_CONFIG, reasonOf, type VerifyParts } from './verify.ts';
 
 /** Each one costs a complete run of the gates. */
-const MAX_MOVES = 3;
+export const MAX_MOVES = 3;
 /** By then, whoever keeps moving the base branch may have finished. */
 const MOVES_PAUSE_MS: Ms = 10 * 60_000;
 /** For a program that holds a file open. */
@@ -25,6 +25,17 @@ const ALL = 100_000;
 /** `again`: something has moved, so it starts over. `over`: nothing more to do now, for whatever reason. */
 type Progress = 'recorded' | 'again' | 'over';
 
+const NO_STACK = { stackSha: null, stackBaseSha: null, stackTopSha: null } as const;
+
+/** Merge `sha` with the commit `base` below it. */
+const resultOf = ({ stackSha, stackBaseSha, mergeSha, mergeBaseSha }: TaskRecord): { base: Sha; sha: Sha } =>
+  stackSha === null ? { base: mergeBaseSha as Sha, sha: mergeSha as Sha } : { base: stackBaseSha as Sha, sha: stackSha };
+
+/** Whether one of them is the other, or lies in it. Git names a folder when all of it is in the way. */
+const overlaps = (a: string, b: string): boolean => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+
+export type Merge = ReturnType<typeof createMerge>;
+
 export interface MergeParts extends VerifyParts {
   folders: Folders;
   watch: CheckoutWatch;
@@ -33,12 +44,15 @@ export interface MergeParts extends VerifyParts {
 }
 
 /**
- * Brings one approved task into the base branch. Each result is stored before the next step begins,
- * so after a crash the same function goes on from what is stored.
+ * The steps that bring approved tasks into the base branch, and `one`, which goes all the way with a single
+ * task. Each result is stored before the next step begins, so after a crash the same function goes on from
+ * what is stored.
  */
 export const createMerge = (parts: MergeParts) => {
   const { core, git, readBase, readFlags, check, outcomes, review, folders, watch, closing } = parts;
   const { store, clock, newId, dataDir, log } = core;
+  /** Checks of a stack that did not pass, so that a task which is left alone with one isn't checked twice. */
+  const failed = new Map<Sha, { projectId: Id; verdict: Verdict }>();
 
   /** Null when the task was cancelled or its merge has ended in another way. */
   const inMerge = (w: Writer, taskId: Id): TaskRecord | null => {
@@ -88,6 +102,10 @@ export const createMerge = (parts: MergeParts) => {
     return dir;
   };
 
+  /** Keeps what turned up in the folder after the submission, on the branch. Null when there was nothing. */
+  const commitLeft = ({ id: taskId, title, branch }: TaskRecord, dir: string, signal: AbortSignal): Promise<Sha | null> =>
+    patiently(signal, () => git.commitAll(dir, `${commitSubject(taskId, title)}\n\nFound in the folder after the submission.\n\nTask: ${taskId}\n`, branch as string));
+
   /** Only the merge itself may have been added to what was there: nobody has looked at anything else. */
   const isOnlyMerge = async (rootPath: string, base: Sha, before: Sha, after: Sha): Promise<boolean> => {
     if (after === before) return true;
@@ -106,17 +124,19 @@ export const createMerge = (parts: MergeParts) => {
    */
   const mergeBase = async (task: TaskRecord, project: ProjectRecord, base: Sha, resumed: boolean, signal: AbortSignal): Promise<Sha | 'over' | 'again'> => {
     const { rootPath, baseBranch } = project;
-    const { id: taskId, title } = task;
+    const { id: taskId } = task;
     const branch = task.branch as string;
     const before = task.mergeSha ?? (task.headSha as Sha);
     const dir = await place(task, project);
     try {
       if (resumed) await patiently(signal, () => git.undoMerge(dir, base));
-      const left = await patiently(signal, () => git.commitAll(dir, `${commitSubject(taskId, title)}\n\nFound in the folder after the submission.\n\nTask: ${taskId}\n`, branch));
+      const left = await commitLeft(task, dir, signal);
       if (left !== null || (!resumed && (await git.head(rootPath, branch)) !== before)) return await changed(task, project);
       if (!save(taskId, { mergeBaseSha: base })) return 'over';
 
-      const result = await patiently(signal, () => git.mergeBaseInto(dir, base, { keepConflicts: true }));
+      // Made and checked in a stack that stood on this very commit. Another merge would have to be checked again.
+      const made = task.stackBaseSha === base ? task.stackSha : null;
+      const result = await patiently(signal, () => git.mergeBaseInto(dir, made ?? base, { keepConflicts: true }));
       if (!result.ok) {
         const { conflicts: files } = result;
         settle(taskId, (w, now, at) => outcomes.conflict(w, now, { baseBranch, files }, at));
@@ -125,7 +145,7 @@ export const createMerge = (parts: MergeParts) => {
         return 'over';
       }
       if (!(await isOnlyMerge(rootPath, base, before, result.sha))) return await changed(task, project);
-      return save(taskId, { mergeSha: result.sha }) ? result.sha : 'over';
+      return save(taskId, { mergeSha: result.sha, ...(result.sha === task.stackSha ? {} : NO_STACK) }) ? result.sha : 'over';
     } catch (error) {
       if (!(error instanceof OrcError) || signal.aborted) throw error;
       // Git has put the folder back. What anybody changes in it from now on is no leftover of this merge.
@@ -165,11 +185,10 @@ export const createMerge = (parts: MergeParts) => {
     return settle(task.id, (w, now, at) => outcomes.nothingToMerge(w, now, baseBranch, at, { headSha: null, baseSha: headSha, mergeSha: null, mergeBaseSha: null }));
   };
 
-  /** Everything up to the point from which there is no way back. */
-  const prepare = async (task: TaskRecord, project: ProjectRecord, signal: AbortSignal): Promise<Progress> => {
-    const { rootPath, baseBranch } = project;
+  /** What has to be settled before anything is merged, and where the merge begins. `resumed`: see `mergeBase`. */
+  const examine = async (task: TaskRecord, project: ProjectRecord, latest: Sha, signal: AbortSignal): Promise<'over' | { base: Sha; isMerged: boolean; resumed: boolean }> => {
+    const { rootPath } = project;
     const { id: taskId, headSha: submitted, mergeBaseSha: stored } = task;
-    const latest = await git.head(rootPath, baseBranch);
     const isMerged = stored !== null && task.mergeSha !== null && (await git.isAncestor(rootPath, stored, task.mergeSha));
     const resumed = stored !== null && !isMerged;
     // Asked of the base that this merge began with. Work that the owner merges by hand while it waits does get there.
@@ -182,8 +201,34 @@ export const createMerge = (parts: MergeParts) => {
       const reason = await takenBack(project, had, latest);
       if (reason !== null) return settle(taskId, (w, now, at) => outcomes.unavailable(w, now, reason, at, {}, askedKey));
     }
+    return { base, isMerged, resumed };
+  };
+
+  const canLand = (w: Writer, task: TaskRecord, config: ProjectConfig, checked: { sha: Sha; runs: readonly GateRunRecord[] }): ReturnType<typeof canMerge> => {
+    const headSha = task.headSha as Sha;
+    return canMerge({
+      state: task.state,
+      policy: needProject(w, task.projectId).mergePolicy,
+      flags: task.flags,
+      isOwners: isReviewedByOwner(w, task),
+      config,
+      headSha,
+      mergeSha: checked.sha,
+      ownerApprovedSha: w.mergeApproval(task.id, headSha) ? headSha : null,
+      runs: checked.runs,
+    });
+  };
+
+  /** Everything up to the point from which there is no way back. */
+  const prepare = async (task: TaskRecord, project: ProjectRecord, signal: AbortSignal): Promise<Progress> => {
+    const { rootPath, baseBranch } = project;
+    const { id: taskId } = task;
+    const latest = await git.head(rootPath, baseBranch);
+    const start = await examine(task, project, latest, signal);
+    if (start === 'over') return 'over';
+    const { base, isMerged, resumed } = start;
     let mergeSha = task.mergeSha as Sha;
-    if (!isMerged || stored !== latest) {
+    if (!isMerged || task.mergeBaseSha !== latest) {
       const result = await mergeBase(task, project, base, resumed, signal);
       if (result === 'over' || result === 'again') return result;
       mergeSha = result;
@@ -196,7 +241,9 @@ export const createMerge = (parts: MergeParts) => {
     // Of all that would reach the base branch, judged by the rules that are there now.
     const flags = await readFlags({ rootPath, from: base, to: mergeSha, base, config });
     if (JSON.stringify(flags) !== JSON.stringify(task.flags)) save(taskId, { flags });
-    const verdict = await check({ project, taskId, priority: task.priority, phase: 'merge', sha: mergeSha, base, config }, signal);
+    const known = failed.get(mergeSha)?.verdict;
+    failed.delete(mergeSha);
+    const verdict = known ?? (await check({ project, taskId, priority: task.priority, phase: 'merge', sha: mergeSha, base, config }, signal));
     if (verdict.kind === 'aborted') return 'over';
     if (verdict.kind === 'unavailable') return settle(taskId, (w, now, at) => outcomes.unavailable(w, now, verdict.reason, at));
     if (verdict.kind === 'failed') return settle(taskId, (w, now, at) => outcomes.gatesFailed(w, now, { phase: 'merge', baseBranch, ...verdict }, at));
@@ -207,54 +254,74 @@ export const createMerge = (parts: MergeParts) => {
       const now = inMerge(w, taskId);
       // Stopped or held at this very moment, for example because the owner has begun to test.
       if (!now || signal.aborted || w.activeHolds({ taskId }, at).length > 0) return 'over';
-      const headSha = now.headSha as Sha;
-      const result = canMerge({
-        state: now.state,
-        policy: needProject(w, now.projectId).mergePolicy,
-        flags: now.flags,
-        isOwners: isReviewedByOwner(w, now),
-        config,
-        headSha,
-        mergeSha,
-        ownerApprovedSha: w.mergeApproval(taskId, headSha) ? headSha : null,
-        runs: w.gateRuns({ taskId, sha: mergeSha }),
-      });
+      const result = canLand(w, now, config, { sha: mergeSha, runs: w.gateRuns({ taskId, sha: mergeSha }) });
       if (result.ok) {
-        step(w, taskId, { t: 'merge_recorded' }, at);
+        step(w, taskId, { t: 'merge_recorded' }, at, { patch: NO_STACK });
         return 'recorded';
       }
       if (result.blockers.some(({ code }) => code !== 'owner_approval')) return 'again';
-      review.ask(w, now, headSha, at);
+      review.ask(w, now, now.headSha as Sha, at);
       return 'over';
     });
   };
 
   const merged = (w: Writer, task: TaskRecord, project: ProjectRecord, at: Ms): void => {
     const { id: taskId, projectId } = task;
-    const sha = task.mergeSha as Sha;
-    step(w, taskId, { t: 'merged' }, at, { patch: { lastError: null }, endSession: true });
-    w.emit({ type: 'merge.finished', payload: { taskId, sha, baseSha: task.mergeBaseSha as Sha }, projectId, at });
+    const { base, sha } = resultOf(task);
+    step(w, taskId, { t: 'merged' }, at, { patch: { mergeSha: sha, mergeBaseSha: base, ...NO_STACK, lastError: null }, endSession: true });
+    w.emit({ type: 'merge.finished', payload: { taskId, sha, baseSha: base }, projectId, at });
     afterMerge(w, newId, task);
     tellEnded(w, newId, { key: `merged:${taskId}`, task, body: `Task ${taskId} was merged into ${project.baseBranch} as commit ${sha}. ${titled(task)}` }, at);
   };
 
-  /** Moves the base branch. The merge is recorded, so this is repeated until it is known how it ended. */
-  const land = async (task: TaskRecord, project: ProjectRecord): Promise<Exclude<Progress, 'recorded'>> => {
+  /** Files in the owner's checkout keep only the tasks that change them. When that says nothing, all of them. */
+  const inTheWay = async (tasks: readonly TaskRecord[], rootPath: string, files: readonly string[]): Promise<TaskRecord[]> => {
+    if (tasks.length === 1) return [...tasks];
+    const found: TaskRecord[] = [];
+    for (const task of tasks) {
+      const { base, sha } = resultOf(task);
+      const changes = (await git.diff(rootPath, base, sha)).files.flatMap(({ path: name, oldPath }) => (oldPath === null ? [name] : [name, oldPath]));
+      if (files.some(file => changes.some(name => overlaps(file, name)))) found.push(task);
+    }
+    return found.length > 0 ? found : [...tasks];
+  };
+
+  /**
+   * Moves the base branch to the merge of the last of these tasks, which has the others below it. The merges
+   * are recorded, so this is repeated until it is known how it ended. `again`: the base branch has moved.
+   */
+  const land = async (tasks: readonly TaskRecord[], project: ProjectRecord): Promise<Exclude<Progress, 'recorded'>> => {
     const { rootPath, baseBranch } = project;
-    const { id: taskId } = task;
-    const base = task.mergeBaseSha as Sha;
-    const mergeSha = task.mergeSha as Sha;
+    const ids = tasks.map(({ id }) => id);
+    const { base } = resultOf(tasks[0] as TaskRecord);
+    const { sha } = resultOf(tasks.at(-1) as TaskRecord);
+    const settleAll = (change: (w: Writer, task: TaskRecord, at: Ms) => void): 'over' => {
+      store.tx(w => {
+        const at = clock();
+        for (const id of ids) {
+          const task = inMerge(w, id);
+          if (task) change(w, task, at);
+        }
+      });
+      return 'over';
+    };
+    const finish = (): 'over' => {
+      settleAll((w, now, at) => merged(w, now, project, at));
+      for (const id of ids) {
+        watch.forget(id);
+        folders.removeFinished(id);
+      }
+      return 'over';
+    };
     try {
-      const result = await patiently(closing, () => git.fastForward(rootPath, baseBranch, base, mergeSha));
+      const result = await patiently(closing, () => git.fastForward(rootPath, baseBranch, base, sha));
       if (result.ok) {
-        settle(taskId, (w, now, at) => merged(w, now, project, at));
-        watch.forget(taskId);
-        folders.removeFinished(taskId);
-        await readBase(project.id, mergeSha);
+        finish();
+        await readBase(project.id, sha);
         return 'over';
       }
       if (result.why === 'base_moved') {
-        settle(taskId, (w, _, at) => void step(w, taskId, { t: 'base_moved' }, at));
+        settleAll((w, { id }, at) => void step(w, id, { t: 'base_moved' }, at));
         return 'again';
       }
       const { checkout } = result;
@@ -262,25 +329,23 @@ export const createMerge = (parts: MergeParts) => {
       const isUnfinished = await watch.isUnfinished(checkout, baseBranch);
       const files = isUnfinished ? [] : result.files;
       const what = files.length > 0 ? `Uncommitted files in ${checkout} are in the way: ${named(files)}` : `A rebase or merge is unfinished in ${checkout}`;
-      settle(taskId, (w, now, at) => {
+      const blocked = new Set((files.length > 0 ? await inTheWay(tasks, rootPath, files) : tasks).map(({ id }) => id));
+      settleAll((w, now, at) => {
+        if (!blocked.has(now.id)) return void step(w, now.id, { t: 'base_moved' }, at);
         block(w, now, `${what}. The merge goes on by itself once that is cleared up`, null, at);
-        w.emit({ type: 'merge.blocked', payload: { taskId, files, checkout }, projectId: project.id, at });
+        w.emit({ type: 'merge.blocked', payload: { taskId: now.id, files, checkout }, projectId: project.id, at });
       });
-      await watch.add(taskId, { files, checkout, branch: baseBranch });
+      for (const id of blocked) await watch.add(id, { files, checkout, branch: baseBranch });
       return 'over';
     } catch (error) {
       if (closing.aborted) return 'over';
-      const reason = reasonOf(core, error, taskId);
+      const reason = reasonOf(core, error, ids.join(', '));
       const hasLanded = await git
         .head(rootPath, baseBranch)
-        .then(head => git.isAncestor(rootPath, mergeSha, head))
+        .then(head => git.isAncestor(rootPath, sha, head))
         .catch(() => null);
-      if (hasLanded) {
-        settle(taskId, (w, now, at) => merged(w, now, project, at));
-        folders.removeFinished(taskId);
-        return 'over';
-      }
-      return settle(taskId, (w, now, at) => {
+      if (hasLanded) return finish();
+      return settleAll((w, now, at) => {
         const until = at + (isBusy(error) ? BUSY_PAUSE_MS : MOVES_PAUSE_MS);
         // Such as a branch that was renamed after it had moved. The merge stays recorded, because nothing may say that it didn't land.
         if (hasLanded === null) wait(w, now, `Nobody can tell whether this work has reached ${baseBranch}. ${reason}. The next look is at ${clockTime(until, at)}`, until, at);
@@ -289,35 +354,100 @@ export const createMerge = (parts: MergeParts) => {
     }
   };
 
-  return async (taskId: Id, signal: AbortSignal): Promise<void> => {
+  /** Before anything was recorded: the owner decides, or it is tried again a little later. */
+  const stopped = (taskId: Id, error: unknown): void => {
+    const reason = reasonOf(core, error, taskId);
+    settle(taskId, (w, now, at) => {
+      if (!isBusy(error)) return outcomes.unavailable(w, now, `The merge can't go on. ${reason}`, at);
+      const until = at + BUSY_PAUSE_MS;
+      block(w, now, `${reason}. The next try is at ${clockTime(until, at)}`, until, at);
+    });
+  };
+
+  const keepsMoving = (taskIds: readonly Id[], { baseBranch }: ProjectRecord): void => {
+    log('info', 'A merge waits, because the base branch keeps moving', { taskIds });
+    for (const taskId of taskIds) {
+      settle(taskId, (w, now, at) => {
+        const until = at + MOVES_PAUSE_MS;
+        block(w, now, `${baseBranch} has moved ${MAX_MOVES} times while this task was checked together with it. The next try is at ${clockTime(until, at)}`, until, at);
+      });
+    }
+  };
+
+  const one = async (taskId: Id, signal: AbortSignal): Promise<void> => {
     for (let moves = 0; ; ) {
       const task = need(store.read.task(taskId), 'task');
       const project = need(store.read.project(task.projectId), 'project');
       if (task.state !== 'merging' || project.archivedAt !== null || (signal.aborted && !task.mergeRecorded)) return;
       let progress: Progress;
       try {
-        progress = task.mergeRecorded ? await land(task, project) : await prepare(task, project, signal);
+        progress = task.mergeRecorded ? await land([task], project) : await prepare(task, project, signal);
       } catch (error) {
         if (task.mergeRecorded) throw error;
-        if (signal.aborted) return;
-        const reason = reasonOf(core, error, taskId);
-        settle(taskId, (w, now, at) => {
-          if (!isBusy(error)) return outcomes.unavailable(w, now, `The merge can't go on. ${reason}`, at);
-          const until = at + BUSY_PAUSE_MS;
-          block(w, now, `${reason}. The next try is at ${clockTime(until, at)}`, until, at);
-        });
+        if (!signal.aborted) stopped(taskId, error);
         return;
       }
       if (progress === 'over') return;
       if (progress === 'recorded') continue;
       if (++moves < MAX_MOVES) continue;
-      log('info', 'A merge waits, because the base branch keeps moving', { taskId });
-      settle(taskId, (w, now, at) => {
-        const until = at + MOVES_PAUSE_MS;
-        block(w, now, `${project.baseBranch} has moved ${moves} times while this task was checked together with it. The next try is at ${clockTime(until, at)}`, until, at);
-      });
-      return;
+      return keepsMoving([taskId], project);
     }
   };
-};
 
+  /** Its branch with all of the base branch in it, as `one` makes it. Null when the task can't go on now, which is settled then. */
+  const onBase = async (taskId: Id, project: ProjectRecord, latest: Sha, signal: AbortSignal): Promise<Sha | null> => {
+    const task = need(store.read.task(taskId), 'task');
+    const start = await examine(task, project, latest, signal);
+    if (start === 'over') return null;
+    if (start.isMerged && task.mergeBaseSha === latest) return task.mergeSha;
+    const result = await mergeBase(task, project, start.base, start.resumed, signal);
+    if (result === 'over' || result === 'again') return null;
+    return start.base === latest ? result : onBase(taskId, project, latest, signal);
+  };
+
+  /** The end of its branch, with nothing on it or in its folder that nobody knows. Null as with `onBase`. */
+  const tipOf = async (taskId: Id, project: ProjectRecord, latest: Sha, signal: AbortSignal): Promise<Sha | null> => {
+    const task = need(store.read.task(taskId), 'task');
+    const start = await examine(task, project, latest, signal);
+    if (start === 'over') return null;
+    if (start.resumed) {
+      const result = await mergeBase(task, project, start.base, true, signal);
+      return result === 'over' || result === 'again' ? null : result;
+    }
+    const tip = task.mergeSha ?? (task.headSha as Sha);
+    const { worktree } = task;
+    const branch = task.branch as string;
+    try {
+      if ((worktree !== null && existsSync(worktree) && (await commitLeft(task, worktree, signal)) !== null) || (await git.head(project.rootPath, branch)) !== tip) {
+        await changed(task, project);
+        return null;
+      }
+    } catch (error) {
+      if (!(error instanceof OrcError) || error.code !== 'rule_broken') throw error;
+      settle(taskId, (w, now, at) => outcomes.sendBack(w, now, error.message, at));
+      return null;
+    }
+    return tip;
+  };
+
+  /** Judges what this task alone adds. False when the owner has to agree first, and then they are asked. */
+  const isAllowed = async (taskId: Id, project: ProjectRecord, config: ProjectConfig, from: Sha, to: Sha): Promise<boolean> => {
+    // What lies below in the stack was approved, and decides which files the gates run, as if it had landed already.
+    const flags = await readFlags({ rootPath: project.rootPath, from, to, base: from, config });
+    return store.tx(w => {
+      const task = inMerge(w, taskId);
+      if (!task) return false;
+      const at = clock();
+      if (JSON.stringify(flags) !== JSON.stringify(task.flags)) {
+        w.updateTask(taskId, { flags }, at);
+        emitTask(w, taskId, at);
+      }
+      const result = canLand(w, { ...task, flags }, config, { sha: to, runs: [] });
+      if (result.ok || !result.blockers.some(({ code }) => code === 'owner_approval')) return true;
+      review.ask(w, task, task.headSha as Sha, at);
+      return false;
+    });
+  };
+
+  return { one, land, onBase, tipOf, isAllowed, canLand, stopped, keepsMoving, failed };
+};

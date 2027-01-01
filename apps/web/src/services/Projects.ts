@@ -1,4 +1,4 @@
-import { LEAD_ROLE, type ApprovalMode, type CloneView, type FirstCommitPreview, type Id, type NewTeam, type ProjectMode, type ProjectUsage, type ProjectView, type PushChoice, type PushView, type SessionView } from '@orc/contracts';
+import { LEAD_ROLE, type ApprovalMode, type CloneView, type FirstCommitPreview, type Id, type NewTeam, type OpenEntry, type OpeningView, type ProjectMode, type ProjectUsage, type ProjectView, type PushChoice, type PushView, type SessionView } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
 /** Git reads every file of the folder for these, which takes longer than other requests may. */
@@ -49,6 +49,11 @@ export class ProjectsService extends HttpClient {
       .sort((a, b) => b.createdAt - a.createdAt);
   }
 
+  /** Only those the owner has archived. The others come with the project's snapshot. */
+  async archivedSessions(projectId: Id): Promise<SessionView[]> {
+    return (await this.call('listSessions', { params: { id: projectId }, query: { archived: true } })).sessions;
+  }
+
   /** Who answers in its chat. What the other side has begun goes on. */
   async setMode(projectId: Id, mode: ProjectMode): Promise<void> {
     await this.call('updateProject', { params: { id: projectId }, body: { mode } });
@@ -57,6 +62,16 @@ export class ProjectsService extends HttpClient {
   /** The PC only. Counts from the next turn of each agent. */
   async setApprovalMode(projectId: Id, mode: ApprovalMode): Promise<void> {
     await this.call('setApprovalMode', { params: { id: projectId }, body: { mode } });
+  }
+
+  /** The PC only. What of a project, or with `taskId` of that task, its own programs can open. */
+  opening(projectId: Id, taskId?: Id): Promise<OpeningView> {
+    return this.call('getOpening', { params: { id: projectId }, query: { taskId } });
+  }
+
+  /** The PC only. Names what to open and never where it is: the daemon looks that up. */
+  async open(projectId: Id, entry: OpenEntry, taskId?: Id): Promise<void> {
+    await this.call('openProject', { params: { id: projectId }, body: { entry, taskId } });
   }
 
   /** Takes the project out of the app. The repository stays. */

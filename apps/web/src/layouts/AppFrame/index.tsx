@@ -2,6 +2,7 @@ import type { Id } from '@orc/contracts';
 import { ConnectionNotice } from 'components/ConnectionNotice';
 import { DemoMark } from 'components/DemoMark';
 import { NeedsYou } from 'components/NeedsYou';
+import { OpenMenu } from 'components/OpenMenu';
 import { TaskPanel } from 'components/TaskPanel';
 import { TaskProgress } from 'components/TaskProgress';
 import { WorkstationRail } from 'components/WorkstationRail';
@@ -58,6 +59,7 @@ export function AppFrame({ projectId, subtitle, tools, ...page }: AppFrame.Props
         tools={
           <>
             <DemoMark />
+            {project && <OpenMenu key={project.id} project={project} />}
             {tools}
           </>
         }

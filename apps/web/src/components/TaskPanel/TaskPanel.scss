@@ -16,12 +16,27 @@
   font-size: $font-sm;
 }
 
+// Out of the task, at the end of its line.
+.ways {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 $space-xs;
+  margin-left: auto;
+}
+
+// As large as the way to the conversation beside it.
+button.open {
+  color: $color-ink;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+}
+
 .conversation {
   display: inline-flex;
   align-items: center;
   gap: $space-2xs;
   min-height: $control-height-sm;
-  margin-left: auto;
   color: $color-ink;
   font-weight: $weight-medium;
   text-decoration: none;
