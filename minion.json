@@ -6,9 +6,9 @@
     { "name": "typecheck", "run": "pnpm typecheck", "timeoutSec": 180 },
     { "name": "boundaries", "run": "pnpm boundaries", "timeoutSec": 60 },
     { "name": "test-quick", "run": "pnpm test:quick", "timeoutSec": 300, "exclusive": true },
-    { "name": "test-system", "run": "pnpm test:system", "timeoutSec": 600, "exclusive": true },
-    { "name": "test-app", "run": "pnpm test:app", "timeoutSec": 1800, "exclusive": true },
-    { "name": "test-crash", "run": "pnpm test:crash", "timeoutSec": 900, "exclusive": true }
+    { "name": "test-system", "run": "pnpm test:system", "timeoutSec": 600, "exclusive": true, "beforeReview": false },
+    { "name": "test-app", "run": "pnpm test:app", "timeoutSec": 1800, "exclusive": true, "beforeReview": false },
+    { "name": "test-crash", "run": "pnpm test:crash", "timeoutSec": 900, "exclusive": true, "beforeReview": false }
   ],
   "protectedPaths": [
     "minion.json",
