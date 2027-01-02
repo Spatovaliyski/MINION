@@ -61,6 +61,7 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
     needMainProject(store.read, id);
     return store.tx(w => {
       const at = clock();
+      if (patch.runsOn === 'helpers' && w.projectHelpers(id).length === 0) throw new OrcError('rule_broken', 'No linked computer works for this project yet. Turn one on for it first');
       const save = () => w.updateProject(id, patch);
       if (withReviews) tasks.review.around(w, id, save, at);
       else save();

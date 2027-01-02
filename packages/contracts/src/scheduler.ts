@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { HoldKind, Ms, RoleAccess, TaskKind, TaskState } from './common.ts';
 import { idSchema, msSchema, type Id } from './common.ts';
-import type { Offer } from './link.ts';
+import type { Offer, ProjectPlace } from './link.ts';
 import type { QuotaReading } from './quota.ts';
 
 export const waitCodeSchema = z.enum([
@@ -39,6 +39,8 @@ export const waitCodeSchema = z.enum([
   'machine_account',
   /** Its helper is gone for good, and its commits are not approved. It waits for a helper that may go on with them, or for `continueHere`. */
   'machine_lost',
+  /** Nothing can take it now where it was chosen to run. Another choice ends this, see `TaskView.runsOn`. */
+  'machine_choice',
   /** The project is moving to another main. */
   'handover',
   /** Two computers claim to be the main. The owner chooses. */
@@ -94,6 +96,9 @@ export interface HelperState {
   accounts: ReadonlyMap<Id, AccountState>;
 }
 
+/** Why a linked computer can't get any task now. checks, off: what it lends. */
+export type AwayReason = 'offline' | 'version' | 'checks' | 'off';
+
 /** A project has one conversation per role, so its id has to name both. No id contains a slash. */
 export const roleChatId = (projectId: Id, role: string): Id => `${projectId}/${role}`;
 export const roleChatOf = (id: Id): { projectId: Id; role: string } => {
@@ -138,6 +143,10 @@ export interface Candidate {
   kind?: TaskKind;
   /** The role of a task, which a helper may lend for or not. */
   role?: string;
+  /** How people know that role, for the text of a wait reason. */
+  roleTitle?: string;
+  /** The choice for this task alone: THIS_COMPUTER or a helper. It counts before that of its project. Left out: as the project. */
+  runsOn?: Id;
   /** The helper that has its folder and conversation. It runs there or waits. Left out: it has none. */
   machineId?: Id;
   /**
@@ -164,6 +173,8 @@ export interface SchedulerInput {
       workersRunning: number;
       /** The helpers it is shared with. Left out: none. */
       helpers?: readonly Id[];
+      /** Left out: auto. */
+      runsOn?: ProjectPlace;
       /** `handover` or `main_conflict`: nothing of it starts, its Manager included. */
       block?: WaitReason | null;
     }
@@ -178,6 +189,8 @@ export interface SchedulerInput {
   slots: { lead: { total: number; inUse: number; advisers: number }; worker: { total: number; inUse: number } };
   /** Helpers that can take work now. Left out: none, so everything runs here. */
   machines?: ReadonlyMap<Id, HelperState>;
+  /** The other linked computers, for the texts. Left out: none. */
+  away?: ReadonlyMap<Id, { name: string; why: AwayReason }>;
   /** Low disk or memory. Stops new turns, never running ones. */
   resourceBlock: WaitReason | null;
   sessionAffinityMs: Ms;

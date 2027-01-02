@@ -1,0 +1,12 @@
+@use 'styles/variables' as *;
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: $control-height-sm;
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}

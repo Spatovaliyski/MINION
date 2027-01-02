@@ -164,7 +164,7 @@ export const createDeparting = ({ core, git, sessions, jobs, releases, steps, bu
         const gone = await git.notIn(rootPath, tips, tasks.flatMap(({ baseSha, headSha }) => [baseSha, headSha].filter(sha => sha !== null)));
         staging.make();
         const ahead = await git.notIn(rootPath, [base], [...heads.values()]);
-        const files = writeRows(staging.rows, project, heads, { gone, ahead });
+        const files = writeRows(staging.rows, machineId, project, heads, { gone, ahead });
         signal.throwIfAborted();
         const total = pack.bytes + sizeOf(staging.rows) + files.reduce((sum, { size }) => sum + size, 0);
         const begun: Begin = { baseBranch, base, bytes: total, heads: [...heads].map(([taskId, sha]) => ({ taskId, sha })) };
@@ -212,7 +212,7 @@ export const createDeparting = ({ core, git, sessions, jobs, releases, steps, bu
   };
 
   /** Everything as it is at this moment. Returns the files that belong to it. */
-  const writeRows = (to: string, project: ProjectRecord, heads: ReadonlyMap<Id, Sha>, { gone, ahead }: { gone: ReadonlySet<Sha>; ahead: ReadonlySet<Sha> }): { part: Part; file: string; size: number }[] => {
+  const writeRows = (to: string, newMain: Id, project: ProjectRecord, heads: ReadonlyMap<Id, Sha>, { gone, ahead }: { gone: ReadonlySet<Sha>; ahead: ReadonlySet<Sha> }): { part: Part; file: string; size: number }[] => {
     const files: { part: Part; file: string; size: number }[] = [];
     const pictureOf = (id: Id): string => path.join(dataDir, 'pictures', id);
     /** A commit that nobody has any more would be refused, and says nothing anyway. */
@@ -240,6 +240,7 @@ export const createDeparting = ({ core, git, sessions, jobs, releases, steps, bu
       read.departing(
         project.id,
         {
+          to: newMain,
           at,
           handoffs: handoffs(read, project.id, at),
           accountKeyOf,

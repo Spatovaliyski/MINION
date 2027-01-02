@@ -1,7 +1,8 @@
-import { isOwnersRole, LEAD_ROLE, TASK_BRIEF_MAX_CHARS, type Id, type ProjectView, type Role, type TaskKind, type TaskView } from '@orc/contracts';
+import { isOwnersRole, LEAD_ROLE, TASK_BRIEF_MAX_CHARS, THIS_COMPUTER, type Id, type ProjectView, type Role, type TaskKind, type TaskView } from '@orc/contracts';
 import { ModelMenu } from 'components/ModelMenu';
 import { PictureButton } from 'components/PictureButton';
 import { PictureThumbnails } from 'components/PictureThumbnails';
+import { PlaceSelect } from 'components/PlaceSelect';
 import { ReviewSwitch } from 'components/ReviewSwitch';
 import { Button } from 'components/ui/Button';
 import { Dialog } from 'components/ui/Dialog';
@@ -76,6 +77,9 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
   const [pickedReview, setPickedReview] = React.useState<boolean | null>(null);
   const leadReviews = pickedReview ?? project.leadReviews;
   const isOwners = isOwnersRole(role);
+  const [pickedPlace, setPickedPlace] = React.useState<Id | null>(null);
+  // As with the model: a helper can go while this is open.
+  const place = pickedPlace !== null && project.helpers && (pickedPlace === THIS_COMPUTER || project.helpers.some(({ machineId }) => machineId === pickedPlace)) ? pickedPlace : null;
   // Work that is merged holds nothing up, and a cancelled task would hold it up for ever. An accepted
   // report doesn't either, but it can still be passed on.
   const candidates = tasks.filter(task => !isOver(task) || task.state === 'accepted');
@@ -99,6 +103,7 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
       effort: effort || undefined,
       leadReviews: isOwners || leadReviews === project.leadReviews ? undefined : leadReviews,
       backlog,
+      runsOn: place ?? undefined,
       ...attachedOf(pictures),
     });
     if (!created) return;
@@ -220,6 +225,7 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
           value={acceptance.text}
           onChange={event => acceptance.setDraft(event.target.value)}
         />
+        <PlaceSelect project={project} value={place} onChange={setPickedPlace} />
         {/* What a role that reports to the owner hands in goes to them anyway. */}
         {!isOwners && <ReviewSwitch project={project} kind={kind} checked={leadReviews} saved={project.leadReviews} onChange={setPickedReview} />}
         {candidates.length > 0 && (

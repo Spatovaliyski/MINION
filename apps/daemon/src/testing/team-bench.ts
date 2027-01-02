@@ -24,7 +24,7 @@ export interface TeamBench extends Bench {
   tasks(projectId?: Id): TaskRecord[];
   task(id: Id): TaskRecord;
   /** Makes a task the way the owner does. Default: for the backend role. */
-  addTask(input?: Partial<Omit<NewTask, 'id' | 'createdAt' | 'model' | 'effort' | 'leadReviews' | 'pictures'>> & { model?: string; effort?: string; leadReviews?: boolean; pictures?: string[]; video?: NewVideo }): Promise<Id>;
+  addTask(input?: Partial<Omit<NewTask, 'id' | 'createdAt' | 'model' | 'effort' | 'leadReviews' | 'runsOn' | 'pictures'>> & { model?: string; runsOn?: Id; effort?: string; leadReviews?: boolean; pictures?: string[]; video?: NewVideo }): Promise<Id>;
   /** Gives a role these accounts, the preferred one first, each with its model and effort. */
   bind(role: string, bindings: [Id, ModelChoice, effort?: string][], projectId?: Id): Promise<void>;
   inState(id: Id, ...states: TaskState[]): Promise<TaskRecord>;

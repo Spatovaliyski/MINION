@@ -16,6 +16,7 @@ import {
   type Candidate,
   type HelperState,
   type Offer,
+  type ProjectPlace,
   type QuotaReading,
   type ScheduleResult,
   type SchedulerInput,
@@ -561,10 +562,11 @@ const change = (id: string, patch: Partial<Candidate> = {}): Candidate => task(i
 const report = (id: string, patch: Partial<Candidate> = {}): Candidate => task(id, { kind: 'report', role: 'researcher', access: 'read', ...patch });
 /** Where each runs. */
 const places = (results: ScheduleResult[]): (string | WaitCode[])[] => results.map(result => (result.kind === 'run' ? (result.machineId ?? 'here') : result.reasons.map(r => r.code)));
+const ROOM = { lead: { total: 1, inUse: 0, advisers: 0 }, worker: { total: 5, inUse: 0 } };
 const FULL = { lead: { total: 1, inUse: 0, advisers: 0 }, worker: { total: 1, inUse: 1 } };
 
 describe('helpers', () => {
-  it('fills the slots of this computer first and then those of every helper, each with its kinds of work', () => {
+  it('spreads the work over this computer and every helper, each with its kinds of work', () => {
     const helpers = {
       mac: helper('Mac', { reports: false, roles: ['coder'], free: 2 }),
       mini: helper('Mini', { reports: true, roles: [], free: 3 }),
@@ -574,9 +576,9 @@ describe('helpers', () => {
     const many = (make: typeof change, name: string, count: number, patch: Partial<Candidate> = {}) => Array.from({ length: count }, (_, i) => make(`${name}${i}`, { createdAt: i + 1, ...patch }));
     const candidates = [task('first', { createdAt: 0, kind: 'change', role: 'coder' }), ...many(change, 'c', 3), ...many(report, 'r', 4), ...many(change, 't', 2, { role: 'tester' }), ...many(change, 'd', 1, { role: 'designer' })];
     const results = run(candidates, lent(helpers));
-    expect(places(results)).toEqual(['here', 'mac', 'mac', ['slots'], 'mini', 'mini', 'mini', ['slots'], 'old', ['slots'], ['slots']]);
-    expect(results[0]).not.toHaveProperty('machineId');
-    expect(results[1]).toEqual({ kind: 'run', lane: 'worker', id: 'c0', accountId: 'a', machineId: 'mac' });
+    expect(places(results)).toEqual(['mac', 'here', 'mac', ['slots'], 'mini', 'mini', 'mini', ['slots'], 'old', ['slots'], ['slots']]);
+    expect(results[1]).not.toHaveProperty('machineId');
+    expect(results[0]).toEqual({ kind: 'run', lane: 'worker', id: 'first', accountId: 'a', machineId: 'mac' });
   });
 
   it('gives work to the helper with the most room', () => {
@@ -620,7 +622,7 @@ describe('helpers', () => {
     const idle = { mini: helper('Mini', { foreign: true }) };
     expect(waits({ mac: helper('Mac', { free: 1 }), ...idle })).toBe('mac');
     expect(waits(idle)).toMatchObject([{ code: 'machine_offline', machineId: 'mac' }]);
-    expect(waits({ mac: helper('Mac', { mode: 'checks' }), ...idle })).toMatchObject([{ code: 'machine_offline', machineId: 'mac', text: "Mac doesn't take this work now" }]);
+    expect(waits({ mac: helper('Mac', { mode: 'checks' }), ...idle })).toMatchObject([{ code: 'machine_offline', machineId: 'mac', text: 'Waits for Mac: it takes only checks' }]);
     expect(waits({ mac: helper('Mac', { free: 0 }), ...idle })).toMatchObject([{ code: 'slots', machineId: 'mac', text: 'Mac is busy' }]);
     for (const accounts of [new Map(), new Map([['a', account({ signedIn: false })]])]) {
       expect(waits({ mac: helper('Mac', {}, accounts), ...idle })).toEqual([{ code: 'machine_account', text: 'No account of this role is signed in on Mac', until: null, machineId: 'mac' }]);
@@ -637,7 +639,7 @@ describe('helpers', () => {
     expect(places([only(change('t', { makers: ['mac'] }), lent({ mac }))])).toEqual(['mac']);
     expect(places([only(change('t', { makers: ['mac', 'gone'] }), lent({ mac }))])).toEqual([['machine_lost']]);
     // Once the owner has taken it over, it is like any other.
-    expect(places([only(change('t'), lent({ mac }))])).toEqual(['here']);
+    expect(places([only(change('t'), lent({ mac }, { slots: ROOM }))])).toEqual(['here']);
   });
 
   it('looks again when the first computer may be free, and shows what is in the way here', () => {
@@ -651,6 +653,82 @@ describe('helpers', () => {
     const projects = new Map([['p1', { turnsLeft: 9, capResetsAt: null, workersRunning: 0, helpers: ['mac'], block }]]);
     const results = run([lead(), report('r'), task('t', { isOff: true }), task('other', { projectId: 'p2' })], lent({ mac: helper('Mac') }, { projects: new Map([...projects, ...usage({ p2: 0 })]) }));
     expect(places(results)).toEqual([['handover'], ['handover'], ['handover'], 'here']);
+  });
+});
+
+describe('where a task was chosen to run', () => {
+  const two = { mac: helper('MBP'), mini: helper('Mini') };
+  /** Of a project with this choice. */
+  const chosen = (runsOn: ProjectPlace, helpers: Record<string, HelperState> = two, patch: Partial<SchedulerInput> = {}): Partial<SchedulerInput> => {
+    const input = lent(helpers, { slots: ROOM, ...patch });
+    return { ...input, projects: new Map([['p1', { ...input.projects!.get('p1')!, helpers: ['mac', 'mini'], runsOn }]]) };
+  };
+  const textOf = (candidate: Candidate, patch: Partial<SchedulerInput>) => {
+    const result = only(candidate, patch);
+    return result.kind === 'wait' ? result.reasons.map(({ text }) => text) : result;
+  };
+
+  it('is by itself the computer with the most free slots, and of equals this one', () => {
+    const three = Array.from({ length: 7 }, (_, i) => change(`t${i}`, { createdAt: i }));
+    const slots = { ...ROOM, worker: { total: 3, inUse: 1 } };
+    expect(places(run(three, lent({ mac: helper('Mac', { free: 3 }), mini: helper('Mini', { free: 1 }) }, { slots })))).toEqual(['mac', 'here', 'mac', 'here', 'mac', 'mini', ['slots']]);
+  });
+
+  it('goes on to the next one when the freest has no account for it', () => {
+    expect(places([only(change('t'), lent({ mac: helper('Mac', { free: 8 }, new Map()) }))])).toEqual(['here']);
+  });
+
+  it('keeps a project on this computer, or off it, however many slots are free elsewhere', () => {
+    const tasks = Array.from({ length: 5 }, (_, i) => change(`t${i}`, { createdAt: i }));
+    expect(places(run(tasks, chosen('here', two, { slots: FULL })))).toEqual(Array(5).fill(['slots']));
+    expect(places(run(tasks, chosen('helpers')))).toEqual(['mac', 'mini', 'mac', 'mini', ['slots']]);
+    // That is about tasks. Who plans and talks stays here.
+    expect(places(run([lead(), task('chat', { lane: 'role' })], chosen('helpers', two, { slots: { ...ROOM, lead: { total: 4, inUse: 0, advisers: 0 } } })))).toEqual(['here', 'here']);
+  });
+
+  it('counts for one task before the choice of its project, in both directions', () => {
+    expect(places([only(change('t', { runsOn: 'here' }), chosen('helpers'))])).toEqual(['here']);
+    expect(places([only(change('t', { runsOn: 'mini' }), chosen('here'))])).toEqual(['mini']);
+    expect(places([only(change('t', { runsOn: 'mini' }), lent({ ...two, mac: helper('MBP', { free: 7 }) }, { slots: ROOM }))])).toEqual(['mini']);
+  });
+
+  it('is waited for, by its name and with what is in the way, while others are free', () => {
+    const coder = { runsOn: 'mac', roleTitle: 'Full-Stack Developer' };
+    const waits = (offer: Partial<Offer>, patch: Partial<Candidate> = {}) => textOf(change('t', { ...coder, ...patch }), chosen('auto', { ...two, mac: helper('MBP', offer) }));
+    expect(waits({ free: 0 })).toEqual(['Waits for MBP: it is busy']);
+    expect(waits({ roles: [] })).toEqual(['Waits for MBP: it takes no changes by Full-Stack Developer']);
+    expect(waits({ reports: false }, { kind: 'report' })).toEqual(['Waits for MBP: it takes no reports']);
+    expect(waits({}, { fullAccess: true })).toEqual(['Waits for MBP: it takes no work with full access']);
+    const gone = (why: 'offline' | 'version' | 'checks' | 'off') => only(change('t', coder), chosen('auto', { mini: two.mini }, { away: new Map([['mac', { name: 'MBP', why }]]) }));
+    expect(gone('offline')).toMatchObject({ kind: 'wait', until: null, reasons: [{ code: 'machine_choice', machineId: 'mac', text: 'Waits for MBP: it is not connected' }] });
+    expect(['version', 'checks', 'off'].map(why => (gone(why as 'off') as { reasons: { text: string }[] }).reasons[0]!.text)).toEqual([
+      'Waits for MBP: it has another version of MINION',
+      'Waits for MBP: it takes only checks',
+      'Waits for MBP: it takes no work now',
+    ]);
+  });
+
+  it('says of a project that runs only on helpers what is wrong with each, and when it has none', () => {
+    const away = new Map([['mini', { name: 'Mini', why: 'offline' as const }]]);
+    expect(textOf(change('t'), chosen('helpers', { mac: helper('MBP', { free: 0 }) }, { away }))).toEqual(['Waits for a linked computer: MBP is busy, Mini is not connected']);
+    const none = { slots: ROOM, projects: new Map([['p1', { turnsLeft: 9, capResetsAt: null, workersRunning: 0, runsOn: 'helpers' as const }]]) };
+    expect(only(change('t'), none)).toMatchObject({ reasons: [{ code: 'machine_choice', text: expect.stringContaining('The project settings say where agents work') }] });
+    const one = { ...none, away, projects: new Map([['p1', { ...none.projects.get('p1')!, helpers: ['mini'] }]]) };
+    expect(textOf(change('t'), one)).toEqual(['Waits for Mini: it is not connected']);
+  });
+
+  it('moves no work that has begun somewhere', () => {
+    // Its folder is here, or its conversation.
+    expect(places(run([task('folder'), report('chat', { boundAccountId: 'a' })], chosen('helpers')))).toEqual(['here', 'here']);
+    expect(places([only(change('t', { machineId: 'mac', makers: ['mac'], boundAccountId: 'a' }), chosen('here'))])).toEqual(['mac']);
+    expect(places([only(change('t', { makers: ['mac'] }), chosen('here'))])).toEqual(['mac']);
+  });
+
+  it('never runs unapproved commits here or on a third computer, whatever was chosen', () => {
+    const foreign = { mini: helper('Mini', { foreign: true }) };
+    for (const runsOn of ['here', undefined]) expect(places([only(change('t', { makers: ['mac'], ...(runsOn && { runsOn }) }), chosen('here', foreign))])).toEqual([['machine_lost']]);
+    const lost = only(change('t', { makers: ['mac'], runsOn: 'mac' }), chosen('auto', foreign, { away: new Map([['mac', { name: 'MBP', why: 'offline' }]]) }));
+    expect(lost).toMatchObject({ kind: 'wait', reasons: [{ code: 'machine_lost', text: expect.stringMatching(/^Waits for MBP: it is not connected\..* only when the owner lets it$/) }] });
   });
 });
 
@@ -895,7 +973,9 @@ describe('schedule, for any input', () => {
     role: fc.constantFrom('coder', 'tester'),
     machineId: fc.option(fc.constantFrom(...machineIds), { nil: undefined, freq: 1 }),
     makers: fc.option(fc.subarray(machineIds), { nil: undefined, freq: 1 }),
+    runsOn: fc.option(fc.constantFrom('here', ...machineIds), { nil: undefined, freq: 1 }),
   });
+  const anyChoice = fc.constantFrom('auto' as const, 'here' as const, 'helpers' as const);
 
   it('decides the same with helpers that may do nothing as with none', async () => {
     await fc.assert(
@@ -916,16 +996,16 @@ describe('schedule, for any input', () => {
   it('runs work only on a computer that may have it, and never beyond its slots', async () => {
     let there = 0;
     await fc.assert(
-      fc.property(anyInput, anyHelpers, fc.array(anyPlace, { minLength: 14, maxLength: 14 }), fc.subarray(machineIds, { minLength: 3 }), (raw, helpers, about, shared) => {
+      fc.property(anyInput, anyHelpers, fc.array(anyPlace, { minLength: 14, maxLength: 14 }), fc.subarray(machineIds, { minLength: 3 }), anyChoice, (raw, helpers, about, shared, choice) => {
         // The number of turns is set here, for an account as a whole.
         const machines = new Map(
           [...helpers].map(([id, each]) => [id, { ...each, accounts: new Map([...each.accounts].map(([key, a]) => [key, { ...a, maxParallel: raw.accounts.get(key)!.maxParallel }])) }]),
         );
         const candidates = raw.candidates.map((candidate, i): Candidate => {
-          const { kind, role, machineId, makers } = about[i] ?? {};
-          return { ...candidate, ...(candidate.lane === 'worker' && { ...(kind && { kind }), ...(role && { role }), ...(machineId && { machineId }), ...(makers && { makers }) }) };
+          const { kind, role, machineId, makers, runsOn } = about[i] ?? {};
+          return { ...candidate, ...(candidate.lane === 'worker' && { ...(kind && { kind }), ...(role && { role }), ...(machineId && { machineId }), ...(makers && { makers }), ...(runsOn && { runsOn }) }) };
         });
-        const input = { ...raw, candidates, machines, projects: new Map([...raw.projects].map(([id, project]) => [id, { ...project, helpers: shared }])) };
+        const input = { ...raw, candidates, machines, projects: new Map([...raw.projects].map(([id, project]) => [id, { ...project, helpers: shared, runsOn: choice }])) };
         const used = new Map<string, number>();
         const accounts = new Map<string, number>();
         let here = 0;
@@ -941,9 +1021,13 @@ describe('schedule, for any input', () => {
           const binding = c.bindings.find(b => b.accountId === result.accountId);
           if (result.machineId === undefined) {
             expect([c.machineId, c.makers?.length ?? 0]).toEqual([undefined, 0]);
+            // With a folder or a conversation here, it stays.
+            if (c.lane === 'worker' && c.kind !== undefined && c.boundAccountId === null) expect(['auto', 'here']).toContain(c.runsOn ?? choice);
             if (c.lane === 'worker') here++;
             continue;
           }
+          const wanted = c.runsOn ?? choice;
+          expect(['auto', 'helpers', result.machineId].includes(wanted) || c.machineId === result.machineId || c.makers?.includes(result.machineId)).toBe(true);
           there++;
           const { offer, accounts: known } = machines.get(result.machineId)!;
           used.set(result.machineId, (used.get(result.machineId) ?? 0) + 1);

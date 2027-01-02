@@ -154,6 +154,27 @@ describe('the helpers of a project', () => {
     expect(store.read.project('p1')).not.toHaveProperty('helpers');
   });
 
+  it('takes a helper that goes out of every choice, and keeps that of the project so that its tasks can say so', () => {
+    const store = linked('m1', 'm2');
+    const share = (...ids: string[]) => store.tx(w => w.setProjectHelpers('p1', ids.map(machineId => ({ machineId, sendIgnoredFiles: false })), NOW));
+    const choose = (places: Record<string, string>) => store.tx(w => Object.entries(places).forEach(([id, runsOn]) => w.updateTask(id, { runsOn }, NOW)));
+    const chosen = () => [store.read.project('p1')!.runsOn, ...['t1', 't2', 't3'].map(id => store.read.taskView(id)!.runsOn)];
+    store.tx(w => {
+      for (const id of ['t2', 't3']) w.createTask(newTask(id));
+      w.updateProject('p1', { runsOn: 'helpers' });
+    });
+    share('m1', 'm2');
+    choose({ t1: 'm1', t2: 'm2', t3: 'here' });
+    expect(chosen()).toEqual(['helpers', 'm1', 'm2', 'here']);
+    share('m2');
+    expect(chosen()).toEqual(['helpers', undefined, 'm2', 'here']);
+    store.tx(w => w.revokeMachine('m2', 'unlinked', NOW));
+    expect(chosen()).toEqual(['helpers', undefined, undefined, 'here']);
+    expect(projectViewSchema.parse(store.read.projectView('p1')).runsOn).toBe('helpers');
+    store.tx(w => w.archiveProject('p1', NOW));
+    expect(store.read.project('p1')!.runsOn).toBe('auto');
+  });
+
   it('has every helper delete a project that another computer decides about now', () => {
     const store = linked('m1', 'm2');
     store.tx(w => w.setProjectHelpers('p1', ['m1', 'm2'].map(machineId => ({ machineId, sendIgnoredFiles: true })), NOW));
@@ -338,6 +359,24 @@ describe('what the scheduler gets to know', () => {
     expect(rest).not.toHaveProperty('machines');
     expect(projects.get('p1')).toEqual({ turnsLeft: 30, capResetsAt: null, workersRunning: 0 });
     for (const key of ['kind', 'role', 'machineId', 'makers']) expect(candidates[0]).not.toHaveProperty(key);
+  });
+
+  it('tells what was chosen, also where no helper is left to wait for, and why those that are away can do nothing', () => {
+    const store = linked('m1', 'm2', 'm3');
+    share(store, 'm1');
+    store.tx(w => {
+      w.updateTask('t1', { runsOn: 'm1' }, NOW);
+      w.revokeMachine('m3', 'unlinked', NOW);
+    });
+    const now = store.read.schedulerInput(NOW, { leadSlots: 2, workerSlots: 3, resourceBlock: null, away: new Map([['m1', 'version']]) });
+    expect(now.candidates[0]).toMatchObject({ kind: 'change', role: 'coder', roleTitle: 'Coder', runsOn: 'm1' });
+    expect([...now.away!].map(([id, { why }]) => [id, why])).toEqual([['m1', 'version'], ['m2', 'offline']]);
+    store.tx(w => w.updateProject('p1', { runsOn: 'helpers' }));
+    share(store);
+    const { candidates, projects } = input(store);
+    expect(projects.get('p1')).toMatchObject({ runsOn: 'helpers' });
+    expect(candidates[0]).toMatchObject({ kind: 'change' });
+    expect(candidates[0]).not.toHaveProperty('runsOn');
   });
 
   it('joins the accounts of a helper with those here by their sign-in, and counts the worse of both', () => {

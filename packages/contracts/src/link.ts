@@ -317,6 +317,15 @@ export const findAnswerSchema = z.strictObject({
 /** The checks that a helper may run for a project where the owner chose none. Quick ones that come out alike on every system. */
 export const DEFAULT_HELPER_GATES: readonly string[] = ['typecheck', 'boundaries'];
 
+/** A task's own choice to run on this computer. Any other value is the id of a helper. */
+export const THIS_COMPUTER = 'here';
+/**
+ * Where the agents of a project work on tasks. auto: where the most worker slots are free. here: only on this computer. helpers: only
+ * on linked ones. It gives no helper more than its owner lends, and says nothing about chats and checks.
+ */
+export const projectPlaceSchema = z.enum(['auto', THIS_COMPUTER, 'helpers']);
+export type ProjectPlace = z.infer<typeof projectPlaceSchema>;
+
 export const projectHelperSchema = z.strictObject({
   machineId: idSchema,
   /** Also ignored files such as `.env`, see `ProjectView.copyFiles`. Off unless the owner turns it on for this project and helper. */

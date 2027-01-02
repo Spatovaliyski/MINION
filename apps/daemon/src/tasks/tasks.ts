@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { OrcError, taskAddress, type AgentAddress, type DiffPage, type GatesPort, type Id, type MessageView, type Ms, type PictureView, type NewTask, type ProjectRecord, type ReviewFlag, type SessionRecord, type TaskRecord, type Writer } from '@orc/contracts';
+import { OrcError, taskAddress, THIS_COMPUTER, type AgentAddress, type DiffPage, type GatesPort, type Id, type MessageView, type Ms, type PictureView, type NewTask, type ProjectRecord, type ReviewFlag, type SessionRecord, type TaskRecord, type Writer } from '@orc/contracts';
 import { taskChangedMessage } from '@orc/core';
 import { asideOf, type Git } from '@orc/git';
 import type { Brain } from '../brain/brain.ts';
@@ -19,6 +19,7 @@ import { createChanges, type PageOptions } from './changes.ts';
 import { createClosing, type Closing } from './close.ts';
 import { createHolds, releaseHold } from './holds.ts';
 import { needChoice, needEffort } from './models.ts';
+import { choosePlace, needPlace } from './place.ts';
 import { openSession, post } from './post.ts';
 import { requireNewest } from './reports.ts';
 import { createQuestions, type Questions } from './questions.ts';
@@ -44,6 +45,8 @@ export interface TaskChange {
   leadReviews?: boolean | undefined;
   /** Into the backlog or out of it. */
   backlog?: boolean | undefined;
+  /** THIS_COMPUTER or a helper of the project. Null: as the project. */
+  runsOn?: Id | null | undefined;
 }
 
 export interface Tasks {
@@ -142,6 +145,7 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     const { leadReviews } = task;
     // First, because the database refuses an empty one in words that help nobody.
     if (task.effort !== undefined && task.effort !== null) needEffort(w, task.projectId, task.role, task.effort);
+    if (task.runsOn != null) needPlace(w, task.projectId, task.runsOn);
     w.createTask({ id, ...task, ...(leadReviews != null && { leadReviews: ownChoice(w, task.projectId, leadReviews) }), createdAt: at });
     if (task.model) needChoice(w, task.projectId, task.role, task.model);
     emitTask(w, id, at, 'task.created');
@@ -167,7 +171,7 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     tellLead(w, newId, { key: `backlog:${id}:${newId()}`, task, body: [body, ...(isGoalOver ? [over] : [])].join('\n'), badge: 'update', wakes: isGoalOver }, at);
   };
 
-  const update: Tasks['update'] = (w, id, { priority, dependsOn, brief, acceptance, model, effort, leadReviews, backlog }, by, at) => {
+  const update: Tasks['update'] = (w, id, { priority, dependsOn, brief, acceptance, model, effort, leadReviews, backlog, runsOn }, by, at) => {
     const task = needTask(w, id);
     if (isOver(task)) throw new OrcError('conflict', `This task is already ${task.state}`);
     const changed = { ...(brief !== undefined && brief !== task.brief && { brief }), ...(acceptance !== undefined && acceptance !== task.acceptance && { acceptance }) };
@@ -186,6 +190,7 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     // As with a message: what was submitted answers the old text.
     if (isChanged && by === 'owner' && task.state === 'review') review.sendBack(w, id, 'owner', at);
     if (leadReviews !== undefined) passReviews(w, [id], () => w.updateTask(id, { leadReviews: ownChoice(w, task.projectId, leadReviews) }, at), at);
+    if (runsOn !== undefined) choosePlace(w, id, runsOn, at);
     if (backlog !== undefined && backlog !== task.backlog) park(w, task, backlog, by, at);
     emitTask(w, id, at);
   };
@@ -350,13 +355,13 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     handlers: {
       ...holds.handlers,
       ...questions.handlers,
-      createTask: ({ params: { id: projectId }, body: { kind, priority, dependsOn, model, leadReviews, backlog, pictures: uploads, video, ...body } }, { arrivedAt }) => {
+      createTask: ({ params: { id: projectId }, body: { kind, priority, dependsOn, model, leadReviews, backlog, runsOn, pictures: uploads, video, ...body } }, { arrivedAt }) => {
         needMainProject(store.read, projectId);
         requireStricter(store.read, projectId, leadReviews, arrivedAt);
         const kept = pictures.keep(projectId, uploads, video);
         try {
           const id = store.tx(w =>
-            create(w, { projectId, ...body, ...(kind !== undefined && { kind }), ...(priority !== undefined && { priority }), ...(dependsOn !== undefined && { dependsOn }), ...(model !== undefined && { model }), ...(leadReviews !== undefined && { leadReviews }), ...(backlog && { backlog }), ...(kept.length > 0 && { pictures: kept }) }, clock()),
+            create(w, { projectId, ...body, ...(kind !== undefined && { kind }), ...(priority !== undefined && { priority }), ...(dependsOn !== undefined && { dependsOn }), ...(model !== undefined && { model }), ...(leadReviews !== undefined && { leadReviews }), ...(backlog && { backlog }), ...(runsOn !== undefined && { runsOn }), ...(kept.length > 0 && { pictures: kept }) }, clock()),
           );
           return view(id);
         } finally {
@@ -401,7 +406,8 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
           if (!task.fromHelper || task.headSha === null || !isWaiting) throw new OrcError('conflict', 'This task does not wait for another computer');
           if (task.headSha !== headSha) throw new OrcError('stale', 'There are newer commits than the one you looked at');
           release(w, id, at);
-          w.updateTask(id, { fromHelper: false }, at);
+          // Whatever was chosen before: the owner has just said where.
+          w.updateTask(id, { fromHelper: false, runsOn: THIS_COMPUTER }, at);
           emitTask(w, id, at);
           tellLead(w, newId, { key: `continued:${id}:${headSha}`, task, body: `The owner has looked at the commits of task ${id} that came from another computer and lets it go on here.`, badge: 'update', wakes: false }, at);
         });

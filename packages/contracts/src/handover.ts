@@ -27,7 +27,7 @@ import {
 import { storedEventSchema } from './events.ts';
 import { projectConfigSchema, reviewFlagSchema } from './gates.ts';
 import { handoffSchema } from './handoff.ts';
-import { accountKeySchema } from './link.ts';
+import { accountKeySchema, THIS_COMPUTER } from './link.ts';
 import { NOTE_MAX_CHARS, noteTextSchema } from './memory.ts';
 import { effortChoiceSchema, modelChoiceSchema, turnSetupSchema } from './models.ts';
 import { pictureTypeSchema } from './pictures.ts';
@@ -81,6 +81,8 @@ export const handoverRowSchema = z.discriminatedUnion('row', [
     maxTurnsPerHour: z.number().int().min(1).max(1000),
     rules: z.string().max(20_000),
     helperGates: z.array(z.string().max(40)).max(20).nullable(),
+    /** Linked computers stay behind, so "only on those" does too. */
+    runsOn: z.literal(THIS_COMPUTER).optional(),
     doneGoalId: idSchema.nullable(),
     createdAt: msSchema,
   }),
@@ -110,6 +112,8 @@ export const handoverRowSchema = z.discriminatedUnion('row', [
     leadReviews: z.boolean().nullable(),
     backlog: z.literal(true).optional(),
     clearedAt: msSchema.optional(),
+    /** It was to run on the new main. Any other choice stays behind. */
+    runsOn: z.literal(THIS_COMPUTER).optional(),
     correctivePasses: count,
     errorCount: count,
     nudges: count,

@@ -45,7 +45,7 @@ export const projectsTable = defineTable<ProjectRecord>(
   'projects',
   [
     'id', 'name', 'rootPath', 'baseBranch', 'mode', 'mergePolicy', 'pushPolicy', 'leadReviews', 'freshReview', 'approvalMode', 'agentTodos', 'maxTurnsPerHour', 'leadPausedReason',
-    'leadWait', 'leadNotBefore', 'config', 'rules', 'copyFiles', 'mainState', 'mainMachineId', 'mainEpoch', 'helperGates', 'createdAt', 'archivedAt',
+    'leadWait', 'leadNotBefore', 'config', 'rules', 'copyFiles', 'mainState', 'mainMachineId', 'mainEpoch', 'helperGates', 'runsOn', 'createdAt', 'archivedAt',
   ],
   { json: ['leadWait', 'config', 'copyFiles', 'helperGates'], bool: ['leadReviews', 'freshReview', 'agentTodos'] },
 );
@@ -66,7 +66,7 @@ export const tasksTable = defineTable<Omit<TaskRecord, 'dependsOn' | 'makers'>>(
   [
     'id', 'projectId', 'role', 'kind', 'title', 'brief', 'acceptance', 'state', 'stateSince', 'priority', 'backlog', 'clearedAt', 'model', 'effort', 'planAfter', 'leadReviews', 'mayPush', 'correctivePasses',
     'errorCount', 'nudges', 'interruptions', 'mergeRecorded', 'notBefore', 'branch', 'worktree', 'baseSha', 'headSha', 'submission', 'mergeSha',
-    'mergeBaseSha', 'stackSha', 'stackBaseSha', 'stackTopSha', 'setbacks', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'machineId', 'runEpoch', 'fromHelper', 'mergeYes', 'takesBack', 'conflicts', 'facts', 'conflict', 'bringing', 'createdAt', 'updatedAt',
+    'mergeBaseSha', 'stackSha', 'stackBaseSha', 'stackTopSha', 'setbacks', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'machineId', 'runsOn', 'runEpoch', 'fromHelper', 'mergeYes', 'takesBack', 'conflicts', 'facts', 'conflict', 'bringing', 'createdAt', 'updatedAt',
   ],
   { json: ['submission', 'setbacks', 'flags', 'handoff', 'wait', 'mergeYes', 'facts', 'conflict'], bool: ['mergeRecorded', 'planAfter', 'leadReviews', 'mayPush', 'fromHelper', 'backlog'] },
 );
@@ -333,6 +333,7 @@ export const projectViewOf = (p: ProjectRow): ProjectView => ({
   ...((p.mainState !== 'here' || p.mainEpoch > 1) && { main: { state: p.mainState, machineId: p.mainMachineId, epoch: p.mainEpoch } }),
   ...(p.helpers.length > 0 && { helpers: p.helpers }),
   ...(p.helperGates && { helperGates: p.helperGates }),
+  ...(p.runsOn !== 'auto' && { runsOn: p.runsOn }),
 });
 
 export const accountViewOf = (
@@ -394,6 +395,7 @@ export const taskViewOf = (t: TaskRow): TaskView => ({
   lastError: t.lastError,
   usage: t.usage,
   ...(t.machineId !== null && { machineId: t.machineId }),
+  ...(t.runsOn !== null && { runsOn: t.runsOn }),
   ...(t.makers.length > 0 && { makers: t.makers }),
   ...(t.mergeYes !== null && { mergeYes: t.mergeYes }),
   ...(t.takesBack !== null && { takesBack: t.takesBack }),

@@ -2,6 +2,7 @@ import {
   DEFAULT_MAX_PARALLEL,
   LEAD_ROLE,
   OrcError,
+  THIS_COMPUTER,
   type AccountRecord,
   type AgentAddress,
   type Arrival,
@@ -56,15 +57,15 @@ interface Leaving {
   account(id: Id): AccountRecord | null;
 }
 
-export const readDeparting = (sql: Sql, { project, roles, account }: Leaving, { at, handoffs, accountKeyOf, hasPicture, hasLog }: Departure, each: (row: HandoverRow) => void): void => {
+export const readDeparting = (sql: Sql, { project, roles, account }: Leaving, { to, at, handoffs, accountKeyOf, hasPicture, hasLog }: Departure, each: (row: HandoverRow) => void): void => {
   const projectId = project.id;
   /** In the order they were stored, which is what lists and transcripts go by. */
   const visit = <R>(table: Table<R>, condition: string, take: (row: R & Record<string, unknown>) => void, more = ''): void =>
     sql.each(`SELECT ${table.select('x')}${more} FROM ${table.name} x WHERE ${condition} ORDER BY x.rowid`, { projectId }, row => take(table.decode(row) as R & Record<string, unknown>));
   const inProject = 'x.project_id = @projectId';
 
-  const { id, name, baseBranch, mode, mergePolicy, pushPolicy, approvalMode, copyFiles, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, doneGoalId, createdAt } = project;
-  each({ row: 'project', id, name, baseBranch, mode, mergePolicy, pushPolicy, approvalMode, copyFiles, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, doneGoalId, createdAt });
+  const { id, name, baseBranch, mode, mergePolicy, pushPolicy, approvalMode, copyFiles, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, runsOn, doneGoalId, createdAt } = project;
+  each({ row: 'project', id, name, baseBranch, mode, mergePolicy, pushPolicy, approvalMode, copyFiles, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, ...(runsOn === THIS_COMPUTER && { runsOn }), doneGoalId, createdAt });
   for (const { projectId: _, bindings, ...role } of roles) {
     each({
       row: 'role',
@@ -97,6 +98,7 @@ export const readDeparting = (sql: Sql, { project, roles, account }: Leaving, { 
       leadReviews: t.leadReviews,
       ...(t.backlog && { backlog: true as const }),
       ...(t.clearedAt !== null && { clearedAt: t.clearedAt }),
+      ...(t.runsOn === to && { runsOn: THIS_COMPUTER }),
       correctivePasses: t.correctivePasses,
       errorCount: t.errorCount,
       nudges: t.nudges,
@@ -290,9 +292,9 @@ export const storeArrived = (sql: Sql, rows: Iterable<HandoverRow>, arrival: Arr
     if (row.row !== 'task') addDependencies();
     switch (row.row) {
       case 'project': {
-        const { baseBranch, mode, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, createdAt, doneGoalId } = row;
+        const { baseBranch, mode, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, runsOn, createdAt, doneGoalId } = row;
         projectsTable.insert(sql, {
-          id: projectId, name, rootPath, baseBranch, mode, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, config, createdAt, copyFiles: [],
+          id: projectId, name, rootPath, baseBranch, mode, leadReviews, agentTodos, maxTurnsPerHour, rules, helperGates, ...(runsOn && { runsOn }), config, createdAt, copyFiles: [],
           mergePolicy: 'manual', pushPolicy: 'ask', approvalMode: 'ask', mainState: 'arrived', mainMachineId: machineId, mainEpoch: epoch,
         });
         sql.run('UPDATE projects SET done_goal_id = @doneGoalId WHERE id = @projectId', { projectId, doneGoalId });

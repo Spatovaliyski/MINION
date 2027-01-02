@@ -1,4 +1,4 @@
-import { APP_NAME, type Sha, type TaskView } from '@orc/contracts';
+import { APP_NAME, THIS_COMPUTER, type Sha, type TaskView } from '@orc/contracts';
 import { Button } from 'components/ui/Button';
 import { Dialog } from 'components/ui/Dialog';
 import { useEnvironment } from 'hooks/useEnvironment';
@@ -21,6 +21,8 @@ export function LeftBehind({ task, shownSha, isOutdated, onLook, onStale }: Left
   const [isAsking, setIsAsking] = React.useState(false);
   const makers = task.makers ?? [];
   const names = makers.length === 0 ? nameOf(task.wait.find(({ code }) => code === 'machine_lost')?.machineId) : makers.map(nameOf).join(', ');
+  // It doesn't go on with any other one then.
+  const chosen = task.runsOn === THIS_COMPUTER ? undefined : task.runsOn;
   const look = () => {
     setIsAsking(false);
     onLook();
@@ -30,7 +32,7 @@ export function LeftBehind({ task, shownSha, isOutdated, onLook, onStale }: Left
     <section className={cssClasses.left} aria-label={t('linked.task.left.title', { names })}>
       <p className={cssClasses.title}>{t('linked.task.left.title', { names })}</p>
       <p>{t('linked.task.left.why')}</p>
-      <p>{t('linked.task.left.next', { names })}</p>
+      <p>{chosen === undefined ? t('linked.task.left.next', { names }) : t('linked.task.left.next_chosen', { name: nameOf(chosen) })}</p>
       {isLocal === false && <p>{t('mainComputer.only_pc', { app: APP_NAME })}</p>}
       <div className={cssClasses.actions}>
         <Button onClick={look}>{t('linked.task.left.look')}</Button>

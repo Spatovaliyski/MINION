@@ -113,7 +113,7 @@ function ProjectSettings({ data }: { data: ProjectData }) {
           </>
         )}
         {LINK_ENABLED && <MainComputer titleId="main" project={project} isLocal={isLocal} />}
-        {LINK_ENABLED && canDecide && <Helpers titleId="helpers" project={project} config={config} isLocal={isLocal} busy={busy} onSave={setHelpers} />}
+        {LINK_ENABLED && canDecide && <Helpers titleId="helpers" project={project} config={config} isLocal={isLocal} busy={busy} onSave={setHelpers} onPlace={runsOn => update({ runsOn })} />}
         {canDecide && <Access titleId="access" project={project} isLocal={isLocal} busy={busy} onCopyFiles={setCopyFiles} />}
         <Tokens titleId="tokens" data={data} />
         {canRemove && <Remove titleId="remove" project={project} />}

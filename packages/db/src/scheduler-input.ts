@@ -14,6 +14,7 @@ import {
   shownMachineNames,
   type AccountRecord,
   type AccountState,
+  type AwayReason,
   type Candidate,
   type HelperState,
   type HoldRecord,
@@ -205,9 +206,14 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
   const linked = sources.machines();
   const names = shownMachineNames(linked.toSorted((a, b) => a.pairedAt - b.pairedAt));
   const machines = new Map<Id, HelperState>();
+  const away = new Map<Id, { name: string; why: AwayReason }>();
   for (const { id, revokedAt } of linked) {
+    if (revokedAt !== null) continue;
     const offer = machine.helpers?.get(id);
-    if (!offer || revokedAt !== null) continue;
+    if (!offer) {
+      away.set(id, { name: names.get(id) ?? id, why: machine.away?.get(id) ?? 'offline' });
+      continue;
+    }
     const there = new Map(sources.machineAccounts(id).map(account => [account.accountKey, account]));
     const usable = new Map<Id, AccountState>();
     for (const account of accountRows) {
@@ -268,6 +274,7 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
           capResetsAt: next ? next.startedAt + HOUR : null,
           workersRunning: workerSlots.projects.get(project.id) ?? 0,
           ...(project.helpers.length > 0 && { helpers: project.helpers.map(({ machineId }) => machineId) }),
+          ...(project.runsOn !== 'auto' && { runsOn: project.runsOn }),
           ...(block && { block }),
         },
       ];
@@ -277,7 +284,7 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
   const roleKey = (row: { projectId: Id; role: string }): string => `${row.projectId}/${row.role}`;
   const roles = new Map(
     sql
-      .all<Pick<Candidate, 'projectId' | 'access'> & { role: string; active: 0 | 1 }>('SELECT project_id AS projectId, name AS role, access, active FROM roles')
+      .all<Pick<Candidate, 'projectId' | 'access'> & { role: string; title: string; active: 0 | 1 }>('SELECT project_id AS projectId, name AS role, title, access, active FROM roles')
       .map(row => [roleKey(row), row]),
   );
   const bindings = groupBy(
@@ -371,8 +378,10 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
     const role = roles.get(roleKey(task));
     const makers = task.fromHelper && !(task.headSha !== null && sources.isApproved(task.id, task.headSha)) ? task.makers : [];
     const isThere = task.machineId !== null || makers.length > 0;
+    /** Somebody chose, so it has to wait where nothing can take it, instead of starting here. */
+    const isChosen = task.runsOn !== null || project?.runsOn === 'helpers';
     // A folder that is here may have changes nobody has committed, so its task stays with it.
-    const canGo = isThere || (project !== undefined && project.helpers.length > 0 && (task.kind === 'report' || task.worktree === null));
+    const canGo = isThere || (project !== undefined && (project.helpers.length > 0 || isChosen) && (task.kind === 'report' || task.worktree === null));
     candidates.push({
       lane: 'worker',
       id: task.id,
@@ -396,6 +405,8 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
       unmergedDeps: (deps.get(task.id) ?? []).map(({ id, title, state, backlog }) => ({ id, title, state, ...(backlog === 1 && { backlog: true }) })),
       ...(task.backlog && { backlog: true }),
       ...(canGo && { kind: task.kind, role: task.role }),
+      ...(canGo && role && { roleTitle: role.title }),
+      ...(task.runsOn !== null && { runsOn: task.runsOn }),
       ...(task.machineId !== null && { machineId: task.machineId }),
       ...(makers.length > 0 && { makers }),
     });
@@ -416,6 +427,7 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
     projects: caps,
     slots: { lead: { total: machine.leadSlots, inUse: talking?.all ?? 0, advisers: talking?.advisers ?? 0 }, worker: { total: machine.workerSlots, inUse: workersRunning } },
     ...(machines.size > 0 && { machines }),
+    ...(away.size > 0 && { away }),
     resourceBlock: machine.resourceBlock,
     sessionAffinityMs: sources.settings().general.sessionAffinityMinutes * 60_000,
     now,

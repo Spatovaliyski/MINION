@@ -11,6 +11,7 @@ import {
   OrcError,
   type AgentEvent,
   type Approve,
+  type AwayReason,
   type Caller,
   type DoneEvent,
   type Id,
@@ -59,6 +60,8 @@ const GONE: DoneEvent = { type: 'done', outcome: 'interrupted', text: 'The compu
 export interface TasksThere extends Elsewhere {
   /** The helpers that could get a task, for the scheduler. */
   offers(): Map<Id, Offer>;
+  /** Why each of the others could not. */
+  away(): Map<Id, AwayReason>;
   cut(machineId: Id): void;
   ready(machineId: Id): void;
   /** It has said anew what it lends. */
@@ -545,6 +548,17 @@ export const createTasksThere = ({ core, sessions, jobs, sharing, callTool, tool
     return all;
   };
 
+  const away = (): Map<Id, AwayReason> => {
+    const all = new Map<Id, AwayReason>();
+    for (const { id, offer, revokedAt } of read.machines()) {
+      if (revokedAt !== null) continue;
+      const state = isStopped ? 'offline' : sessions.state(id);
+      if (state !== 'connected') all.set(id, state === 'offline' ? 'offline' : 'version');
+      else if (offer?.mode !== 'custom') all.set(id, offer?.mode ?? 'off');
+    }
+    return all;
+  };
+
   /** Why a task can't stay with its helper. Null when it only has to wait. */
   const isLeft = (task: TaskRecord & { machineId: Id }): boolean => {
     const { projectId, machineId, state, kind, role, makers, headSha } = task;
@@ -594,6 +608,7 @@ export const createTasksThere = ({ core, sessions, jobs, sharing, callTool, tool
     workspace,
     providers: { claude: provider, codex: provider },
     offers,
+    away,
 
     cut: machineId => {
       for (const turn of [...turns.values()]) if (turn.ref.machineId === machineId) suspend(turn);

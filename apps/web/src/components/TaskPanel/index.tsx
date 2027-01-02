@@ -49,6 +49,7 @@ import { Checks } from './components/Checks';
 import { History } from './components/History';
 import { LeftBehind } from './components/LeftBehind';
 import { Overview } from './components/Overview';
+import { Place } from './components/Place';
 import { PushSwitch } from './components/PushSwitch';
 import { Workspace } from './components/Workspace';
 import { decidedBy, merge, taskHistory } from './history';
@@ -352,6 +353,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
             onChange={next => void chooseForTask(task.id, next)}
           />
         )}
+        {!over && canDecide && <Place task={task} project={data.project} disabled={connection !== 'online'} />}
         {canAllowPush && <PushSwitch task={task} disabled={connection !== 'online'} />}
         {/* Always present, so a screen reader notices what appears in it. */}
         <div role="status">

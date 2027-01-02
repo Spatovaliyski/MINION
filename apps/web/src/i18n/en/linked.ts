@@ -219,10 +219,13 @@ export default {
     silent: '{{name}} is not reachable. The task starts again on another computer soon.',
     silent_kept_until: '{{name}} is not reachable. If it is not back by {{time}}, the finished part of the work is kept, and the task waits for you.',
     silent_kept: '{{name}} is not reachable. The finished part of the work is kept, and the task will wait for you.',
+    silent_chosen_until: '{{name}} is not reachable. If it is not back by {{time}}, the task starts again from the beginning, and waits for {{name}}.',
+    silent_chosen: '{{name}} is not reachable. The task will start again from the beginning, and waits for {{name}}.',
     left: {
       title: '{{names}} is gone, so this task waits.',
       why: 'The task has work from there that nobody has approved yet. Such work never runs on this computer by itself.',
       next: 'It goes on by itself once {{names}} is back, or once a linked computer is free that may run work nobody has approved yet. Or you let it go on here.',
+      next_chosen: 'It was chosen to run on {{name}}, so it goes on by itself only there. Or you let it go on here.',
       look: 'Look at the changes',
       action: 'Go on here',
       question: 'Go on with this work on this computer?',
@@ -232,6 +235,19 @@ export default {
       stale: 'There is newer work than what you saw, so nothing was started. Look at it, then decide.',
       over: 'The task no longer waits for this.',
     },
+  },
+  /** Where one task runs. */
+  place: {
+    label: 'Runs on',
+    project: {
+      auto: 'As the project: automatic',
+      here: 'As the project: this computer',
+      helpers: 'As the project: linked computers',
+    },
+    waits: 'If {{name}} is busy, offline or does not take such work, the task waits for it.',
+    begun: 'Work on it has begun on {{name}}, so it stays there.',
+    begun_here: 'Work on it has begun on this computer, so it stays here.',
+    to_settings: 'Choose where agents work',
   },
   /** The workstation column. */
   rail: {
@@ -275,7 +291,20 @@ export default {
     stop: {
       title: 'Stop using {{name}} for this project?',
       text: '{{name}} deletes its copy of the project, and what it does for it right now ends.',
+      tasks: 'Tasks that were to run on {{name}} then run like the rest of the project.',
+      last: 'This project runs only on linked computers, and {{name}} is the last one. No task starts then until you choose another place for its agents.',
       action: 'Stop using it',
+    },
+    place: {
+      label: 'Where agents work',
+      auto: 'Automatic',
+      auto_hint: 'A task goes to the computer with the most free workers that takes such work.',
+      here: 'Only this computer',
+      here_hint: 'Linked computers get no tasks of this project.',
+      helpers: 'Only linked computers',
+      helpers_hint: 'No worker of this project starts here. The Manager, chats and the checks before a merge stay on this computer.',
+      begun: 'Work that has begun stays where it is, and a single task can have its own choice.',
+      stuck: 'No linked computer works for this project any more, so none of its tasks starts. Choose another place, or turn on a computer.',
     },
     checks: {
       title: 'Checks that count from linked computers',

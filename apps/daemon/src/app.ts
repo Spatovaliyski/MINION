@@ -239,7 +239,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     const work = createWork(core, git);
     const tasks = createTasks({ core, runner, git, gates, notes, brain, pictures, readConfig, merging, pushing, elsewhere: () => link?.tasks ?? null });
     /** With what linked computers lend. */
-    const allLimits = () => (link ? { ...resources.limits(), helpers: link.tasks.offers() } : resources.limits());
+    const allLimits = () => (link ? { ...resources.limits(), helpers: link.tasks.offers(), away: link.tasks.away() } : resources.limits());
     const lead = createLead({ core, runner, tasks, notes, pictures, brain, readRules: project => readRepoRules(git, project), kick: () => dispatcher.kick(), limits: allLimits });
     /** Leaves a slot for a check that waits for one, or the next agent would always be faster. */
     const agentLimits = () => {
