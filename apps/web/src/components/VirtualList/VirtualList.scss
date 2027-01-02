@@ -11,9 +11,30 @@
   overscroll-behavior: contain;
   // On both sides, so the rows stay in line with what is centred below the list.
   scrollbar-gutter: stable both-edges;
+  // What gets the focus by keyboard is scrolled clear of the fade.
+  scroll-padding-bottom: $list-fade;
+
+  // The rows fade into the page instead of being cut in the middle of a line. It sticks to the end of the view, inside
+  // the list, so that it never covers the scroll bar. It takes no room: at the end it lies on the padding after the last row.
+  &::after {
+    content: '';
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    flex: none;
+    height: $list-fade;
+    margin-top: -$list-fade;
+    background: linear-gradient(to top, $color-surface, transparent);
+    pointer-events: none;
+  }
 
   &:focus-visible {
     outline-offset: -$focus-width;
+
+    // The fade lies over the lower edge of the outline.
+    &::after {
+      border-bottom: $focus-width solid $color-accent;
+    }
   }
 }
 

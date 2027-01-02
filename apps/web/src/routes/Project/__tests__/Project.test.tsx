@@ -195,13 +195,8 @@ it('should give the reason of a stopped turn as its own sentence', async () => {
 });
 
 describe('who reviews', () => {
-  it('should not be chosen in the chat, which still says who approves merges', async () => {
-    const { daemon } = await openApp('/projects/p1');
+  it('should not be chosen in the chat', async () => {
+    await openApp('/projects/p1');
     expect(screen.queryByRole('switch')).toBeNull();
-
-    act(() => daemon.sendEvents(event(11, 'project.updated', { project: project({ mergePolicy: 'lead', leadReviews: false }) })));
-    await settle();
-    // Not "The Manager approves merges", while the owner reviews.
-    expect(screen.getByText(/composer\.policy\.yours/)).toBeTruthy();
   });
 });

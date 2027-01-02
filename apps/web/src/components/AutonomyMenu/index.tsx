@@ -48,7 +48,15 @@ export function AutonomyMenu({ project }: AutonomyMenu.Props) {
             <ChevronDown className={cssClasses.chevron} size={14} strokeWidth={1.75} aria-hidden />
           </>
         }
-        note={[level === null && t('approvals.autonomy.custom.detail'), t(isLocal === false ? 'approvals.autonomy.only_pc' : 'approvals.autonomy.note')].filter(Boolean).join(' ')}
+        note={[
+          level === null && t('approvals.autonomy.custom.detail'),
+          // There is nothing to rely on then, so the daemon asks the owner about each merge.
+          project.config.gates.length === 0 && t('approvals.autonomy.no_gates'),
+          t('approvals.autonomy.note'),
+          isLocal === false && t('approvals.autonomy.only_pc'),
+        ]
+          .filter(Boolean)
+          .join(' ')}
         items={autonomySchema.options.map(option => {
           const OptionIcon = ICONS[option];
           return {
@@ -71,6 +79,6 @@ export function AutonomyMenu({ project }: AutonomyMenu.Props) {
 
 export namespace AutonomyMenu {
   export interface Props {
-    project: Pick<ProjectView, 'id' | 'mode' | 'approvalMode' | 'mergePolicy' | 'leadReviews' | 'freshReview'>;
+    project: Pick<ProjectView, 'id' | 'mode' | 'approvalMode' | 'mergePolicy' | 'leadReviews' | 'freshReview' | 'config'>;
   }
 }

@@ -65,7 +65,8 @@
   }
 }
 
-// Only a sentence about a missing number is too long to stay beside the line. It gets a row of its own.
+// What the agent runs with, and how full the chat is at the far end. A sentence about a missing number can be too long
+// to stay beside it, and gets a row of its own.
 // The panel of the meter opens above this, as wide as this at most.
 .under {
   position: relative;
@@ -75,26 +76,20 @@
   column-gap: $space-sm;
   padding-left: $space-2xs;
   color: $color-ink-muted;
-}
 
-// Who merges, in one line. The approvals menu in the message box says all of it.
-.line {
-  flex: 1 1 10rem;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-}
-
-// Nothing else is beside it in the chat of a worker, so the facts go below it rather than make it wrap.
-.whole {
-  flex: 0 1 auto;
+  // Nothing of it is left to show there.
+  &:has(> .model:only-child) {
+    @include compact {
+      display: none;
+    }
+  }
 }
 
 .model {
   flex: none;
   font-size: $font-sm;
 
-  // The meter and who merges come first there, and the side panel says it too.
+  // Beside the meter a long name would take a second row there, and the side panel says it too.
   @include compact {
     display: none;
   }
