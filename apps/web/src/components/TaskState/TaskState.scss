@@ -5,6 +5,8 @@
   align-items: center;
   gap: $space-xs;
   min-width: 0;
+  // Or the box stays as wide as its words, which then have nowhere to end.
+  max-width: 100%;
   font-size: $font-sm;
   font-weight: $weight-medium;
   white-space: nowrap;
@@ -17,6 +19,13 @@
 
 .icon {
   flex: none;
+}
+
+// Ends in "…" where its line is too short. The title has all of it.
+.word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 // Stands still where the system asks for no motion, as global.scss does for all that moves.

@@ -25,6 +25,12 @@
     padding: $space-xs 0;
     border-bottom: $border-width solid $color-border;
   }
+
+  // A long path or link breaks and leaves the button its place.
+  > li > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 }
 
 .place {

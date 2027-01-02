@@ -67,6 +67,13 @@ describe('TaskState', () => {
     expect(container.firstElementChild!.classList).toContain('iconOnly');
   });
 
+  it('should say the whole word on hover, which a short line may cut off', () => {
+    const { container } = render(<TaskState status="working" label="Read the styles and list the rows that can break" />);
+
+    expect(container.firstElementChild!.getAttribute('title')).toBe('Read the styles and list the rows that can break');
+    expect(screen.getByText('Read the styles and list the rows that can break').className).toBe('word');
+  });
+
   it('should stay under a link that covers its row while the word shows', () => {
     const { container } = render(<TaskState status="needs_you" />);
 

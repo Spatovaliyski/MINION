@@ -54,7 +54,7 @@
   }
 }
 
-// The name takes what the choices and the switch leave.
+// The name takes what the choices and the switch leave, and long choices are cut off before it is.
 .members {
   margin: 0;
   padding: 0;
@@ -62,7 +62,7 @@
 
   @container (min-width: #{$editor-row}) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(3, auto) auto;
+    grid-template-columns: minmax(9em, 1fr) repeat(3, auto) auto;
   }
 }
 

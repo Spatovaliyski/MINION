@@ -45,8 +45,9 @@ h2.heading {
 }
 
 .name {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
+  // Less the icon before it, or a very long name would go below that.
+  max-width: calc(100% - #{$space-xl});
   overflow: hidden;
   color: $color-ink;
   font-weight: $weight-medium;

@@ -67,7 +67,25 @@
   font-variant-numeric: tabular-nums;
 }
 
+// In the narrow chat's grid its words would otherwise go below each other.
+.time {
+  white-space: nowrap;
+}
+
 .whole {
   margin-left: auto;
   color: $color-ink-subtle;
+}
+
+// In a narrow chat the facts of the whole turn go below the step, which needs the line.
+@container (max-width: #{$chat-words}) {
+  .row {
+    display: grid;
+    grid-template-columns: auto minmax(0, max-content) 1fr;
+  }
+
+  .whole {
+    grid-column: 2 / -1;
+    margin-left: 0;
+  }
 }

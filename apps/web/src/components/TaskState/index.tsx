@@ -14,10 +14,10 @@ export function TaskState({ status, label, isIconOnly = false, isMoving = false,
   const word = label ?? t(`task.status.${status}`);
 
   return (
-    <span className={classnames(cssClasses.state, cssClasses[tone], isIconOnly && cssClasses.iconOnly, className)} title={isIconOnly ? word : undefined}>
+    <span className={classnames(cssClasses.state, cssClasses[tone], isIconOnly && cssClasses.iconOnly, className)} title={word}>
       <Icon className={classnames(cssClasses.icon, turns && cssClasses.spin)} size={14} strokeWidth={2} aria-hidden />
       {/* Where only the icon shows, a screen reader still gets the word. */}
-      <span className={isIconOnly ? cssClasses.hidden : undefined}>{word}</span>
+      <span className={isIconOnly ? cssClasses.hidden : cssClasses.word}>{word}</span>
     </span>
   );
 }

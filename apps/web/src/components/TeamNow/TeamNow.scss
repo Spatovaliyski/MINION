@@ -10,6 +10,15 @@
   > * {
     margin-left: 0;
   }
+
+  > [role='status'] {
+    min-width: 0;
+  }
+}
+
+// Wraps in the side panel, and stays on one line where what is around it is one.
+.now .what {
+  white-space: inherit;
 }
 
 .what {

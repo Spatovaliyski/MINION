@@ -157,6 +157,9 @@
 }
 
 .title {
+  // One long word breaks and leaves the close button its place.
+  min-width: 0;
+  overflow-wrap: anywhere;
   // On the title, not the header, whose close button is taller under a finger: one line keeps the
   // header's height, and two still stand clear of the edges.
   padding-block: $space-md;

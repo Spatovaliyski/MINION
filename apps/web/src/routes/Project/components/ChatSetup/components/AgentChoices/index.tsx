@@ -35,6 +35,8 @@ export function AgentChoices({ role, accounts, inColumns = false, disabled, onCh
         hideLabel
         aria-label={t('chatSetup.account_of', { name: role.title })}
         className={cssClasses.choice}
+        // Cut off where it is long, and then read here.
+        title={account?.alias}
         value={account?.id ?? ''}
         disabled={disabled}
         options={[

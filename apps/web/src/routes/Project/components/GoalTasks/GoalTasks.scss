@@ -45,8 +45,11 @@
   white-space: nowrap;
 }
 
+// Wraps between its words before it leaves the title no room.
 .role {
   flex: none;
+  max-width: 50%;
+  overflow-wrap: break-word;
   margin-left: auto;
   padding-left: $space-sm;
   color: $color-ink-muted;

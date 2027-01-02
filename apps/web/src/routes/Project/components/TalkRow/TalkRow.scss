@@ -36,6 +36,9 @@
 
 .who {
   flex: none;
+  // Long names wrap, and what was said keeps some room.
+  max-width: 75%;
+  overflow-wrap: break-word;
   color: $color-ink;
   font-weight: $weight-medium;
 

@@ -47,6 +47,8 @@
 }
 
 .folding {
+  max-width: 100%;
+
   .text {
     padding: 0 $space-sm;
   }
@@ -54,6 +56,26 @@
   @container (max-width: #{$tabs-width}) {
     .input:not(:checked) + .text .label {
       @include visually-hidden;
+    }
+
+    // Where even the one name is too much, it ends in "…" and no tab is pushed out.
+    .option:has(:checked) {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .input:checked + .text {
+      min-width: 0;
+
+      > svg {
+        flex: none;
+      }
+
+      .label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
     }
   }
 
