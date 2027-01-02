@@ -103,6 +103,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+.high,
+.full {
+  font-weight: $weight-medium;
+}
+
+.high {
+  color: $color-warn-ink;
+}
+
+.full {
+  color: $color-danger-ink;
+}
+
 .away {
   color: $color-danger-ink;
   font-weight: $weight-medium;
@@ -112,6 +125,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+// Takes the place of the bar where there is none.
+.wide {
+  grid-column: span 2;
 }
 
 // Native progress, because widths can't be set without inline styles.
