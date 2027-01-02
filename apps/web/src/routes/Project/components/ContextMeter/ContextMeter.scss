@@ -62,10 +62,3 @@
   margin: 0 0 0 auto;
   font-size: $font-sm;
 }
-
-// Where the line and all of this don't fit side by side: the bar and the number do. The button keeps its full name.
-@container (max-width: #{$chat-meter-full}) {
-  .name {
-    display: none;
-  }
-}

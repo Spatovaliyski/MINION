@@ -294,6 +294,8 @@ $transcript-width: 760px;
 $page-max-width: 1920px;
 // The scroll bars of a mouse, see global.scss. A finger gets those of its system, which take no room.
 $scrollbar-size: 10px;
+// Over this height a list fades out at its end, a little more than one line of text. Keep in sync with END_PADDING of VirtualList.
+$list-fade: 32px;
 // Running text stays readable.
 $measure: 72ch;
 // The narrowest that a card of a role or an account gets in a grid.
@@ -349,8 +351,6 @@ $card-foot-height: 36px;
 $card-inset: 10px;
 // Narrower than that, for example beside the workstation at 1440px, board lanes share their place.
 $board-width-all: 1064px;
-// Narrower than that, a chat says how full it is with a bar and a number, without a word.
-$chat-meter-full: 640px;
 // The plan above the message box, beyond which it scrolls. The conversation keeps most of the height.
 $plan-height: 26dvh;
 $plan-height-compact: 20dvh;

@@ -202,16 +202,15 @@ describe('Composer', () => {
 
 describe('what surrounds the composer', () => {
   it.each([
-    [{}, 'ask', 'manual'],
-    [AUTONOMY.lead, 'lead', 'decides'],
-    [AUTONOMY.own, 'own', 'own'],
-    [{ mergePolicy: 'lead', approvalMode: 'auto' }, 'custom', 'lead'],
-    [{ mergePolicy: 'auto', approvalMode: 'full' }, 'custom', 'auto'],
-    [{ ...AUTONOMY.own, config: { found: false, gates: [], hash: null, error: null } }, 'own', 'no_gates'],
-  ] as const)('should always say who may do what (%#)', async (change, level, merging) => {
+    [{}, 'ask'],
+    [AUTONOMY.lead, 'lead'],
+    [AUTONOMY.own, 'own'],
+    [{ mergePolicy: 'lead', approvalMode: 'auto' }, 'custom'],
+    [{ mergePolicy: 'auto', approvalMode: 'full' }, 'custom'],
+  ] as const)('should say who may do what in the toggle, and not again below (%#)', async (change, level) => {
     await setup({ 'GET /api/projects/p1/snapshot': snapshot({ project: project(change as Parameters<typeof project>[0]) }) });
     expect(screen.getByRole('button', { name: /^approvals.autonomy.current/ }).textContent).toBe(`approvals.autonomy.${level}.name`);
-    expect(screen.getByText(`composer.policy.${merging}.`)).toBeTruthy();
+    expect(screen.queryByText(/composer\.policy/)).toBeNull();
   });
 
   it('should write to the task of a worker', async () => {

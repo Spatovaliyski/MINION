@@ -79,16 +79,4 @@ export default {
     usual_model: 'Usual model',
     usual_effort: 'usual effort',
   },
-  policy: {
-    manual: 'You approve every merge',
-    decides: 'The Manager decides about commands and merges. Protected files and dangerous commands still come to you',
-    decides_named: '{{name}} decides about commands and merges. Protected files and dangerous commands still come to you',
-    own: 'Runs and merges without asking. Protected files and dangerous commands still come to you',
-    yours: 'You approve merges, unless you chose otherwise for a task',
-    lead: 'The Manager approves merges',
-    lead_named: '{{name}} approves merges',
-    auto: 'Merges by itself when the checks pass',
-    direct: 'Changes stay in the project folder until you commit them',
-    no_gates: 'You approve every merge, because this project has no checks',
-  },
 };

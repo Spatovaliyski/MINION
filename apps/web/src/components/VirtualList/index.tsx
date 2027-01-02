@@ -9,7 +9,9 @@ const END_THRESHOLD = 48;
 /** Rows left above the view when the next page is asked for. */
 const NEAR_START_ROWS = 10;
 const ROW_GAP = 18;
-const EDGE_PADDING = 20;
+const START_PADDING = 20;
+/** As high as the fade over the end, so that the last row stands clear of it. Keep in sync with `$list-fade`. */
+const END_PADDING = 32;
 const ESTIMATED_ROW_HEIGHT = 72;
 
 /**
@@ -45,8 +47,8 @@ export function VirtualList<T>({ rows, rowKey, renderRow, label, handle, isHeld 
     getItemKey,
     overscan: OVERSCAN,
     gap: ROW_GAP,
-    paddingStart: EDGE_PADDING,
-    paddingEnd: EDGE_PADDING,
+    paddingStart: START_PADDING,
+    paddingEnd: END_PADDING,
     anchorTo: isHeld ? 'start' : 'end',
     followOnAppend: !isHeld,
     scrollEndThreshold: END_THRESHOLD,

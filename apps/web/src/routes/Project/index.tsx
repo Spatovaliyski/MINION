@@ -41,7 +41,6 @@ import { FirstTeam } from './components/FirstTeam';
 import { LiveRow } from './components/LiveRow';
 import { OwnerDock } from './components/OwnerDock';
 import { PastDock } from './components/PastDock';
-import { PolicyLine } from './components/PolicyLine';
 import { Transcript } from './components/Transcript';
 import { Welcome } from './components/Welcome';
 import { WorkLine } from './components/WorkLine';
@@ -260,16 +259,13 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
             taskState={task?.state ?? null}
           />
         )}
-        <div className={cssClasses.under}>
-          {canDecide && (
-            <div className={classnames(cssClasses.line, task && cssClasses.whole)}>
-              <PolicyLine project={data.project} task={task} naming={naming} isDirect={isDirect} />
-            </div>
-          )}
-          {/* Everything else about it is in the side panel. */}
-          {runsWith && <span className={cssClasses.model}>{setupText(runsWith.setup, runsWith.models, t)}</span>}
-          {meter}
-        </div>
+        {(runsWith || meter) && (
+          <div className={cssClasses.under}>
+            {/* Everything else about it is in the side panel. */}
+            {runsWith && <span className={cssClasses.model}>{setupText(runsWith.setup, runsWith.models, t)}</span>}
+            {meter}
+          </div>
+        )}
       </div>
       {isFirst && <FirstTeam project={data.project} roles={data.roles} accounts={accounts} />}
     </div>

@@ -25,6 +25,7 @@ export default {
     own: { name: 'On its own', detail: 'Agents run commands without asking, and work is merged when its checks pass. Lockfiles, packages and test settings still get a separate review.' },
     custom: { name: 'Your own mix', detail: 'You chose approvals and merging one by one in the project settings. One of the choices here replaces both.' },
     note: 'Always yours: protected files, what the checks start, force pushes, releases, and commands that could destroy something outside the project.',
+    no_gates: 'This project has no checks, so you approve every merge, whatever you choose here.',
     only_pc: 'From this device you can only choose "Ask me".',
     confirm: {
       title: 'Let the team work on its own',

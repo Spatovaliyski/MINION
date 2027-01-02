@@ -48,8 +48,14 @@ describe('AutonomyMenu', () => {
     expect(daemon.changes()[1]).toEqual({ call: PUT, body: { level: 'own' } });
   });
 
-  it('should only let a phone take rights away', async () => {
+  it('should say that every merge comes to the owner where there are no checks', async () => {
+    await setup({ ...AUTONOMY.own, config: { found: false, gates: [], hash: null, error: null } });
+    expect(screen.getByText('approvals.autonomy.no_gates approvals.autonomy.note')).toBeTruthy();
+  });
+
+  it('should only let a phone take rights away, and still say what always comes to the owner', async () => {
     await setup(AUTONOMY.lead, { 'GET /api/auth/me': { device: {}, local: false } });
+    expect(screen.getByText('approvals.autonomy.note approvals.autonomy.only_pc')).toBeTruthy();
     expect((['ask', 'lead', 'own'] as const).map(level => choice(level).disabled)).toEqual([false, true, true]);
   });
 
