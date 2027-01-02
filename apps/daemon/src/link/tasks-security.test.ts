@@ -364,6 +364,20 @@ describe('a hostile main', () => {
     await eventually('the token to be over', async () => (await call(0, 'get_task', {})).status === 401);
   });
 
+  it('can put nothing but a short line of plain text in the title that is shown here', async () => {
+    const { mac, main, offer } = await startHelper();
+    const raw = await main('Main', {}, 4);
+    for (const title of ['a\nb', 'a\u202eb', 'a\u001b[31mb', ' ', 'x'.repeat(201), { html: 'x' }]) {
+      const before = errorsOf(raw).length;
+      offer(raw, 'bad', { work: { title } });
+      await eventually('the refusal', async () => errorsOf(raw).length > before);
+      expect(errorsOf(raw).at(-1)).toBe('invalid');
+    }
+    await offer(raw, 'none').heard('job.accepted');
+    await offer(raw, 'markup', { work: { title: '<b onclick="x()">Hi</b>' } }).heard('job.accepted');
+    expect((await mac.browser.call('listLentWork')).running.map(({ title }) => title)).toEqual([null, '<b onclick="x()">Hi</b>']);
+  });
+
   it('gets few of many to-do lists, always the last one, and never a secret', async () => {
     const { mac, main, give } = await startHelper();
     const secret = `sk-ant-api03-${'a1B2'.repeat(20)}`;

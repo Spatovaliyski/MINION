@@ -1,0 +1,36 @@
+@use 'styles/variables' as *;
+
+.page {
+  gap: $space-xl;
+
+  // The top bar has the title there, so nothing else keeps the first group away from it.
+  @include compact {
+    padding-top: $space-lg;
+  }
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > * + * {
+    border-top: $border-width solid $color-border;
+  }
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  color: $color-accent;
+  font-weight: $weight-medium;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}

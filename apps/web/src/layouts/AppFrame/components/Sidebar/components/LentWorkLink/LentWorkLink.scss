@@ -1,0 +1,64 @@
+@use 'styles/variables' as *;
+
+.link {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $nav-row-height;
+  padding: 0 $space-sm;
+  border-radius: $radius-md;
+  color: $color-ink-muted;
+  text-decoration: none;
+
+  &:hover {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  > svg {
+    flex: none;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+}
+
+.mark {
+  display: flex;
+  flex: none;
+}
+
+.active,
+.active:hover {
+  background: $color-selected;
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+// As the other icons of the strip, with the ring at its corner.
+.small {
+  justify-content: center;
+  width: $sidebar-icon;
+  height: $control-height;
+  min-height: 0;
+  padding: 0;
+
+  @include touch {
+    width: $touch-target;
+    height: $touch-target;
+  }
+
+  .mark {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+}

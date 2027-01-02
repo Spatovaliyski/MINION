@@ -273,6 +273,12 @@ export const LINK_MAX_TURN_PICTURE_BYTES = 50 * 1024 ** 2;
 export const LINK_MAX_OPEN_ASKS = 10;
 export const LINK_MAX_OPEN_TOOLS = 4;
 export const LINK_MAX_TOOLS_PER_MINUTE = 120;
+/** What a helper keeps in memory of one turn, for its own page. The oldest goes first. */
+export const LENT_MAX_STEPS = 2000;
+export const LENT_MAX_CHARS = 500_000;
+/** How long after its end, and of how many. */
+export const KEEP_LENT_WORK_MS = HOUR;
+export const LENT_MAX_ENDED = 20;
 /** Of all rows of a project that moves to another main. */
 export const HANDOVER_MAX_ROWS_BYTES = GB;
 /** Nobody has accepted it by then. */

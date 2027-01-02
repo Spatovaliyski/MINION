@@ -8,7 +8,9 @@ import {
   LINK_MAX_TURN_PICTURE_BYTES,
   linkMessage,
   MAX_PICTURE_BYTES,
+  MAX_SHARED_TASK_TITLE,
   OrcError,
+  plainNameOf,
   type AgentEvent,
   type Approve,
   type AwayReason,
@@ -212,7 +214,8 @@ export const createTasksThere = ({ core, sessions, jobs, sharing, callTool, tool
     const accountKey = account && accountKeyOf(account);
     try {
       if (accountKey === null) throw new NotThere('refused');
-      const work = { kind: job.kind as 'report' | 'change', taskId, role: need(job.role, 'role'), accountKey };
+      const title = plainNameOf(need(read.task(taskId), 'task').title.replace(/\s+/g, ' '), MAX_SHARED_TASK_TITLE, 'Task');
+      const work = { kind: job.kind as 'report' | 'change', taskId, role: need(job.role, 'role'), accountKey, title };
       let answer;
       try {
         answer = await jobs.during(ref, ['job.accepted', 'job.refused'], signal, async talk => {

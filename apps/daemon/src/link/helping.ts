@@ -79,10 +79,12 @@ export interface HelpingParts {
   sending: Turns;
   /** Ends the turn of a job that may still run. Its work is stored only once nothing writes any more. */
   idle(of: { machineId: Id; jobId?: Id; projectId?: Id; taskId?: Id }): Promise<void>;
+  /** A task is over or went elsewhere, as far as the runs up to `epoch`. */
+  onForget(of: { machineId: Id; projectId: Id; taskId: Id; epoch: number }): void;
 }
 
 /** What this computer does with the projects of a main it works for: takes commits, prepares folders, and returns what was made in them. */
-export const createHelping = ({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending, idle }: HelpingParts): Helping => {
+export const createHelping = ({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending, idle, onForget }: HelpingParts): Helping => {
   const { store, clock, log, platform } = core;
   const setup = createFolderSetup(platform);
   const running = new Map<string, { stop: AbortController; done: Promise<void> }>();
@@ -384,6 +386,7 @@ export const createHelping = ({ core, git, gates, sessions, jobs, copies, space,
       for (const { id, epoch: of } of w.openRemoteJobs({ machineId, direction: 'in', taskId })) if (of <= epoch) w.endRemoteJob(machineId, id, 'cancelled', clock());
     });
     jobs.look();
+    onForget({ machineId, projectId, taskId, epoch });
     const { repo, worktrees } = copies.placeOf(machineId, projectId);
     const dir = worktreeDir(worktrees, taskId);
     // Those of now. One that begins later waits for this, so this must not wait for it.

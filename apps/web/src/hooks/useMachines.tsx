@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { LinkService } from 'services/Link';
 
 export interface Linked {
+  /** The first answer is there, or it is clear that there is none. */
+  isLoaded: boolean;
   /** All of them, also unlinked ones, whose names finished work still shows. */
   machines: readonly MachineView[];
   /** Projects that move between two computers: those that go on, and the latest one of each project. */
@@ -19,7 +21,7 @@ const LOAD_POLL_MS = LINK_LOAD_MS / 2;
 
 const WatchContext = React.createContext<() => () => void>(() => () => {});
 
-const NONE: Linked = { machines: [], handovers: [], reload: async () => {} };
+const NONE: Linked = { isLoaded: true, machines: [], handovers: [], reload: async () => {} };
 
 const MachinesContext = React.createContext<Linked>(NONE);
 
@@ -40,7 +42,7 @@ export namespace MachinesProvider {
 
 function Loaded({ children }: MachinesProvider.Props) {
   const [service] = React.useState(() => new LinkService());
-  const [lists, setLists] = React.useState<Pick<Linked, 'machines' | 'handovers'>>(NONE);
+  const [lists, setLists] = React.useState<Omit<Linked, 'reload'>>({ isLoaded: false, machines: [], handovers: [] });
   const news = useLinkNews();
   const { catchUps, connection } = useConnection();
   /** How many on screen show how busy the computers are. No event says that, because events are stored. */
@@ -53,6 +55,7 @@ function Loaded({ children }: MachinesProvider.Props) {
     const [state, handovers] = await Promise.allSettled([service.state(), service.handovers()]);
     if (own !== latest.current) return;
     setLists(last => ({
+      isLoaded: true,
       machines: state.status === 'fulfilled' ? state.value.machines : last.machines,
       handovers: handovers.status === 'fulfilled' ? handovers.value : last.handovers,
     }));

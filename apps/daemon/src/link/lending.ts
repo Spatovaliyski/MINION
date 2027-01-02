@@ -41,10 +41,13 @@ export const offerTo = (read: Reader, { id, lending }: MachineRecord): LinkBody<
   return { ...shown, slots, free, lendsToOthers: lendsToOthers(read, id), accounts };
 };
 
+/** What this computer calls the others, by id. Two never have the same name. */
+export const machineNames = (read: Pick<Reader, 'machines'>): ReadonlyMap<Id, string> => shownMachineNames(read.machines().toSorted((a, b) => a.pairedAt - b.pairedAt));
+
 /** For the page. `stateOf`: whether it is connected, which no table knows. */
 export const machineViews = (read: Reader, stateOf: (id: Id) => MachineState): MachineView[] => {
   const all = read.machines();
-  const names = shownMachineNames(all.toSorted((a, b) => a.pairedAt - b.pairedAt));
+  const names = machineNames(read);
   const own = read.accounts().map(account => ({ id: account.id, key: accountKeyOf(account) }));
   return all.map(({ id, name, system, version, pairedAt, lastSeenAt, revokedAt, revokedWhy, lending, offer }) => {
     const jobs = read.openRemoteJobs({ machineId: id });

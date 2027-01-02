@@ -1,0 +1,134 @@
+@use 'styles/variables' as *;
+
+.page {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.loading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+}
+
+// Above and below the steps, which scroll between them.
+.top,
+.bottom {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: $space-xs;
+
+  @include transcript-column;
+}
+
+.top {
+  padding: $space-sm 0;
+}
+
+.bottom {
+  padding: $space-sm 0 $card-pad;
+}
+
+.notice {
+  display: flex;
+  gap: $space-sm;
+  padding: $space-md;
+  border-radius: $radius-lg;
+  background: $color-surface-tile;
+  color: $color-ink;
+  overflow-wrap: anywhere;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.facts {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  overflow-wrap: anywhere;
+}
+
+.back,
+.cut {
+  display: flex;
+  align-items: center;
+  gap: $space-2xs;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.back,
+.away {
+  align-self: flex-start;
+  text-decoration: none;
+
+  &:hover {
+    color: $color-ink;
+    text-decoration: underline;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.away {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  color: $color-accent;
+}
+
+// Long lists scroll by themselves, or they would push the steps out of view.
+.checks {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+
+  @include transcript-column;
+}
+
+.todo {
+  padding: $space-sm $space-md;
+  border-radius: $radius-lg;
+  background: $color-surface-tile;
+
+  > summary {
+    color: $color-ink;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+
+    @include touch {
+      min-height: $touch-target;
+      line-height: $touch-target;
+    }
+  }
+
+  &[open] {
+    max-height: 40vh;
+    overflow-y: auto;
+  }
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-2xs $space-md;
+}
+
+.asked {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  overflow-wrap: anywhere;
+}

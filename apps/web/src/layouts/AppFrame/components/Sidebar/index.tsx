@@ -28,6 +28,7 @@ import { managerState, needsCount, type ManagerState } from 'utils/managerState'
 import { FOCUS_COMPOSER, paths } from 'utils/paths';
 import { isLeadSession, leadNaming, roleChatsOf, roleNameOf, titleOf, type RoleChat } from 'utils/roleChats';
 import type { TaskStatus } from 'utils/taskStatus';
+import { LentWorkLink } from './components/LentWorkLink';
 import { PastList, PastSessions } from './components/PastSessions';
 import { RenameProject } from './components/RenameProject';
 import { SessionRow } from './components/SessionRow';
@@ -307,6 +308,7 @@ function SmallSidebar({ projects, overview, projectId, goalPath, onSearch }: Sma
         <SquarePen {...ICON_ALONE} />
       </Link>
       <IconButton className={cssClasses.icon} label={t('sidebar.search')} icon={<Search {...ICON_ALONE} />} onClick={onSearch} />
+      <LentWorkLink isSmall />
       <nav className={cssClasses.projects} aria-label={t('sidebar.projects')}>
         {overview &&
           projects.map(project => (
@@ -395,6 +397,7 @@ export function Sidebar({ projectId }: Sidebar.Props) {
         <input ref={searchRef} type="search" placeholder={t('sidebar.search')} aria-label={t('sidebar.search')} value={text} onChange={event => setText(event.target.value)} />
         {loading && <Spinner size="sm" />}
       </label>
+      <LentWorkLink />
       <div className={cssClasses.heading}>
         <h2>{t('sidebar.projects')}</h2>
         <Link to={paths.newProject} className={cssClasses.add} aria-label={t('sidebar.add_project')} title={t('sidebar.add_project')}>
