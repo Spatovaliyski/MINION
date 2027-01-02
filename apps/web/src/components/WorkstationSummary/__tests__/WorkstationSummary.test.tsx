@@ -157,6 +157,24 @@ describe('WorkstationSummary', () => {
     expect(small.title).toContain('rail.short_used');
   });
 
+  it('should not repeat the 5-hour percentage in the small side bar when its bar shows it already', async () => {
+    window.localStorage.setItem('minion.sidebar-hidden', 'true');
+    await openWith([{ ...reading('5h', 30, soon()), minutes: 300 }]);
+    const small = screen.getByRole('button', { name: /workspace\.open_workstation/ });
+
+    expect(small.title).toContain('rail.short_reset');
+    expect(small.title).not.toContain('rail.short_used');
+  });
+
+  it('should say nothing in the small side bar about a 5-hour reset that has passed', async () => {
+    window.localStorage.setItem('minion.sidebar-hidden', 'true');
+    await openWith([{ ...reading('5h', 30, 1), minutes: 300 }]);
+    const small = screen.getByRole('button', { name: /workspace\.open_workstation/ });
+
+    expect(small.title).toContain('Codex Work: usage.unknown');
+    expect(small.title).not.toMatch(/rail\.short_(reset|used)/);
+  });
+
   it('should say that the PC is away instead of who works', async () => {
     const { daemon } = await open();
 
