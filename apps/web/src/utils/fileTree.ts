@@ -25,6 +25,12 @@ const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' 
 export const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 export const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
+/** The file or folder of this name, or something inside of it. */
+export const isAt =
+  (place: string) =>
+  (path: string): boolean =>
+    path === place || path.startsWith(`${place}/`);
+
 /** All folders on the way to a path, the top one first and without the path itself. */
 export const foldersAbove = (path: string): string[] =>
   path
@@ -84,8 +90,7 @@ const hasInOrder = (text: string, query: string): boolean => {
 };
 
 /** Smaller is better, null for no match. */
-const rankOf = (path: string, query: string): number | null => {
-  const whole = path.toLowerCase();
+const rankOf = (whole: string, query: string): number | null => {
   const name = nameOf(whole);
   if (name === query) return 0;
   if (name.startsWith(query)) return 1;
@@ -95,21 +100,39 @@ const rankOf = (path: string, query: string): number | null => {
   return hasInOrder(whole, query) ? 5 : null;
 };
 
+/** In small letters. Of one list for as long as it is there, because each letter that is typed looks through all of them. */
+const inSmall = new WeakMap<readonly string[], readonly string[]>();
+const smallOf = (paths: readonly string[]): readonly string[] => {
+  const small = inSmall.get(paths) ?? paths.map(path => path.toLowerCase());
+  inSmall.set(paths, small);
+  return small;
+};
+
+/** Puts it among the `limit` shortest, those of one length in the order they came. Sorting all of a large project at each letter would be felt. */
+const addShort = (group: string[], path: string, limit: number): void => {
+  if (group.length >= limit && path.length >= group.at(-1)!.length) return;
+  let at = group.length;
+  while (at > 0 && group[at - 1]!.length > path.length) at--;
+  group.splice(at, 0, path);
+  if (group.length > limit) group.pop();
+};
+
 /** What "go to file" finds, best first. "app.ts:20" also asks for a line. */
 export const findFiles = (paths: readonly string[], typed: string, limit: number): { paths: string[]; line: number | null } => {
   const [, text = '', line] = /^(.*?)(?::(\d{0,7}))?$/s.exec(typed.trim()) ?? [];
   const query = text.toLowerCase().replaceAll('\\', '/').replace(/\s+/g, '');
   if (query === '') return { paths: [], line: null };
   const ranks: string[][] = [[], [], [], [], [], []];
-  for (const path of paths) {
-    const rank = rankOf(path, query);
-    if (rank !== null) ranks[rank]!.push(path);
+  const small = smallOf(paths);
+  for (const [index, path] of paths.entries()) {
+    const rank = rankOf(small[index]!, query);
+    if (rank !== null) addShort(ranks[rank]!, path, limit);
   }
   const found: string[] = [];
   for (const [rank, group] of ranks.entries()) {
     // Letters from all over a path fit almost anything, so they only count when nothing else does.
     if (found.length >= limit || (rank === ranks.length - 1 && found.length > 0)) break;
-    found.push(...group.sort((a, b) => a.length - b.length || order.compare(a, b)).slice(0, limit - found.length));
+    found.push(...group.slice(0, limit - found.length));
   }
   return { paths: found, line: line ? Math.max(1, Number(line)) : null };
 };

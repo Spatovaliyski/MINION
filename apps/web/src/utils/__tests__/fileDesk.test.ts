@@ -37,6 +37,42 @@ describe('FileDesk', () => {
     expect(desk.file('a.ts')).toMatchObject({ isDirty: true, file: { text: 'two', hash: 'c'.repeat(64) } });
   });
 
+  it('should show a file at once that was read before or open before, and never put that over newer text', () => {
+    const desk = deskOf('p1', null);
+    desk.offer('a.ts', file('one\r\n'));
+    desk.show('a.ts');
+    expect(desk.file('a.ts')!.file!.text).toBe('one\n');
+    desk.offer('a.ts', file('late'));
+    expect(desk.file('a.ts')!.file!.text).toBe('one\n');
+    desk.drop('a.ts');
+    desk.show('a.ts');
+    expect(desk.file('a.ts')!.file!.text).toBe('one\n');
+  });
+
+  it('should take the tree that was asked for last, whenever it comes', () => {
+    const desk = deskOf('p1', null);
+    const tree = (path: string) => ({ sha: 'a'.repeat(40), source: 'folder' as const, paths: [path], changed: [], isCut: false, canChange: true });
+    const [first, second] = [desk.askTree(), desk.askTree()];
+    desk.takeTree(second, tree('new'));
+    desk.takeTree(first, tree('old'));
+    expect(desk.read().tree!.paths).toEqual(['new']);
+  });
+
+  it('should keep what is open of a renamed folder, with what is not saved', () => {
+    const desk = deskOf('p1', null);
+    for (const path of ['src/a.ts', 'src2/b.ts']) {
+      desk.show(path);
+      desk.changeFile(path, { file: file('one') });
+    }
+    desk.keep('src/a.ts', typed('two'));
+    desk.renamed('src', 'lib', { sha: 'a'.repeat(40), source: 'folder', paths: ['lib/a.ts', 'src2/b.ts'], changed: [], isCut: false, canChange: true });
+    expect(desk.read()).toMatchObject({ shown: 'src2/b.ts', open: new Set(['lib', 'src2']), recent: ['src2/b.ts', 'lib/a.ts'] });
+    expect([desk.file('lib/a.ts')!.isDirty, desk.text('lib/a.ts')]).toEqual([true, 'two']);
+    // Its editor leaves with the old name.
+    desk.keep('src/a.ts', typed('three'));
+    expect([desk.text('lib/a.ts'), desk.file('src/a.ts')]).toEqual(['three', undefined]);
+  });
+
   it('should show the neighbour of a file that is closed, and then the tree', () => {
     const desk = deskOf('p1', null);
     for (const path of ['a', 'b', 'c']) desk.show(path);

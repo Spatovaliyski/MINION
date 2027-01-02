@@ -1,0 +1,155 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-2xs;
+  padding: 0 $space-2xs $space-xs $space-sm;
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  height: $control-height-sm;
+  padding: 0 $control-inset;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-md;
+  background: $color-surface-field;
+  color: $color-ink;
+  font-size: $font-sm;
+
+  &::placeholder {
+    color: $color-ink-placeholder;
+  }
+
+  @include touch {
+    height: $touch-target;
+    font-size: $font-touch-input;
+  }
+}
+
+.note,
+.more {
+  flex: none;
+  padding: 0 $space-md $space-xs;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+// There from the start, or a screen reader may not announce what comes into it.
+.note:empty {
+  padding: 0;
+}
+
+.unseen {
+  @include visually-hidden;
+}
+
+.results,
+.lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.results {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: $space-md;
+  overflow: auto;
+}
+
+// Stays in view above its lines.
+.file {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  min-height: $control-height-sm;
+  padding: 0 $space-md;
+  background: $color-surface;
+  color: $color-ink;
+  font-size: $font-sm;
+
+  > svg {
+    flex: none;
+    color: $color-ink-subtle;
+  }
+}
+
+.name {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder {
+  flex: 1;
+  min-width: 0;
+  color: $color-ink-muted;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line {
+  display: flex;
+  gap: $space-sm;
+  align-items: baseline;
+  width: 100%;
+  min-height: $tree-row-height;
+  padding: 0 $space-md;
+  border: 0;
+  background: transparent;
+  color: $color-ink-body;
+  font-size: $font-sm;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  &:focus-visible {
+    outline-offset: -$focus-width;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.number {
+  flex: none;
+  min-width: $space-xl;
+  color: $color-ink-muted;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  font-family: $font-family-mono;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+
+  > mark {
+    border-radius: $radius-xs;
+    background: $color-accent-soft;
+    color: $color-ink;
+  }
+}

@@ -1,17 +1,18 @@
 import classnames from 'classnames';
 import { IconButton } from 'components/ui/IconButton';
-import { FolderTree, X } from 'lucide-react';
+import { Spinner } from 'components/ui/Spinner';
+import { FolderTree, Search, X } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { OpenFile } from 'utils/fileDesk';
 import { folderOf, nameOf } from 'utils/fileTree';
-import { FileIcon } from '../FileIcon';
+import { FileIcon } from 'components/FileIcon';
 import cssClasses from './FileTabs.scss';
 
 const ICON = { size: 14, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
 /** The files that are open. A dot stands for what isn't saved. Without room for the tree beside them, it has a button here. */
-export function FileTabs({ files, shown, onShow, onClose, onTree }: FileTabs.Props) {
+export function FileTabs({ files, shown, isLate, isSearch, onShow, onClose, onTree }: FileTabs.Props) {
   const { t } = useTranslation();
   const current = React.useRef<HTMLLIElement>(null);
   React.useEffect(() => {
@@ -23,7 +24,7 @@ export function FileTabs({ files, shown, onShow, onClose, onTree }: FileTabs.Pro
 
   return (
     <div className={cssClasses.wrapper}>
-      <IconButton className={cssClasses.tree} label={t('files.show_tree')} icon={<FolderTree {...ICON} />} onClick={onTree} />
+      <IconButton className={cssClasses.tree} label={t(isSearch ? 'files.search.title' : 'files.show_tree')} icon={isSearch ? <Search {...ICON} /> : <FolderTree {...ICON} />} onClick={onTree} />
       <ul className={cssClasses.tabs} aria-label={t('files.tabs')}>
         {files.map(({ path, isDirty }) => {
           const name = nameIn(path);
@@ -36,7 +37,14 @@ export function FileTabs({ files, shown, onShow, onClose, onTree }: FileTabs.Pro
               onAuxClick={event => event.button === 1 && onClose(path)}
             >
               <button type="button" className={cssClasses.choose} title={path} aria-current={path === shown} onClick={() => onShow(path)}>
-                <FileIcon path={path} />
+                {/* Its room is the same, so nothing moves. */}
+                {isLate && path === shown ? (
+                  <span className={cssClasses.late}>
+                    <Spinner size="sm" label={t('files.loading_one', { name })} />
+                  </span>
+                ) : (
+                  <FileIcon path={path} />
+                )}
                 <span className={cssClasses.name}>{name}</span>
                 {isDirty && <span className={cssClasses.unseen}>{t('files.unsaved')}</span>}
               </button>
@@ -56,9 +64,13 @@ export namespace FileTabs {
   export interface Props {
     files: readonly OpenFile[];
     shown: string | null;
+    /** The shown one takes long to arrive. */
+    isLate: boolean;
+    /** The search stands in the place of the tree. */
+    isSearch: boolean;
     onShow: (path: string) => void;
     onClose: (path: string) => void;
-    /** Brings the tree to the front. */
+    /** Brings the tree or the search to the front. */
     onTree: () => void;
   }
 }

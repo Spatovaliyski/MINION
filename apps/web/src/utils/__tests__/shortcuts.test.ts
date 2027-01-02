@@ -17,6 +17,15 @@ describe('shortcutOf', () => {
     expect(shortcutOf(press('k', { metaKey: true }), false)).toBeNull();
   });
 
+  it('should know the keys for files, each with its own modifiers', () => {
+    expect(shortcutOf(press('p', { ctrlKey: true }), false)).toBe('file');
+    expect(shortcutOf(press('з', { code: 'KeyP', metaKey: true }), true)).toBe('file');
+    expect(shortcutOf(press('F', { ctrlKey: true, shiftKey: true }), false)).toBe('find');
+    expect(shortcutOf(press('p', { ctrlKey: true }), true)).toBeNull();
+    expect(shortcutOf(press('P', { ctrlKey: true, shiftKey: true }), false)).toBeNull();
+    expect(shortcutOf(press('f', { ctrlKey: true }), false)).toBeNull();
+  });
+
   it('should leave keys with a modifier to the browser and the system', () => {
     for (const init of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
       expect(shortcutOf(press('n', init), false)).toBeNull();

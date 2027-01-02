@@ -67,6 +67,9 @@ describe('a project that another computer decides about', () => {
       removeProject: [{ params: project }],
       // With a hash that would otherwise be answered with `stale`.
       saveFile: [{ params: project, body: { path: 'README.md', text: 'Changed', hash: '0'.repeat(64) } }, { params: project, body: { taskId, path: 'README.md', text: 'Changed', hash: '0'.repeat(64) } }],
+      // One that is there already would be a `conflict`.
+      makeFile: [{ params: project, body: { path: 'README.md' } }, { params: project, body: { taskId, path: 'README.md' } }],
+      renameFile: [{ params: project, body: { path: 'README.md', name: 'README.md' } }, { params: project, body: { taskId, path: 'README.md', name: 'README.md' } }],
       push: [{ params: project, body: { headSha: SHA, fromSha: null, remote } }],
       saveRole: [{ params: { ...project, name: 'backend' }, body: role }],
       deleteRole: [{ params: { ...project, name: 'backend' } }],
@@ -118,6 +121,7 @@ describe('a project that another computer decides about', () => {
       ['listSessions', { params: project, query: { archived: false } }], ['timeline', { params: { id: 'chat' }, query: {} }], ['getTask', { params: { id: taskId } }],
       ['listNotes', { query: { projectId } }], ['searchProject', { params: project, query: { q: 'test' } }], ['listCommandRules', { params: project }], ['getPush', { params: project }],
       ['projectFiles', { params: project, query: {} }], ['projectFile', { params: project, query: { path: 'README.md' } }], ['projectSymbol', { params: project, query: { name: 'x' } }],
+      ['searchFiles', { params: project, query: { text: 'x', reader: 'page' } }],
     ] as const) expect([name, (await browser.ask(name, input as never)).status]).toEqual([name, 200]);
     // Notes for all projects are this computer's own.
     expect((await browser.ask('createNote', { body: { projectId: null, text: 'For all' } })).status).toBe(200);
