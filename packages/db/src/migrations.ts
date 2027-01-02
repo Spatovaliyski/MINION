@@ -1106,6 +1106,13 @@ const ONE_LINK_LIMIT = `
 ALTER TABLE machines DROP COLUMN lend_slots;
 `;
 
+/** Where agents work on tasks: for a project, and for one task that differs: 'here' or the id of a helper. NULL = as the project. */
+const RUNS_ON = `
+ALTER TABLE projects ADD COLUMN runs_on TEXT NOT NULL DEFAULT 'auto' CHECK (runs_on IN (${list('auto', 'here', 'helpers')}));
+ALTER TABLE tasks ADD COLUMN runs_on TEXT CHECK (runs_on <> '');
+CREATE INDEX ix_tasks_runs_on ON tasks(runs_on) WHERE runs_on IS NOT NULL;
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -1144,6 +1151,7 @@ export const migrations: readonly Migration[] = [
   { version: 35, name: 'videos', sql: VIDEOS },
   { version: 36, name: 'backlog and cleared tasks', sql: BOARD },
   { version: 37, name: 'one limit for linked computers', sql: ONE_LINK_LIMIT },
+  { version: 38, name: 'where tasks run', sql: RUNS_ON },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

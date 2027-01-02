@@ -9,7 +9,7 @@ const leave = (store: Store, keys: Record<string, string> = { a1: KEY }): Handov
   const rows: HandoverRow[] = [];
   store.read.departing(
     'p1',
-    { at: NOW + 50, handoffs: new Map(), accountKeyOf: ({ id }) => keys[id] ?? null, hasPicture: () => true, hasLog: () => true },
+    { to: 'new', at: NOW + 50, handoffs: new Map(), accountKeyOf: ({ id }) => keys[id] ?? null, hasPicture: () => true, hasLog: () => true },
     row => rows.push(handoverRowSchema.parse(JSON.parse(JSON.stringify(row)))),
   );
   return rows;
@@ -100,6 +100,31 @@ it('takes the place of an older copy and never lowers the number of a run', () =
   expect(store.read.task('made')!.runEpoch).toBe(8);
   expect(store.read.notes('p1')).toEqual([]);
   expect(store.read.task('theirs')).not.toBeNull();
+});
+
+it('takes along where tasks run only as far as it makes sense on the new main', () => {
+  const from = (runsOn: 'here' | 'helpers') => {
+    const store = filled();
+    store.tx(w => {
+      for (const id of ['new', 'third']) w.pairMachine({ id, name: id, pin: id, publicKey: id, addresses: [], system: 'macos', version: '1', pairedAt: NOW });
+      w.setProjectHelpers('p1', ['new', 'third'].map(machineId => ({ machineId, sendIgnoredFiles: false })), NOW);
+      w.updateProject('p1', { runsOn });
+      for (const [id, place] of [['made', 'here'], ['plain', 'new'], ['over', 'third']] as const) w.updateTask(id, { runsOn: place }, NOW);
+    });
+    return store;
+  };
+  const arrived = (store: Store) => {
+    const there = elsewhere();
+    there.tx(w => w.importProject(leave(store), arrival()));
+    return [there.read.project('p1')!.runsOn, ...['made', 'plain', 'over'].map(id => there.read.task(id)!.runsOn)];
+  };
+  expect(arrived(from('here'))).toEqual(['here', null, 'here', null]);
+  const old = from('helpers');
+  expect(JSON.stringify(leave(old))).not.toContain('third');
+  expect(arrived(old)).toEqual(['auto', null, 'here', null]);
+  // And the copy that stays asks for no helper either, should the project come back.
+  old.tx(w => w.releaseHelpers('p1', 1, NOW));
+  expect([old.read.project('p1')!.runsOn, ...['made', 'plain', 'over'].map(id => old.read.task(id)!.runsOn)]).toEqual(['auto', 'here', null, null]);
 });
 
 it('leaves an account out that nobody has here, and stores nothing when one row does not fit', () => {

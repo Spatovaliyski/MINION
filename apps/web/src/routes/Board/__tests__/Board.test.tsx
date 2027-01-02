@@ -3,7 +3,7 @@ import { AUTO_EFFORT } from '@orc/contracts';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { failWith, type Answers } from '../../../testing/daemon';
 import { openApp, settle } from '../../../testing/app';
-import { account, approval, event, hold, levels, model, note, overview, project, push, pushed, question, session, snapshot, T0, task } from '../../../testing/fixtures';
+import { account, approval, event, hold, levels, linked, machine, model, note, overview, project, push, pushed, question, session, snapshot, T0, task } from '../../../testing/fixtures';
 import { modelsIn, pickModel } from '../../../testing/modelMenu';
 import { pngFile } from '../../../testing/pictures';
 import { setViewport } from '../../../testing/viewport';
@@ -344,6 +344,7 @@ describe('Board', () => {
 
     expect([...dialog.getByLabelText<HTMLSelectElement>('board.new.role').options].map(option => option.textContent)).toEqual(['Developer', 'Tester']);
     expect(create.disabled).toBe(true);
+    expect(dialog.queryByLabelText('linked.place.label')).toBeNull();
     // A finished task holds nothing up, so it isn't offered.
     expect(dialog.queryByText('Schema')).toBeNull();
     type('board.new.name', 'Search field ');
@@ -366,6 +367,20 @@ describe('Board', () => {
     });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('board.new.created')).toBeTruthy();
+  });
+
+  it('should ask which computer a new task runs on, where the project has linked ones', async () => {
+    const answers = { 'POST /api/projects/p1/tasks': task({ id: 't2' }), ...linked([machine({ id: 'm1', name: 'MacBook' })]) };
+    const view = await open({ project: project({ helpers: [{ machineId: 'm1', sendIgnoredFiles: false }] }) }, answers);
+    fireEvent.click(screen.getByRole('button', { name: 'board.new.open' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const place = dialog.getByRole<HTMLSelectElement>('combobox', { name: 'linked.place.label' });
+    expect([...place.options].map(({ text }) => text)).toEqual(['linked.place.project.auto', 'linked.this_computer', 'MacBook']);
+    fireEvent.change(dialog.getByLabelText('board.new.brief'), { target: { value: 'On the Mac' } });
+    fireEvent.change(place, { target: { value: 'm1' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'board.new.create' }));
+    await settle();
+    expect(view.daemon.changes().at(-1)!.body).toMatchObject({ runsOn: 'm1' });
   });
 
   it('should attach pictures to a new task', async () => {

@@ -1,9 +1,10 @@
-import { DEFAULT_HELPER_GATES, type MachineView, type ProjectHelper, type ProjectView } from '@orc/contracts';
+import { DEFAULT_HELPER_GATES, type MachineView, type ProjectHelper, type ProjectPlace, type ProjectView } from '@orc/contracts';
 import { EmptyPlaceholder } from 'components/EmptyPlaceholder';
 import { Group } from 'components/Group';
 import { Row } from 'components/Row';
 import { Button } from 'components/ui/Button';
 import { Dialog } from 'components/ui/Dialog';
+import { Select } from 'components/ui/Select';
 import { Skeleton } from 'components/ui/Skeleton';
 import { Switch } from 'components/ui/Switch';
 import { useLinkState } from 'hooks/useLinkState';
@@ -17,8 +18,10 @@ import type { useProjectConfig } from '../../hooks/useProjectFiles';
 import cssClasses from '../shared.scss';
 import own from './Helpers.scss';
 
-/** What goes over and what comes back, or what ends, before either happens. */
-function Question({ change, busy, onYes, onClose }: { change: { machine: MachineView; isOn: boolean } | null; busy: boolean; onYes: () => void; onClose: () => void }) {
+const PLACES: readonly ProjectPlace[] = ['auto', 'here', 'helpers'];
+
+/** What goes over and what comes back, or what ends, before either happens. `isStuck`: no task of the project could start after that. */
+function Question({ change, isStuck, busy, onYes, onClose }: { change: { machine: MachineView; isOn: boolean } | null; isStuck: boolean; busy: boolean; onYes: () => void; onClose: () => void }) {
   const { t } = useTranslation();
   const name = change?.machine.name ?? '';
   const key = `linked.project.${change?.isOn ? 'share' : 'stop'}`;
@@ -44,15 +47,19 @@ function Question({ change, busy, onYes, onClose }: { change: { machine: Machine
             {change.machine.offer?.lendsToOthers && <p className={cssClasses.warn}>{t('linked.project.share.others', { name })}</p>}
           </>
         ) : (
-          <p>{t('linked.project.stop.text', { name })}</p>
+          <>
+            <p>{t('linked.project.stop.text', { name })}</p>
+            <p>{t('linked.project.stop.tasks', { name })}</p>
+            {isStuck && <p className={cssClasses.warn}>{t('linked.project.stop.last', { name })}</p>}
+          </>
         )}
       </div>
     </Dialog>
   );
 }
 
-/** Which linked computers may work for the project, what they get, and which of their checks count. Each counts at once. */
-export function Helpers({ titleId, project, config, isLocal, busy, onSave }: Helpers.Props) {
+/** Which linked computers may work for the project, what they get, which of their checks count, and where its agents work. Each counts at once. */
+export function Helpers({ titleId, project, config, isLocal, busy, onSave, onPlace }: Helpers.Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { link, error, reload } = useLinkState();
@@ -64,6 +71,9 @@ export function Helpers({ titleId, project, config, isLocal, busy, onSave }: Hel
   const gates = (config.value?.config?.gates ?? []).map(({ name }) => name);
   const counted = gates.filter(gate => (project.helperGates ?? DEFAULT_HELPER_GATES).includes(gate));
   const isFixed = isLocal !== true || busy;
+  const place = project.runsOn ?? 'auto';
+  // Its tasks wait for computers that are gone, and this is the only way out.
+  const isStuck = place === 'helpers' && helpers.length === 0;
 
   // What was never chosen stays so: it then follows what the app thinks is right.
   const save = (next: ProjectHelper[]) => onSave(next, project.helperGates ?? null);
@@ -155,8 +165,27 @@ export function Helpers({ titleId, project, config, isLocal, busy, onSave }: Hel
         </div>
       )}
       {isLocal === false && <p className={cssClasses.text}>{t('projectSettings.only_pc')}</p>}
+      {/* Below the note, because this one counts from every device: it gives no computer more than it had. */}
+      {(helpers.length > 0 || isStuck) && (
+        <>
+          <Row label={t('linked.project.place.label')} hintId={`${id}-place`} hint={`${t(`linked.project.place.${place}_hint`)} ${t('linked.project.place.begun')}`}>
+            <Select
+              className={cssClasses.field}
+              hideLabel
+              label={t('linked.project.place.label')}
+              aria-describedby={`${id}-place`}
+              options={PLACES.map(value => ({ value, label: t(`linked.project.place.${value}`), disabled: value === 'helpers' && isStuck }))}
+              value={place}
+              disabled={busy}
+              onChange={event => void onPlace(event.target.value as ProjectPlace)}
+            />
+          </Row>
+          {isStuck && <p className={cssClasses.warning}>{t('linked.project.place.stuck')}</p>}
+        </>
+      )}
       <Question
         change={asked}
+        isStuck={place === 'helpers' && helpers.every(({ machineId }) => machineId === asked?.machine.id)}
         busy={busy}
         onClose={() => setAsked(null)}
         onYes={async () => {
@@ -180,5 +209,6 @@ export namespace Helpers {
     busy: boolean;
     /** `gates` null: those that the app thinks are right. */
     onSave: (helpers: ProjectHelper[], gates: string[] | null) => Promise<boolean>;
+    onPlace: (place: ProjectPlace) => Promise<boolean>;
   }
 }

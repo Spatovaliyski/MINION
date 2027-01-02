@@ -58,8 +58,8 @@ describe('the update for linked computers', () => {
     open(path).close();
     const added: Record<string, Row> = {
       // The last ones of these come from later updates, which `open` makes as well.
-      projects: { main_state: 'here', main_machine_id: null, main_epoch: 1, helper_gates: null, fresh_review: 0, agent_todos: 1 },
-      tasks: { machine_id: null, run_epoch: 0, from_helper: 0, setbacks: '{}', state_since: NOW, merge_yes: null, takes_back: null, conflicts: 0, facts: null, conflict: null, bringing: null, backlog: 0, cleared_at: null },
+      projects: { main_state: 'here', main_machine_id: null, main_epoch: 1, helper_gates: null, fresh_review: 0, agent_todos: 1, runs_on: 'auto' },
+      tasks: { machine_id: null, run_epoch: 0, from_helper: 0, setbacks: '{}', state_since: NOW, merge_yes: null, takes_back: null, conflicts: 0, facts: null, conflict: null, bringing: null, backlog: 0, cleared_at: null, runs_on: null },
       turns: { machine_id: null, first_output_at: null, tool_use: '{}' },
       gate_runs: { machine_id: null },
       approvals: { machine_id: null, lead: null, owner_until: null, unanswered: 0 },

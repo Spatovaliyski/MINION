@@ -51,6 +51,12 @@ describe('LeftBehind', () => {
     expect(screen.getByText('linked.task.left.done')).toBeTruthy();
   });
 
+  it('should promise no other computer to a task that was chosen for one', async () => {
+    await open({}, { ...left, runsOn: 'm1' });
+    expect(box().getByText('linked.task.left.next_chosen')).toBeTruthy();
+    expect(box().queryByText('linked.task.left.next')).toBeNull();
+  });
+
   it('should lead to the changes', async () => {
     await open();
     await press('linked.task.left.look', box());

@@ -4,13 +4,16 @@ import {
   QUOTA_STALE_MS,
   QUOTA_STOP_PCT,
   readingApplies,
+  THIS_COMPUTER,
   windowCovers,
   type AccountState,
+  type AwayReason,
   type Candidate,
   type HelperState,
   type HoldKind,
   type Id,
   type Ms,
+  type ProjectPlace,
   type Schedule,
   type ScheduleResult,
   type SchedulerInput,
@@ -157,14 +160,62 @@ const reasonsThere = (reasons: WaitReason[], machineId: Id, { name }: HelperStat
   return [{ code: 'machine_account', text: `No account of this role is signed in on ${name}`, until: null, machineId }];
 };
 
+const AWAY: Record<AwayReason, string> = {
+  offline: 'is not connected',
+  version: 'has another version of MINION',
+  checks: 'takes only checks',
+  off: 'takes no work now',
+};
+/** So that a project with many helpers doesn't fill the page. */
+const MAX_NAMED = 3;
+
+/** Why this helper can't start the task now. What is wrong with its accounts is not in here. To be read after its name. */
+const whyNotThere = (candidate: Candidate, id: Id, { machines, away, projects }: SchedulerInput): string => {
+  const { kind, role = '', roleTitle = role, projectId } = candidate;
+  if (!projects.get(projectId)?.helpers?.includes(id)) return 'does not work for this project';
+  const offer = machines?.get(id)?.offer;
+  if (!offer) return AWAY[away?.get(id)?.why ?? 'offline'];
+  if (offer.mode !== 'custom') return AWAY[offer.mode];
+  if (kind === 'report' && !offer.reports) return 'takes no reports';
+  if (kind === 'change' && !offer.roles.includes(role)) return `takes no changes by ${roleTitle}`;
+  if (!lendsFor(candidate, offer)) return 'takes no work with full access';
+  if (!takesCommits(candidate, id, offer)) return 'takes no unapproved work of other computers';
+  return 'is busy';
+};
+const nameOf = (id: Id, { machines, away }: SchedulerInput): string => machines?.get(id)?.name ?? away?.get(id)?.name ?? 'a linked computer';
+const waitsForIt = (candidate: Candidate, id: Id, input: SchedulerInput): string => `Waits for ${nameOf(id, input)}: it ${whyNotThere(candidate, id, input)}`;
+
+/** Where a task was chosen to run: by itself, or else by its project. */
+const choiceOf = ({ lane, projectId, runsOn }: Candidate, { projects }: SchedulerInput): ProjectPlace | Id => (lane === 'worker' ? (runsOn ?? projects.get(projectId)?.runsOn) : undefined) ?? 'auto';
+/** Nobody can go on with it elsewhere: its conversation or its folder is here. A choice that was made since then is for other tasks. */
+const hasBegunHere = ({ kind, machineId, makers = [], boundAccountId }: Candidate): boolean =>
+  machineId === undefined && makers.length === 0 && (kind === undefined || boundAccountId !== null);
+
+/** In a project that runs only on helpers. */
+const waitsForAny = (candidate: Candidate, input: SchedulerInput): WaitReason => {
+  const helpers = input.projects.get(candidate.projectId)?.helpers ?? [];
+  const [only, ...others] = helpers;
+  const reason = { code: 'machine_choice' as const, until: null };
+  if (only === undefined) return { ...reason, text: 'Waits for a linked computer: this project runs only on those, and none works for it. The project settings say where agents work' };
+  if (others.length === 0) return { ...reason, text: waitsForIt(candidate, only, input), machineId: only };
+  const named = helpers.slice(0, MAX_NAMED).map(id => `${nameOf(id, input)} ${whyNotThere(candidate, id, input)}`);
+  const more = helpers.length > named.length ? [`${helpers.length - named.length} more can't take it either`] : [];
+  return { ...reason, text: `Waits for a linked computer: ${[...named, ...more].join(', ')}` };
+};
+
 /** Of a task that can't run here, when no helper that is there may have it. */
-const nowhere = ({ machineId, makers = [] }: Candidate, machines: SchedulerInput['machines']): WaitReason => {
-  if (machineId !== undefined) {
-    const helper = machines?.get(machineId);
-    return { code: 'machine_offline', text: helper ? `${helper.name} doesn't take this work now` : 'The computer that has this task is not connected', until: null, machineId };
+const nowhere = (candidate: Candidate, input: SchedulerInput): WaitReason => {
+  const { machineId, makers = [] } = candidate;
+  const choice = choiceOf(candidate, input);
+  const isForOne = choice !== 'auto' && choice !== THIS_COMPUTER && choice !== 'helpers';
+  if (machineId !== undefined) return { code: 'machine_offline', text: waitsForIt(candidate, machineId, input), until: null, machineId };
+  if (makers.length > 0) {
+    const text = isForOne
+      ? `${waitsForIt(candidate, choice, input)}. Nobody has approved its commits yet, so it goes on here only when the owner lets it`
+      : 'Made on another computer and not approved yet. Waits for a computer that may go on with it, or until the owner lets it go on here';
+    return { code: 'machine_lost', text, until: null, ...(makers[0] !== undefined && { machineId: makers[0] }) };
   }
-  const text = 'Made on another computer and not approved yet. Waits for a computer that may go on with it, or until the owner lets it go on here';
-  return { code: 'machine_lost', text, until: null, ...(makers[0] !== undefined && { machineId: makers[0] }) };
+  return isForOne ? { code: 'machine_choice', text: waitsForIt(candidate, choice, input), until: null, machineId: choice } : waitsForAny(candidate, input);
 };
 
 /** Somewhere a candidate could run: here, or on the helper `machineId`. */
@@ -173,6 +224,7 @@ interface Place {
   accounts: SchedulerInput['accounts'];
   /** What stops everything there. */
   stop: WaitReason[];
+  free: number;
   isFull: boolean;
   fullText: string;
   explain(reasons: WaitReason[]): WaitReason[];
@@ -304,24 +356,31 @@ export const schedule: Schedule = input => {
    * computer stays with it: nobody else has what it did there.
    */
   const helpersFor = (candidate: Candidate): [Id, HelperState][] => {
-    const { kind, machineId, makers = [], boundAccountId, projectId } = candidate;
-    if (candidate.lane !== 'worker' || kind === undefined) return [];
-    // A conversation here is lost elsewhere. Commits that may not run here leave no choice.
-    if (machineId === undefined && makers.length === 0 && boundAccountId !== null) return [];
+    const { kind, machineId, makers = [], projectId } = candidate;
+    if (candidate.lane !== 'worker' || kind === undefined || hasBegunHere(candidate)) return [];
     const shared = input.projects.get(projectId)?.helpers ?? [];
+    const choice = choiceOf(candidate, input);
+    /** What is on a computer already stays there, whatever was chosen since. */
+    const isChosen = (id: Id): boolean => {
+      if (machineId !== undefined) return machineId === id;
+      if (choice === THIS_COMPUTER) return makers.includes(id);
+      return choice === 'auto' || choice === 'helpers' || choice === id;
+    };
     return [...(input.machines ?? [])]
       .filter(
-        ([id, { offer }]) => (machineId === undefined || machineId === id) && shared.includes(id) && lendsFor(candidate, offer) && takesCommits(candidate, id, offer),
+        ([id, { offer }]) => isChosen(id) && shared.includes(id) && lendsFor(candidate, offer) && takesCommits(candidate, id, offer),
       )
       .sort(([a], [b]) => (freeThere.get(b) ?? 0) - (freeThere.get(a) ?? 0) || (a < b ? -1 : a > b ? 1 : 0));
   };
 
-  /** This computer comes first. The helpers fill up what it has no room for. */
+  /** As far as nobody chose, the work spreads: the computer with the most free slots comes first, and of equals this one. */
   const placesOf = (candidate: Candidate): Place[] => {
     const { lane, machineId, makers = [] } = candidate;
+    const choice = choiceOf(candidate, input);
     const here: Place = {
       accounts: input.accounts,
       stop: input.resourceBlock ? [input.resourceBlock] : [],
+      free: free[lane === 'direct' ? 'lead' : lane],
       isFull: lanesOf(lane).some(name => free[name] <= 0),
       fullText: slotsText(lane, lead.advisers),
       explain: reasons => reasons,
@@ -330,11 +389,16 @@ export const schedule: Schedule = input => {
       machineId: id,
       accounts: helper.accounts,
       stop: [],
+      free: freeThere.get(id) ?? 0,
       isFull: (freeThere.get(id) ?? 0) <= 0,
-      fullText: `${helper.name} is busy`,
+      fullText: choice === 'auto' || choice === THIS_COMPUTER ? `${helper.name} is busy` : `Waits for ${helper.name}: it is busy`,
       explain: reasons => reasonsThere(reasons, id, helper),
     }));
-    return machineId === undefined && makers.length === 0 ? [here, ...there] : there;
+    if (machineId !== undefined || makers.length > 0) return there;
+    if (choice === THIS_COMPUTER || hasBegunHere(candidate)) return [here];
+    if (choice !== 'auto') return there;
+    const freer = there.filter(place => place.free > here.free);
+    return [...freer, here, ...there.slice(freer.length)];
   };
 
   const decide = (candidate: Candidate): Decision => {
@@ -360,6 +424,8 @@ export const schedule: Schedule = input => {
     const key = lane === 'lead' ? `lead:${projectId}` : candidate.id;
     const isTwice = started.has(key);
     const waits: WaitReason[][] = [];
+    /** What the owner sees: how it is here, wherever it could run as well. */
+    let shown: WaitReason[] | undefined;
     for (const { machineId, accounts, stop, isFull, fullText, explain } of placesOf(candidate)) {
       const there = machineId !== undefined && { machineId };
       const reasons = [...stop, ...shared];
@@ -368,6 +434,7 @@ export const schedule: Schedule = input => {
       else if (isFull || isTwice) reasons.push({ code: 'slots', text: fullText, until: null, ...there });
       if ('reasons' in choice || reasons.length > 0) {
         waits.push(reasons);
+        if (machineId === undefined) shown = reasons;
         continue;
       }
 
@@ -382,7 +449,10 @@ export const schedule: Schedule = input => {
       }
       return { ...choice, ...there };
     }
-    return waits[0] ? wait(waits[0], waits.flat()) : wait([...shared, nowhere(candidate, input.machines)]);
+    if (!waits[0]) return wait([...shared, nowhere(candidate, input)]);
+    const isForAny = choiceOf(candidate, input) === 'helpers' && candidate.machineId === undefined && !candidate.makers?.length;
+    if (isForAny && !hasBegunHere(candidate) && waits.flat().every(({ code }) => code === 'slots')) return wait([{ ...waitsForAny(candidate, input), code: 'slots' }]);
+    return wait(shown ?? waits[0], waits.flat());
   };
 
   const results = new Map<Candidate, ScheduleResult>();

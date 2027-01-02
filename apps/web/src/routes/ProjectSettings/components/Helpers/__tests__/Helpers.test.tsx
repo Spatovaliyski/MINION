@@ -10,6 +10,7 @@ afterEach(() => {
 });
 
 const SAVE = 'PUT /api/projects/p1/machines';
+const PLACE = 'PATCH /api/projects/p1';
 const offer: Offer = { mode: 'checks', reports: false, roles: [], slots: 1, full: false, foreign: false, free: 1, lendsToOthers: true };
 const gates = ['typecheck', 'boundaries', 'test'].map(name => ({ name, run: `npm run ${name}`, timeoutSec: 900, exclusive: false, beforeReview: true }));
 const config = { found: true, config: { baseBranch: 'main', setup: null, setupTimeoutSec: 900, gates, protectedPaths: [], hash: 'h' }, error: null };
@@ -25,6 +26,7 @@ const open = async (machines: MachineView[], o: Partial<ProjectView> = {}, local
     'GET /api/projects/p1/command-rules': { rules: [] },
     'GET /api/link': { link: { state: 'on', note: null }, machines, local: null },
     [SAVE]: view,
+    [PLACE]: view,
   });
   return daemon;
 };
@@ -36,6 +38,7 @@ const region = () => within(screen.getByRole('region', { name: 'linked.project.t
 const of = (name: string) => within(region().getByRole('group', { name }));
 const use = (name: string) => of(name).getByRole<HTMLInputElement>('switch', { name: 'linked.project.use' });
 const dialog = () => within(screen.getByRole('dialog'));
+const place = () => region().queryByRole<HTMLSelectElement>('combobox', { name: 'linked.project.place.label' });
 const ticked = () => region().getAllByRole<HTMLInputElement>('checkbox').filter(box => box.checked).length;
 
 describe('Helpers', () => {
@@ -100,6 +103,39 @@ describe('Helpers', () => {
     const first = await open(two, {}, false);
     expect(use('MacBook').disabled).toBe(true);
     expect(first.changes()).toEqual([]);
+  });
+
+  it('should let the owner choose where agents work, at once and from a phone too', async () => {
+    const daemon = await open(two, { helpers: [{ machineId: 'm1', sendIgnoredFiles: false }] }, false);
+    expect(place()!.value).toBe('auto');
+    expect(place()!.disabled).toBe(false);
+
+    fireEvent.change(place()!, { target: { value: 'helpers' } });
+    await settle();
+
+    expect(daemon.changes()).toEqual([{ call: PLACE, body: { runsOn: 'helpers' } }]);
+  });
+
+  it('should not ask where agents work while no linked computer works for the project', async () => {
+    await open(two);
+    expect(place()).toBeNull();
+  });
+
+  it('should say that nothing starts once the last one is gone, and how to change that', async () => {
+    const daemon = await open(two, { runsOn: 'helpers' });
+    expect(region().getByText('linked.project.place.stuck')).toBeTruthy();
+
+    fireEvent.change(place()!, { target: { value: 'auto' } });
+    await settle();
+
+    expect(daemon.changes()).toEqual([{ call: PLACE, body: { runsOn: 'auto' } }]);
+  });
+
+  it('should warn before the last one goes that the project runs on', async () => {
+    await open(two, { helpers: two.map(({ id }) => ({ machineId: id, sendIgnoredFiles: false })), runsOn: 'helpers' });
+    await click(use('MacBook'));
+    expect(dialog().getByText('linked.project.stop.tasks')).toBeTruthy();
+    expect(dialog().queryByText('linked.project.stop.last')).toBeNull();
   });
 
   it('should leave it to the computer that decides about the project', async () => {

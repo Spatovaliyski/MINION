@@ -30,6 +30,7 @@ import {
   type RoleInput,
   type SessionRecord,
   type StoredEvent,
+  THIS_COMPUTER,
   type TaskKind,
   type TaskState,
   type TurnText,
@@ -236,6 +237,11 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       { machineId, projectId, taskId, epoch, why, createdAt },
     );
   };
+  /** None of its helpers is left, so nobody may go on waiting for one. */
+  const forgetPlaces = (projectId: Id): void => {
+    sql.run("UPDATE projects SET runs_on = 'auto' WHERE id = @projectId AND runs_on = 'helpers'", { projectId });
+    sql.run('UPDATE tasks SET runs_on = NULL WHERE project_id = @projectId AND runs_on <> @here', { projectId, here: THIS_COMPUTER });
+  };
   const openJob = (machineId: Id, id: Id): RemoteJobRecord => {
     const job = need(read.remoteJob(machineId, id), 'job', id);
     if (job.endedAt !== null) throw new OrcError('conflict', 'This job has already ended');
@@ -265,6 +271,8 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       const { mainEpoch } = need(read.project(id), 'project', id);
       for (const { machineId } of read.projectHelpers(id)) addForget({ machineId, projectId: id, taskId: null, epoch: mainEpoch, why: 'removed', createdAt: at });
       sql.run('DELETE FROM project_machines WHERE project_id = @id', { id });
+      // With those computers gone, nothing of it could start when the folder is added again.
+      forgetPlaces(id);
       // The index is made from the repository, so it can be made again. Notes can't, and wait with the tasks.
       sql.run('DELETE FROM brain_files WHERE project_id = @id', { id });
       sql.run('DELETE FROM brain_status WHERE project_id = @id', { id });
@@ -283,6 +291,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     releaseHelpers: (projectId, epoch, at) => {
       for (const { machineId } of read.projectHelpers(projectId)) addForget({ machineId, projectId, taskId: null, epoch, why: 'moved', createdAt: at });
       sql.run('DELETE FROM project_machines WHERE project_id = @projectId', { projectId });
+      forgetPlaces(projectId);
     },
     setProjectHelpers: (projectId, helpers, at) => {
       activeProject(projectId);
@@ -292,6 +301,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       for (const { machineId } of read.projectHelpers(projectId)) {
         if (wanted.has(machineId)) continue;
         sql.run('DELETE FROM project_machines WHERE project_id = @projectId AND machine_id = @machineId', { projectId, machineId });
+        sql.run('UPDATE tasks SET runs_on = NULL WHERE project_id = @projectId AND runs_on = @machineId', { projectId, machineId });
         addForget({ machineId, projectId, taskId: null, epoch: mainEpoch, why: 'unshared', createdAt: at });
       }
       for (const { machineId, sendIgnoredFiles } of helpers) {
@@ -814,6 +824,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
         `UPDATE remote_jobs SET state = iif(direction = 'out', 'lost', 'cancelled'), lease_until = NULL, ended_at = @at WHERE machine_id = @id AND ended_at IS NULL`,
         { id, at },
       );
+      sql.run('UPDATE tasks SET runs_on = NULL WHERE runs_on = @id', { id });
       // Its copies and conversations here stay listed until they are deleted from the disk.
       for (const table of ['project_machines', 'machine_accounts', 'machine_forgets']) sql.run(`DELETE FROM ${table} WHERE machine_id = @id`, { id });
       return true;

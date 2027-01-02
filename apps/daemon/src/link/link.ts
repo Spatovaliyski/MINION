@@ -31,6 +31,8 @@ import { homeName } from '../home/networks.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import type { Elsewhere, TurnProviders } from '../places.ts';
+import { chosenFor } from '../tasks/place.ts';
+import { emitTask } from '../tasks/steps.ts';
 import { createChecksHere } from './checksHere.ts';
 import { createChecksThere, type ChecksThere } from './checksThere.ts';
 import { openChannel, sayGoodbye, type Peer } from './channel.ts';
@@ -145,7 +147,7 @@ export interface Link {
   /** As a main: has helpers run gates. */
   checks: ChecksThere;
   /** As a main: has agents on helpers work on tasks. */
-  tasks: Elsewhere & Pick<TasksThere, 'offers'>;
+  tasks: Elsewhere & Pick<TasksThere, 'offers' | 'away'>;
   /** As a helper: the team of the agents that work here for others. Their main answers them. */
   lentTeam: TeamService;
   start(): Promise<void>;
@@ -297,10 +299,12 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
   const revoke = (w: Writer, id: Id, why: 'unlinked' | 'key_copied'): boolean => {
     const at = clock();
     const shared = w.sharedProjects(id);
+    const waiting = shared.flatMap(projectId => chosenFor(w, projectId, machineId => machineId === id));
     if (!w.revokeMachine(id, why, at)) return false;
     if (why === 'unlinked') w.emit({ type: 'machine.unlinked', payload: { machineId: id }, projectId: null, at });
     else emitMachine(w, id);
     for (const projectId of shared) if (w.project(projectId)?.archivedAt === null) emitProject(w, projectId, at);
+    for (const taskId of waiting) emitTask(w, taskId, at);
     return true;
   };
   /** From here on nothing of it counts, and then its connections go. */

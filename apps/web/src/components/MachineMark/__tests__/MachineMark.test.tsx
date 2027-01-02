@@ -76,7 +76,7 @@ const panel = () => within(screen.getByRole('complementary', { name: 'workspace.
 describe('in the task', () => {
   it('should name the computer', async () => {
     await open('/projects/p1/board?task=t1');
-    expect(panel().getByText('MacBook')).toBeTruthy();
+    expect(panel().getByText('MacBook', { ignore: 'option' })).toBeTruthy();
   });
 
   it('should say what happens when it does not answer', async () => {
@@ -88,11 +88,11 @@ describe('in the task', () => {
 describe('in the chat of a worker', () => {
   it('should name the computer, also this one once the project has helpers', async () => {
     const first = await open('/projects/p1/sessions/s2');
-    expect(panel().getByText('MacBook')).toBeTruthy();
+    expect(panel().getByText('MacBook', { ignore: 'option' })).toBeTruthy();
     first.unmount();
 
     await open('/projects/p1/sessions/s3');
-    expect(panel().getByText('linked.this_computer')).toBeTruthy();
+    expect(panel().getByText('linked.this_computer', { ignore: 'option' })).toBeTruthy();
   });
 
   it('should not claim that the agent works while its computer does not answer', async () => {

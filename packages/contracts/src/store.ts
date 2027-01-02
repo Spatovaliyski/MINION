@@ -44,6 +44,7 @@ import type {
   Offer,
   ProjectHelper,
   RemoteJobState,
+  ProjectPlace,
 } from './link.ts';
 import type { HandoverReview, HandoverRow } from './handover.ts';
 import type { HandoverRelease, OfferedAccount } from './linkMessages.ts';
@@ -54,7 +55,7 @@ import type { PictureView } from './pictures.ts';
 import type { VideoType } from './videos.ts';
 import type { PushChoice, PushFailure } from './push.ts';
 import type { Role, RoleInput } from './roles.ts';
-import type { SchedulerInput, WaitReason } from './scheduler.ts';
+import type { AwayReason, SchedulerInput, WaitReason } from './scheduler.ts';
 import type { Settings, SettingsPatch } from './settings.ts';
 import type { TodoList } from './todo.ts';
 import type { TaskCore } from './transition.ts';
@@ -111,6 +112,8 @@ export interface ProjectRecord {
   mainEpoch: number;
   /** The checks that helpers may run. Null: DEFAULT_HELPER_GATES. */
   helperGates: string[] | null;
+  /** Where its agents work on tasks, unless a task has a choice of its own. */
+  runsOn: ProjectPlace;
   createdAt: Ms;
   archivedAt: Ms | null;
 }
@@ -204,6 +207,11 @@ export interface TaskRecord extends TaskCore {
   lastError: string | null;
   /** The helper that has its folder and conversation. Null: this computer, or nobody yet. */
   machineId: Id | null;
+  /**
+   * Where it was chosen to run: THIS_COMPUTER or a helper of the project. Null: as the project. Can change only while `canChoosePlace`.
+   * A helper that no longer works for the project is taken out of it.
+   */
+  runsOn: Id | null;
   /** One more each time it is given to a computer or taken from one. What comes with an older one is dropped. */
   runEpoch: number;
   /** It has commits of a helper that may not run here before they are approved. Over once the owner chose `continueHere`, unlike `makers`. */
@@ -530,7 +538,7 @@ export interface Inbox {
 export type NewProject = Pick<ProjectRecord, 'id' | 'name' | 'rootPath' | 'baseBranch' | 'config' | 'createdAt'> &
   Partial<Pick<ProjectRecord, 'mergePolicy' | 'maxTurnsPerHour'>>;
 export type ProjectPatch = Partial<
-  Pick<ProjectRecord, 'name' | 'baseBranch' | 'mode' | 'mergePolicy' | 'pushPolicy' | 'leadReviews' | 'freshReview' | 'approvalMode' | 'agentTodos' | 'maxTurnsPerHour' | 'leadPausedReason' | 'leadNotBefore' | 'config' | 'rules' | 'copyFiles' | 'helperGates'>
+  Pick<ProjectRecord, 'name' | 'baseBranch' | 'mode' | 'mergePolicy' | 'pushPolicy' | 'leadReviews' | 'freshReview' | 'approvalMode' | 'agentTodos' | 'maxTurnsPerHour' | 'leadPausedReason' | 'leadNotBefore' | 'config' | 'rules' | 'copyFiles' | 'helperGates' | 'runsOn'>
 >;
 
 export type NewAccount = Pick<AccountRecord, 'id' | 'alias' | 'provider' | 'auth' | 'homeDir' | 'sandbox' | 'createdAt'> &
@@ -538,7 +546,7 @@ export type NewAccount = Pick<AccountRecord, 'id' | 'alias' | 'provider' | 'auth
 export type AccountPatch = Partial<Omit<AccountRecord, 'id' | 'provider' | 'auth' | 'homeDir' | 'createdAt' | 'removedAt'>>;
 
 export type NewTask = Pick<TaskRecord, 'id' | 'projectId' | 'role' | 'title' | 'brief' | 'acceptance' | 'createdAt'> &
-  Partial<Pick<TaskRecord, 'kind' | 'priority' | 'dependsOn' | 'model' | 'effort' | 'planAfter' | 'leadReviews' | 'takesBack' | 'backlog'>> & {
+  Partial<Pick<TaskRecord, 'kind' | 'priority' | 'dependsOn' | 'model' | 'effort' | 'planAfter' | 'leadReviews' | 'takesBack' | 'backlog' | 'runsOn'>> & {
     /** Left out: the owner. Only counted for `isGoalOver`, not kept with the task. */
     createdBy?: 'owner' | 'lead';
     /** Stored with the task. Their files are written before. */
@@ -575,6 +583,7 @@ export type TaskPatch = Partial<
     | 'progressNote'
     | 'lastError'
     | 'machineId'
+    | 'runsOn'
     | 'runEpoch'
     | 'fromHelper'
     | 'mergeYes'
@@ -606,6 +615,8 @@ export type HandoverPatch = Partial<Pick<HandoverRecord, 'state' | 'problem' | '
 
 /** What the rows of a project that moves away need and the database doesn't know. */
 export interface Departure {
+  /** The new main. */
+  to: Id;
   /** Ends the conversations that are still open, for the copy that moves. */
   at: Ms;
   /** What the next conversation of these sessions starts from. */
@@ -643,6 +654,8 @@ export interface MachineLimits {
   resourceBlock: WaitReason | null;
   /** The helpers that are connected and run the same version, with what they lend now. Left out: none. */
   helpers?: ReadonlyMap<Id, Offer>;
+  /** Why the others can't take a task now. One that is in neither is offline. */
+  away?: ReadonlyMap<Id, AwayReason>;
 }
 
 export interface EmitInput<K extends EventType> {
@@ -905,10 +918,10 @@ export interface Writer extends Reader {
   archiveProject(id: Id, at: Ms): void;
   /** `rule_broken` for an older epoch: who has given a project up must not get it back by mistake. */
   setProjectMain(id: Id, main: { state: MainState; machineId: Id | null; epoch: number }): void;
-  /** Another computer decides about it now. Stops sharing it, and its helpers have to delete their copy, see `moved`. `epoch`: that of the main so far. */
+  /** Another computer decides about it now. Stops sharing it, and its helpers have to delete their copy, see `moved`. What was to run on them runs as usual again. `epoch`: that of the main so far. */
   releaseHelpers(id: Id, epoch: number, at: Ms): void;
   /**
-   * Replaces the helpers of a project. One that is left out gets a `forget`. `rule_broken` for a project that this computer
+   * Replaces the helpers of a project. One that is left out gets a `forget`, and no task is chosen for it any more. `rule_broken` for a project that this computer
    * isn't the main of, and for a computer that is no longer linked.
    */
   setProjectHelpers(projectId: Id, helpers: readonly ProjectHelper[], at: Ms): void;
@@ -1065,7 +1078,7 @@ export interface Writer extends Reader {
   pairMachine(machine: NewMachine): void;
   updateMachine(id: Id, patch: MachinePatch): void;
   /**
-   * Ends the link, and with it its jobs in both directions, what is lent and shared, and what it said about its accounts. What its
+   * Ends the link, and with it its jobs in both directions, what is lent and shared, the choice of it for tasks, and what it said about its accounts. What its
    * lost jobs mean for their tasks is up to the caller. False when it was unlinked already.
    */
   revokeMachine(id: Id, why: 'unlinked' | 'key_copied', at: Ms): boolean;

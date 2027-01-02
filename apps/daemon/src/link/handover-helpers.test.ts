@@ -16,7 +16,7 @@ afterEach(stopComputers);
 const start = async (graceMs: number) => {
   const { pc, mac, mini, project, pcId, machineIds } = await startWorkers({ helpers: ['Mac', 'Mini'], slots: 1, options: { transfer: { graceMs } } });
   await lendWork(mac, pc, { mode: 'off' });
-  const blocker = await createTask(pc, project.id, 'Blocks the PC');
+  const blocker = await createTask(pc, project.id, 'Blocks the PC', { runsOn: 'here' });
   await eventually('the PC to be busy', async () => turnsOn(pc).length === 1);
   const miniId = machineIds[1]!;
   return {
@@ -68,7 +68,7 @@ describe('a third computer that helps with a project that moves', () => {
     expect((await mini.machine(pc)).lending.mode).toBe('custom');
     mac.app.store.tx(w => w.saveSettings({ general: { workerSlots: 1 } }));
     mac.scripts.push(workOn('Blocks the Mac', ...hang));
-    await createTask(mac, projectId, 'Blocks the Mac');
+    await createTask(mac, projectId, 'Blocks the Mac', { runsOn: 'here' });
     await isAtWork(mac, 'Blocks the Mac');
     mini.scripts.push(workOn('Once more', ...hang));
     const again = await createTask(mac, projectId, 'Once more');

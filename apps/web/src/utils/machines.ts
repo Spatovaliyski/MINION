@@ -54,14 +54,15 @@ export const isLeftBehind = ({ state, wait }: Pick<TaskView, 'state' | 'wait'>):
 
 /**
  * What to say of a task whose helper doesn't answer: that it is so, and what happens next. Null while the helper is there.
- * Finished work of it is kept and then waits for the owner. Without any, the task starts again elsewhere.
+ * Finished work of it is kept and then waits for the owner. Without any, the task starts again elsewhere, or waits for the helper that it
+ * was chosen for.
  */
-export const silenceOf = (task: Pick<TaskView, 'state' | 'machineId' | 'headSha'>, machines: readonly MachineView[], now: Ms): Line | null => {
+export const silenceOf = (task: Pick<TaskView, 'state' | 'machineId' | 'headSha' | 'runsOn'>, machines: readonly MachineView[], now: Ms): Line | null => {
   if (task.state !== 'ready' && task.state !== 'running' && task.state !== 'verifying') return null;
   const machine = machines.find(({ id }) => id === task.machineId);
   if (!machine || machine.state === 'connected') return null;
   const ends = (machine.lastSeenAt ?? 0) + HELPER_GRACE_MS;
-  const key = task.headSha === null ? 'linked.task.silent' : 'linked.task.silent_kept';
+  const key = task.headSha !== null ? 'linked.task.silent_kept' : task.runsOn === machine.id ? 'linked.task.silent_chosen' : 'linked.task.silent';
   return ends > now ? { key: `${key}_until`, values: { name: machine.name, time: formatTime(ends) } } : { key, values: { name: machine.name } };
 };
 

@@ -1,4 +1,4 @@
-import type { CommandRule, Id, MergePolicy, ProjectConfig, ProjectHelper, PushPolicy } from '@orc/contracts';
+import type { CommandRule, Id, MergePolicy, ProjectConfig, ProjectHelper, ProjectPlace, PushPolicy } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
 export class ProjectSettingsService extends HttpClient {
@@ -38,6 +38,6 @@ export class ProjectSettingsService extends HttpClient {
 }
 
 export namespace ProjectSettingsService {
-  export type Change = { name?: string; mergePolicy?: MergePolicy; pushPolicy?: PushPolicy; leadReviews?: boolean; freshReview?: boolean; agentTodos?: boolean; maxTurnsPerHour?: number };
+  export type Change = { name?: string; mergePolicy?: MergePolicy; pushPolicy?: PushPolicy; leadReviews?: boolean; freshReview?: boolean; agentTodos?: boolean; maxTurnsPerHour?: number; runsOn?: ProjectPlace };
   export type Config = { found: boolean; config: ProjectConfig | null; error: string | null };
 }

@@ -33,7 +33,7 @@ import { mergeYesSchema } from './away.ts';
 import { branchFactsSchema, taskConflictSchema } from './branch.ts';
 import { brainStatusSchema } from './brain.ts';
 import { reviewFlagSchema } from './gates.ts';
-import { projectHelperSchema, projectMainSchema } from './link.ts';
+import { projectHelperSchema, projectMainSchema, projectPlaceSchema } from './link.ts';
 import { installableSchema, packageSchema } from './installing.ts';
 import { handoffSchema } from './handoff.ts';
 import { modelInfoSchema, turnSetupSchema } from './models.ts';
@@ -103,6 +103,8 @@ export const projectViewSchema = z.object({
   helpers: z.array(projectHelperSchema).optional(),
   /** The checks that helpers may run, by name. Left out: DEFAULT_HELPER_GATES, as far as the project has them. */
   helperGates: z.array(z.string()).optional(),
+  /** Where its agents work on tasks. Left out: auto. */
+  runsOn: projectPlaceSchema.optional(),
 });
 export type ProjectView = z.infer<typeof projectViewSchema>;
 
@@ -186,6 +188,8 @@ export const taskViewSchema = z.object({
   usage: tokenUseSchema.nullable(),
   /** The helper that has its folder and conversation. Left out: this computer, or nobody yet. */
   machineId: idSchema.optional(),
+  /** Where it was chosen to run: THIS_COMPUTER or a helper. Left out: as the project. */
+  runsOn: idSchema.optional(),
   /** The helpers that made commits of it. Left out: all of it was made here. Until it is approved, its code runs on none but them. */
   makers: z.array(idSchema).optional(),
   /** Who agreed to its merge. Left out: nobody yet, or it isn't known. */
@@ -200,6 +204,10 @@ export const taskViewSchema = z.object({
   updatedAt: msSchema,
 });
 export type TaskView = z.infer<typeof taskViewSchema>;
+
+/** Whether it can still be chosen where the task runs: no computer has a conversation, a folder or commits of it yet. */
+export const canChoosePlace = ({ state, machineId, makers = [], sessionId, worktree, headSha }: Pick<TaskView, 'state' | 'machineId' | 'makers' | 'sessionId' | 'worktree' | 'headSha'>): boolean =>
+  state === 'ready' && machineId === undefined && makers.length === 0 && sessionId === null && worktree === null && headSha === null;
 
 export const sessionViewSchema = z.object({
   id: idSchema,

@@ -37,6 +37,7 @@ import {
   machineViewSchema,
   pairingNumberSchema,
   projectHelperSchema,
+  projectPlaceSchema,
 } from './link.ts';
 import { noteSchema, noteTextSchema } from './memory.ts';
 import { effortSchema } from './models.ts';
@@ -460,6 +461,8 @@ export const routes = {
         /** Counts from the next turn of each agent. */
         agentTodos: z.boolean().optional(),
         maxTurnsPerHour: z.number().int().min(1).max(1000).optional(),
+        /** `rule_broken` for `helpers` in a project that no helper works for. */
+        runsOn: projectPlaceSchema.optional(),
       }),
     ),
     response: projectViewSchema,
@@ -1049,6 +1052,8 @@ export const routes = {
       leadReviews: z.boolean().optional(),
       /** Parks it, so that nothing starts it. */
       backlog: z.boolean().optional(),
+      /** THIS_COMPUTER or a helper of the project, otherwise `invalid`. Left out: as the project. */
+      runsOn: idSchema.optional(),
       /** For its worker, such as how something should look. */
       pictures: newPicturesSchema.optional(),
       video: newVideoSchema.optional(),
@@ -1071,6 +1076,8 @@ export const routes = {
         leadReviews: z.boolean().optional(),
         /** Into the backlog or out of it. `conflict` for a task that isn't `ready`. */
         backlog: z.boolean().optional(),
+        /** As in `createTask`. Null: as the project. `conflict` once a computer has something of the task, see `canChoosePlace`. */
+        runsOn: idSchema.nullable().optional(),
       }),
     ),
     response: taskViewSchema,

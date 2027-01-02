@@ -191,6 +191,8 @@ It is off until you turn it on. Both computers need the same version of MINION, 
 3. On the computer that should help, choose what it does for the other one: nothing, only checks, or your own choice. Nothing is the default. On the same page you also choose how many agents and checks may run there at the same time, for all linked computers together.
 4. On the main computer, open the settings of a project and turn on the helper under **Linked computers**. It then gets a copy of the repository with its whole history.
 
+Each task goes to the computer with the most free worker slots that takes such work, or to the main computer when several have the same number. Under **Where agents work**, in the same settings, you can keep a project's tasks on the main computer or send them only to linked ones. **Runs on** does the same for one task, until work on it begins. If the computer you chose is busy, offline or doesn't take such work, the task waits and says so. The Manager, the chats and the checks before a merge always stay on the main computer.
+
 > [!WARNING]
 > **What you lend runs as you.** Checks and agents from the other computer can reach what your user can reach there, also your files and sign-ins. We recommend a separate system user for MINION on the computer that helps.
 

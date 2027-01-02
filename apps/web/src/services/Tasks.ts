@@ -21,6 +21,11 @@ export class TasksService extends HttpClient {
     await this.call('updateTask', { params: { id: taskId }, body: { backlog } });
   }
 
+  /** Where it runs: THIS_COMPUTER or a helper of the project. Null: as the project. Only before it has begun. */
+  async setPlace(taskId: Id, runsOn: Id | null): Promise<void> {
+    await this.call('updateTask', { params: { id: taskId }, body: { runsOn } });
+  }
+
   /** Takes ended tasks off the board, or puts them back. Without `taskIds` all of them. Resolves with how many. */
   async clear(projectId: Id, cleared: boolean, taskIds?: Id[]): Promise<number> {
     return (await this.call('clearTasks', { params: { id: projectId }, body: { cleared, taskIds } })).count;
@@ -53,7 +58,7 @@ export class TasksService extends HttpClient {
 }
 
 export namespace TasksService {
-  export type NewTask = { title: string; role: string; kind?: TaskKind; brief: string; acceptance: string; dependsOn?: Id[]; model?: string; effort?: string; leadReviews?: boolean; backlog?: boolean; pictures?: string[]; video?: NewVideo };
+  export type NewTask = { title: string; role: string; kind?: TaskKind; brief: string; acceptance: string; dependsOn?: Id[]; model?: string; effort?: string; leadReviews?: boolean; backlog?: boolean; runsOn?: Id; pictures?: string[]; video?: NewVideo };
   export type Diff = DiffPage & { flags: ReviewFlag[] };
   export type GateLog = { run: GateRunView; lines: string[]; truncated: boolean };
 }

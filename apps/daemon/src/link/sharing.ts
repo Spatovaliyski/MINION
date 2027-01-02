@@ -24,6 +24,7 @@ import { emitProject, need, needMainProject, startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import { namesIn } from '../machine/diskTree.ts';
+import { chosenFor } from '../tasks/place.ts';
 import { emitTask } from '../tasks/steps.ts';
 import { COLLECTED, QUARANTINE, shortName } from './copies.ts';
 import { needLinkGit } from './gitVersion.ts';
@@ -331,9 +332,11 @@ export const createSharing = ({ core, git, gates, sessions, jobs, folder, limits
         const view = store.tx(w => {
           const at = clock();
           needMainProject(w, id);
+          const kept = new Set(helpers.map(({ machineId }) => machineId));
+          const waiting = chosenFor(w, id, machineId => !kept.has(machineId));
           w.setProjectHelpers(id, helpers, at);
           w.updateProject(id, { helperGates });
-          const kept = new Set(helpers.map(({ machineId }) => machineId));
+          for (const taskId of waiting) emitTask(w, taskId, at);
           for (const job of w.openRemoteJobs({ direction: 'out', projectId: id })) if (!kept.has(job.machineId)) w.endRemoteJob(job.machineId, job.id, 'cancelled', at);
           emitProject(w, id, at);
           return need(w.projectView(id), 'project');

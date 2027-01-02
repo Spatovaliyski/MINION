@@ -68,6 +68,11 @@ describe('silenceOf', () => {
     expect(silenceOf(row, [away], T0 + HELPER_GRACE_MS)).toMatchObject({ key: 'linked.task.silent' });
     expect(silenceOf({ ...row, headSha: 'a'.repeat(40) }, [away], T0)).toMatchObject({ key: 'linked.task.silent_kept_until' });
   });
+
+  it('should say that a task chosen for it waits for it', () => {
+    expect(silenceOf({ ...row, runsOn: 'm1' }, [away], T0)).toMatchObject({ key: 'linked.task.silent_chosen_until' });
+    expect(silenceOf({ ...row, runsOn: 'm1', headSha: 'a'.repeat(40) }, [away], T0)).toMatchObject({ key: 'linked.task.silent_kept_until' });
+  });
 });
 
 describe('reviewLine', () => {
