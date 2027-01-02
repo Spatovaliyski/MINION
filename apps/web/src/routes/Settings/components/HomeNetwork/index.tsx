@@ -1,11 +1,12 @@
-import { APP_NAME, type HomeNetwork as State } from '@orc/contracts';
+import { APP_NAME, type HomeNetwork as State, type SystemView } from '@orc/contracts';
 import { CopyButton } from 'components/CopyButton';
 import { Group } from 'components/Group';
 import { Row } from 'components/Row';
 import { StatusMark } from 'components/StatusMark';
 import { Button } from 'components/ui/Button';
 import { Skeleton } from 'components/ui/Skeleton';
-import { useEnvironment, type Environment } from 'hooks/useEnvironment';
+import { useEnvironment } from 'hooks/useEnvironment';
+import { useSystem } from 'hooks/useSystem';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDate } from 'utils/dateFormat';
@@ -44,7 +45,8 @@ function Addresses({ home }: { home: State }) {
   );
 }
 
-function Trouble({ port, system }: { port: number; system: Environment['system'] }) {
+/** `system`: of the computer that runs MINION, which the browser may not be on. Without it nothing is said that is only true on one. */
+function Trouble({ port, system }: { port: number; system: SystemView['system'] | undefined }) {
   const { t } = useTranslation();
   const command = firewallCommand(port);
   const isWindows = system === 'windows';
@@ -76,7 +78,8 @@ function Trouble({ port, system }: { port: number; system: Environment['system']
 /** Settings > Home network: the address for other PCs, how to add one, and what to do when it can't be reached. */
 export function HomeNetwork() {
   const { t } = useTranslation();
-  const { isLocal, system } = useEnvironment();
+  const { isLocal } = useEnvironment();
+  const system = useSystem()?.system;
   const { home, error, busy, reload, turnOn, turnOff, renew } = useHomeNetwork();
   const devices = useDevices();
   const [isRenewing, setIsRenewing] = React.useState(false);

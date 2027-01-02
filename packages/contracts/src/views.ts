@@ -557,8 +557,6 @@ export const setupViewSchema = z.object({
   ready: z.boolean(),
   hasAccount: z.boolean(),
   hasProject: z.boolean(),
-  /** Of the computer that runs the daemon. The browser may be on another one. */
-  system: machineSystemSchema,
   /** Simulated agents and sample data: the page says so on every screen. */
   demo: z.boolean(),
 });

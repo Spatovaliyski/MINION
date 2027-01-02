@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Id, MergePolicy } from '@orc/contracts';
 import type { FakeScript, FakeStep } from '@orc/provider-fake';
-import { idle, manager, say, startTeam, submit, worker, write, type TeamBench } from '../testing/team-bench.ts';
+import { idle, manager, startTeam, submit, worker, write, type TeamBench } from '../testing/team-bench.ts';
 
 // What keeps two tasks from doing the same work twice: the newest base branch, its conflicts, and who hears of them.
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 90_000 });
@@ -116,9 +116,7 @@ describe('two tasks that change the same lines', () => {
 it('shows the Manager only what was resolved, when it had approved the work before', async () => {
   let isOpen = false;
   const script = (role: string, line: string): FakeScript => turns(role, [write(`${role}.txt`), write('shared.txt', `one\n${line}\nthree\n`), submit()], [until(() => isOpen), write('shared.txt', 'one\nboth\nthree\n'), submit()]);
-  // It leaves each change to the Manager. Without it its turns would fail, and after three in a row nobody uses the account any more that is also the Manager's.
-  const reviewer: FakeScript = { name: 'reviewer', match: { role: 'reviewer' }, steps: [say('Not sure')] };
-  await start([script('backend', 'second'), script('frontend', 'first'), reviewer], 'manual');
+  await start([script('backend', 'second'), script('frontend', 'first')], 'manual');
   const [second, first] = [await bench.addTask(), await bench.addTask({ role: 'frontend' })];
   for (const id of [first, second]) await bench.inState(id, 'review');
   const approve = (id: Id) => bench.browser.call('taskAction', { params: { id }, body: { action: 'approve_merge', headSha: bench.task(id).headSha! } });
