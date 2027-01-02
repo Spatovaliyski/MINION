@@ -26,7 +26,7 @@ export function BoardColumn({ column, tasks, cancelled = [], cleared = [], note,
   const listOf = (rows: readonly TaskView[]) => (
     <ul className={cssClasses.list}>
       {rows.map(task => (
-        <li key={task.id} {...cardProps?.(task, column)}>
+        <li key={task.id} data-task={task.id} {...cardProps?.(task, column)}>
           {renderTask(task)}
         </li>
       ))}
@@ -34,7 +34,7 @@ export function BoardColumn({ column, tasks, cancelled = [], cleared = [], note,
   );
 
   return (
-    <section className={classnames(cssClasses.column, isEmpty && cssClasses.empty, dropProps && cssClasses.target)} aria-labelledby={titleId} {...dropProps}>
+    <section className={classnames(cssClasses.column, isEmpty && cssClasses.empty, dropProps && cssClasses.target)} aria-labelledby={titleId} data-column={column} {...dropProps}>
       <div className={cssClasses.head}>
         <h2 id={titleId} className={cssClasses.title} aria-label={t('board.column_count', { title, number: tasks.length })}>
           <span className={classnames(cssClasses.dot, cssClasses[TASK_STATES[column].tone])} aria-hidden />

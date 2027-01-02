@@ -19,7 +19,6 @@ export default {
     done: 'Done',
   },
   column_count: '{{title}}, {{number}}',
-  needs_you_empty: 'Nothing waits for you.',
   checking_empty: 'Finished work is checked here, and a reviewer reads it.',
   /** On a card that waits for you. It opens the task. */
   action: {

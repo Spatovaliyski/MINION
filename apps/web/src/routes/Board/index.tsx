@@ -26,12 +26,13 @@ import { filledDraftOf, FOCUS_COMPOSER, paths, wantsNewTask } from 'utils/paths'
 import { placeLine } from 'utils/push';
 import { cardLines, taskLine } from 'utils/taskLine';
 import { isOver, isParked, taskStatus } from 'utils/taskStatus';
-import { COLUMN_GROUPS, toBoard } from './board';
+import { COLUMN_GROUPS, toBoard, type Column } from './board';
 import cssClasses from './Board.scss';
 import { Loading } from './Board.skeleton';
 import { BoardColumn } from './components/BoardColumn';
 import { NewTask } from './components/NewTask';
 import { useCardDrag } from './hooks/useCardDrag';
+import { useKeptFocus } from './hooks/useKeptFocus';
 
 const TICK_MS = 30_000;
 
@@ -68,6 +69,7 @@ function Columns({ data, push }: { data: ProjectData; push: PushView | null }) {
   // A copy to read: whoever opens a task finds nothing to decide there.
   const canDecide = decidesHere(data.project);
   const { columns, cancelled, cleared } = toBoard(data);
+  const keptFocus = useKeptFocus(columns.needs_you.length > 0);
   const projectId = data.project.id;
 
   const dependencies = (task: TaskView) =>
@@ -140,27 +142,32 @@ function Columns({ data, push }: { data: ProjectData; push: PushView | null }) {
     </Button>
   );
 
+  /** Nobody needs an empty backlog, except to drop a card there, or an empty list of what waits for them. */
+  const isShown = (column: Column) =>
+    column === 'needs_you' ? columns.needs_you.length > 0 : column !== 'backlog' || columns.backlog.length > 0 || drag.target === 'backlog';
+
   return (
-    <div className={cssClasses.board}>
-      {COLUMN_GROUPS.map(group => (
-        <div key={group[0]} className={cssClasses.group}>
-          {group
-            // Nobody needs an empty backlog, except to drop a card there.
-            .filter(column => column !== 'backlog' || columns.backlog.length > 0 || drag.target === 'backlog')
-            .map(column => (
+    <div className={cssClasses.board} {...keptFocus}>
+      {COLUMN_GROUPS.map(group => {
+        const shown = group.filter(isShown);
+        // A group without a column would still take its share of the width.
+        return shown.length === 0 ? null : (
+          <div key={group[0]} className={cssClasses.group}>
+            {shown.map(column => (
               <BoardColumn
                 key={column}
                 column={column}
                 tasks={columns[column]}
                 {...(column === 'done' && { cancelled, cleared, action: clearButton })}
-                note={column === 'needs_you' ? t('board.needs_you_empty') : column === 'checking' && data.project.leadReviews ? t('board.checking_empty') : undefined}
+                note={column === 'checking' && data.project.leadReviews ? t('board.checking_empty') : undefined}
                 renderTask={card}
                 cardProps={canDecide ? drag.cardProps : undefined}
                 dropProps={drag.dropProps(column)}
               />
             ))}
-        </div>
-      ))}
+          </div>
+        );
+      })}
     </div>
   );
 }
