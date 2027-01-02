@@ -14,6 +14,23 @@ describe('terminalKeys', () => {
     expect(keyText(press('ArrowUp', { shiftKey: true }), { ...pc, isApplication: true })).toBe('\x1b[1;2A');
   });
 
+  it("should move by words and by the line with a Mac's keys, and only there", () => {
+    const keys = [
+      press('ArrowLeft', { altKey: true }), press('ArrowRight', { altKey: true }),
+      press('ArrowLeft', { metaKey: true }), press('ArrowRight', { metaKey: true }), press('Backspace', { metaKey: true }),
+    ];
+    for (const isApplication of [false, true]) expect(keys.map(key => keyText(key, { isMac: true, isApplication }))).toEqual(['\x1bb', '\x1bf', '\x01', '\x05', '\x15']);
+    expect(keys.map(key => keyText(key, pc))).toEqual(['\x1b[1;3D', '\x1b[1;3C', null, null, null]);
+    // With another modifier they are other keys.
+    expect(keyText(press('ArrowLeft', { altKey: true, shiftKey: true }), { isMac: true })).toBe('\x1b[1;4D');
+    expect(keyText(press('ArrowLeft', { metaKey: true, shiftKey: true }), { isMac: true })).toBeNull();
+  });
+
+  it('should leave a Mac its special characters and its other Cmd keys', () => {
+    for (const key of ['@', '∫', 'ƒ', 'b', 'f']) expect(keyText(press(key, { altKey: true }), { isMac: true })).toBeNull();
+    for (const key of ['c', 'v', 'x', 'a', 'r', 'k', 'ArrowUp', 'ArrowDown', 'Delete', 'Enter']) expect(keyText(press(key, { metaKey: true }), { isMac: true })).toBeNull();
+  });
+
   it('should leave text, other layouts and the keys of the browser alone', () => {
     expect(keyText(press('a'), pc)).toBeNull();
     expect(keyText(press('č'), pc)).toBeNull();

@@ -19,6 +19,7 @@ import { createRetry } from './retry.ts';
 import { shellPath } from './shellPath.ts';
 import { texts } from './texts.ts';
 import { keepsRoom, overlayOf, titleBarOf } from './titleBar.ts';
+import { trayIcon } from './trayIcon.ts';
 import { hasUnsaved } from './unsaved.ts';
 import { createWatch } from './watch.ts';
 import { createUpdates, type CheckResult, type RelaunchAnswer, type Updates } from './updates.ts';
@@ -539,7 +540,7 @@ const start = async () => {
   nativeTheme.on('updated', () => {
     if (window && hasOwnTitle && !isMac()) window.setTitleBarOverlay(overlayOf(nativeTheme.shouldUseDarkColors));
   });
-  tray = new Tray(icon().resize({ width: 16, height: 16 }));
+  tray = new Tray(trayIcon(nativeImage, resources, isMac()));
   tray.setToolTip(APP_NAME);
   tray.on('click', show);
   refreshMenus();

@@ -3,8 +3,8 @@ export default {
   title: 'Team map',
   all: 'All projects',
   loading: 'Loading the team',
-  failed: "The team couldn't be loaded. Check that the PC is on, then reload the page.",
-  slots: '{{used}} of {{total}} workers run on this PC',
+  failed: "The team couldn't be loaded. Check that the computer is on, then reload the page.",
+  slots: '{{used}} of {{total}} workers run on this computer',
   /** The same in the top bar of a phone, after the project. */
   subtitle: '{{name}}, {{used}} of {{total}} workers run',
   state: {

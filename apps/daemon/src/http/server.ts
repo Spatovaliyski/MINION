@@ -174,7 +174,7 @@ export const createServer = async ({ core, devices, handlers, events, pictures, 
   const admit = (request: FastifyRequest, reply: FastifyReply): Visitor => {
     const { host, origin } = request.headers;
     const arrivedAt = classifyHost(host, allowedHosts(), listener);
-    if (!host || arrivedAt !== listener) throw new OrcError('forbidden', 'This address is not allowed. On the PC, open the app from its own link');
+    if (!host || arrivedAt !== listener) throw new OrcError('forbidden', 'This address is not allowed. On the computer that runs MINION, open the app from its own link');
     const expected = expectedOrigin(host, arrivedAt);
     reply.header('content-security-policy', contentPolicy(expected));
     const changes = request.method !== 'GET' && request.method !== 'HEAD';
@@ -217,7 +217,7 @@ export const createServer = async ({ core, devices, handlers, events, pictures, 
     // The PC's own cookie never belongs to another name. If it shows up there, somebody has copied it.
     if (listener === 'remote' && visitor.device?.kind === 'local') visitor.device = null;
     if (!visitor.device) throw new OrcError('unauthorized', 'This device is not paired, or its access was removed');
-    if (!mayUse(access, visitor.device, visitor.arrivedAt)) throw new OrcError('forbidden', 'This only works on the PC itself');
+    if (!mayUse(access, visitor.device, visitor.arrivedAt)) throw new OrcError('forbidden', 'This only works on the computer that runs MINION');
   });
 
   app.setErrorHandler((error, request, reply) => sendError(reply, error, `${request.method} ${request.routeOptions.url ?? ''}`));

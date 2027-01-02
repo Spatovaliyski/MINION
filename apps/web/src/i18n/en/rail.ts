@@ -27,10 +27,10 @@ export default {
     ready: 'Ready',
     paused: 'Paused',
     limited: 'Limit reached until {{time}}',
-    expired: 'Signed out by the provider. Sign in again on the PC.',
+    expired: 'Signed out by the provider. Sign in again on the computer.',
     signing_in: 'Signing in',
     signed_out: 'Not signed in',
-    needs_setup: "Can't change files yet: its sandbox needs setting up on the PC",
+    needs_setup: "Can't change files yet: its sandbox needs setting up on the computer",
     blocked: 'Some work is blocked after repeated start failures',
   },
 };

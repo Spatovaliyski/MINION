@@ -33,7 +33,7 @@ export default {
     },
   },
   note: "For the whole project, from each agent's next turn. Merges have their own setting.",
-  only_pc: 'You can change this only on your PC.',
+  only_pc: 'You can change this only on your computer.',
   confirm: {
     title: 'Turn on full access',
     warning:

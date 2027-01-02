@@ -40,7 +40,7 @@ export default {
     title: 'Notifications',
     hint: 'When something needs you or a goal is done. A notification names the project and nothing else, as it can show on a lock screen.',
     label: 'Show notifications on this device',
-    desktop_hint: 'Also while this window is closed to the tray.',
+    desktop_hint: 'Also while this window is closed.',
     browser_hint: 'Only while this page is open in the browser. With the desktop app open too, you get both.',
     unsupported: "This browser can't show notifications.",
     blocked: "The browser blocks them for this page. Allow notifications in the browser's site settings.",

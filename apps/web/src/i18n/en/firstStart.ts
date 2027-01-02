@@ -24,7 +24,7 @@ export default {
   continue: 'Continue',
   install_one: 'Install {{count}} agent',
   install_other: 'Install {{count}} agents',
-  local_only: 'Agents are installed and signed in on the PC that MINION runs on.',
+  local_only: 'Agents are installed and signed in on the computer that MINION runs on.',
   git_first: 'Install Git, then check again.',
   phase,
   next: 'Next',

@@ -22,7 +22,7 @@ const NOTES: Record<Failure, (host: string) => string> = {
   certificate: host =>
     `The certificate for https://${host} is not ready. Tailscale gets it on first use, which can take some minutes. This is checked again every minute`,
   untrusted: host => `https://${host} answers with a certificate that is not valid for it. Another program may be reading along or using this address`,
-  wrong: host => `https://${host} is answered, but not by this app. Look at "tailscale serve status" on this PC`,
+  wrong: host => `https://${host} is answered, but not by this app. Look at "tailscale serve status" on this computer`,
 };
 
 class Unproven extends Error {
@@ -82,7 +82,7 @@ export const prove = async (host: string, challenge: Challenge, outside: Outside
   const start = Date.now();
   // The address of the older kind comes first, and every PC has it.
   const address = outside.addresses[0];
-  if (!address) return 'Tailscale has not given this PC an address yet';
+  if (!address) return 'Tailscale has not given this computer an address yet';
   for (let pause = FIRST_PAUSE_MS; ; pause *= 2) {
     try {
       await askOnce(host, challenge, address, outside, Math.max(start + limitMs - Date.now(), 1), signal);

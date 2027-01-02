@@ -57,6 +57,7 @@ export const readSetup = async (core: Core, simulated: boolean): Promise<SetupVi
     ready: programs.some(({ name, status }) => name === 'git' && status === 'ok'),
     hasAccount: core.store.read.accounts().length > 0,
     hasProject: core.store.read.projects().length > 0,
+    system: core.platform.system,
     demo: simulated,
   };
 };

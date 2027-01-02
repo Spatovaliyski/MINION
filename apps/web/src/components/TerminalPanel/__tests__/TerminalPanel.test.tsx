@@ -54,9 +54,28 @@ const screenText = () => screen.getByRole('group', { name: 'terminal.screen' }).
 /** The screen is loaded when it is first needed. */
 const shown = () => waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(0), { timeout: 10_000 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('TerminalPanel', () => {
+  it("should send a Mac's keys for the line, and leave its other Cmd keys to the browser", async () => {
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+    await show({ [LIST]: [terminal()] });
+    await shown();
+    await start('$ ');
+    const before = last().sent.length;
+
+    // False: the browser must not go back a page.
+    expect(fireEvent.keyDown(field(), { key: 'ArrowLeft', metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(field(), { key: 'Backspace', metaKey: true })).toBe(false);
+    for (const key of ['c', 'v', 'r']) expect(fireEvent.keyDown(field(), { key, metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(field(), { key: '@', code: 'KeyL', altKey: true })).toBe(true);
+
+    expect(last().sent.slice(before)).toEqual([{ t: 'input', data: '\x01' }, { t: 'input', data: '\x15' }]);
+  });
+
   it('should keep Ctrl+P for the shell', async () => {
     await show({ [LIST]: [terminal()] });
     await shown();

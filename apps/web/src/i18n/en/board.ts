@@ -6,7 +6,7 @@ export default {
   subtitle_helpers: 'Linked computers: {{used}} of {{slots}} slots in use.',
   loading: 'Loading the board',
   not_found: 'This project is not in the app any more. Choose another one under Projects.',
-  failed: "The board couldn't be loaded. Check that the PC is on, then reload the page.",
+  failed: "The board couldn't be loaded. Check that the computer is on, then reload the page.",
   empty_title: 'No tasks yet',
   empty: 'Tell the Manager your goal and it plans the tasks, or add one yourself.',
   to_manager: 'Write to the Manager',

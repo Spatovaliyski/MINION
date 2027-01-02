@@ -10,7 +10,7 @@ export default {
     cost: 'About 20 % more tokens',
     yours: 'You review it yourself',
     unreviewed: 'As soon as the checks pass',
-    only_pc: 'Switch on at the PC',
+    only_pc: 'Switch on at the computer',
   },
   status: {
     working: 'Working',

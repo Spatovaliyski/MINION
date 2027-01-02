@@ -2,8 +2,8 @@ export default {
   title: 'Settings',
   sections: 'Settings sections',
   general: 'General',
-  general_description: 'How much runs at once, whether the PC stays awake for it, and how the app moves.',
-  computer_description: 'The PC that runs MINION, whether it has Git, and the space it uses.',
+  general_description: 'How much runs at once, whether the computer stays awake for it, and how the app moves.',
+  computer_description: 'The computer that runs MINION, whether it has Git, and the space it uses.',
   slots: { title: 'Agents at work', hint: 'How many may work at the same time.' },
   awake: { title: 'Sleep', hint: 'A computer that sleeps stops its agents.' },
   look: {
@@ -35,8 +35,8 @@ export default {
   computer: 'Computer',
   version: 'Version',
   pairing: 'Pairing',
-  pairing_hint: 'To use this device again you need a new code from the PC.',
+  pairing_hint: 'To use this device again you need a new code from the computer.',
   sign_out: 'Unpair this device',
-  sign_out_question: 'Unpair this device? To use it again you need a new code from the PC.',
+  sign_out_question: 'Unpair this device? To use it again you need a new code from the computer.',
   cancel: 'Cancel',
 };

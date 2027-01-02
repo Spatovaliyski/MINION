@@ -5,7 +5,7 @@ import { Row } from 'components/Row';
 import { StatusMark } from 'components/StatusMark';
 import { Button } from 'components/ui/Button';
 import { Skeleton } from 'components/ui/Skeleton';
-import { useEnvironment } from 'hooks/useEnvironment';
+import { useEnvironment, type Environment } from 'hooks/useEnvironment';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDate } from 'utils/dateFormat';
@@ -44,21 +44,27 @@ function Addresses({ home }: { home: State }) {
   );
 }
 
-function Trouble({ port }: { port: number }) {
+function Trouble({ port, system }: { port: number; system: Environment['system'] }) {
   const { t } = useTranslation();
   const command = firewallCommand(port);
+  const isWindows = system === 'windows';
   return (
-    <Group title={t('homeNetwork.trouble.title')}>
+    <Group title={t(isWindows ? 'homeNetwork.trouble.title_windows' : 'homeNetwork.trouble.title')}>
       <ul className={cssClasses.list}>
-        <li>{t('homeNetwork.trouble.network')}</li>
-        <li>
-          {t('homeNetwork.trouble.firewall', { app: APP_NAME })}
-          <div className={cssClasses.command}>
-            <code>{command}</code>
-            <CopyButton text={command} label={t('homeNetwork.trouble.copy')} />
-          </div>
-        </li>
-        <li>{t('homeNetwork.trouble.ask', { app: APP_NAME })}</li>
+        {isWindows && (
+          <>
+            <li>{t('homeNetwork.trouble.network')}</li>
+            <li>
+              {t('homeNetwork.trouble.firewall', { app: APP_NAME })}
+              <div className={cssClasses.command}>
+                <code>{command}</code>
+                <CopyButton text={command} label={t('homeNetwork.trouble.copy')} />
+              </div>
+            </li>
+            <li>{t('homeNetwork.trouble.ask', { app: APP_NAME })}</li>
+          </>
+        )}
+        {system === 'macos' && <li>{t('homeNetwork.trouble.mac')}</li>}
         <li>{t('homeNetwork.trouble.awake')}</li>
         <li>{t('homeNetwork.trouble.away')}</li>
         <li>{t('homeNetwork.trouble.servers', { app: APP_NAME })}</li>
@@ -70,7 +76,7 @@ function Trouble({ port }: { port: number }) {
 /** Settings > Home network: the address for other PCs, how to add one, and what to do when it can't be reached. */
 export function HomeNetwork() {
   const { t } = useTranslation();
-  const { isLocal } = useEnvironment();
+  const { isLocal, system } = useEnvironment();
   const { home, error, busy, reload, turnOn, turnOff, renew } = useHomeNetwork();
   const devices = useDevices();
   const [isRenewing, setIsRenewing] = React.useState(false);
@@ -168,8 +174,8 @@ export function HomeNetwork() {
         )}
       </Group>
       {isLocal && isOn && certificate && <AddPc certificate={certificate} refetchDevices={devices.refetch} />}
-      {/* Also while it is off: Windows asks at the moment it is turned on. */}
-      {isLocal && home && <Trouble port={home.port} />}
+      {/* Also while it is off: the system asks at the moment it is turned on. */}
+      {isLocal && home && <Trouble port={home.port} system={system} />}
       <Devices devices={devices} isLocal={isLocal} />
     </>
   );

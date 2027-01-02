@@ -44,7 +44,7 @@ export const createListener = ({ port, clock, build }: ListenerParts): RemoteLis
       // Tailscale marks what came in from the open internet. A route is only public if somebody made it so.
       if (request.headers['tailscale-funnel-request'] !== undefined) throw new OrcError('forbidden', 'This address is only for your own devices');
       // Null on the agents' route, which has no business here.
-      if (request.visitor?.arrivedAt !== 'remote') throw new OrcError('forbidden', 'This only works on the PC itself');
+      if (request.visitor?.arrivedAt !== 'remote') throw new OrcError('forbidden', 'This only works on the computer that runs MINION');
       const { device } = request.visitor;
       // The PC's own cookie never belongs to this name. If it shows up here, somebody has copied it.
       if (device && device.kind !== 'remote') throw new OrcError('unauthorized', 'This device is not paired');

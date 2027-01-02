@@ -230,7 +230,7 @@ export const createVideos = (
       uploads++;
       try {
         mkdirSync(folder, { recursive: true, mode: 0o700 });
-        if ((await freeBytes(folder)) < declaredBytes + VIDEO_DISK_RESERVE_BYTES) throw new OrcError('unavailable', 'There is not enough room left on the disk of this PC for the video');
+        if ((await freeBytes(folder)) < declaredBytes + VIDEO_DISK_RESERVE_BYTES) throw new OrcError('unavailable', 'There is not enough room left on the disk of this computer for the video');
         const checked = checking(declaredBytes, silenceMs, error => source.destroy(error));
         // Whoever sends one that is refused has to hear why, so the connection stays.
         await pipeline(source.iterator({ destroyOnReturn: false }), checked.stream, createWriteStream(path.join(folder, part), { flags: 'wx', mode: 0o600 }));

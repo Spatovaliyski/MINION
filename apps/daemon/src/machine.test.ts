@@ -47,9 +47,10 @@ afterAll(() => bench?.stop());
 
 it('reports the machine, the programs and the settings', async () => {
   expect(await bench.browser.call('system')).toMatchObject({ cpuPct: 5, ramTotal: 32 * GB, resourceBlock: null, computerName: expect.any(String) });
-  const { programs, hasAccount, hasProject } = await bench.browser.call('setup');
+  const { programs, hasAccount, hasProject, system } = await bench.browser.call('setup');
   expect(programs.find(program => program.name === 'git')).toMatchObject({ status: 'ok', path: expect.any(String) });
   expect([hasAccount, hasProject]).toEqual([true, true]);
+  expect(system).toBe(real.system);
 
   const before = await bench.browser.call('getSettings');
   const after = await bench.browser.call('updateSettings', { body: { keepAwake: !before.general.keepAwake } });

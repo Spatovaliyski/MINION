@@ -4,7 +4,7 @@ export default {
   title: 'Main computer',
   intro: 'One computer decides about a project: it has the board and the chats, checks and merges. Linked computers only help it.',
   cancel: 'Cancel',
-  only_pc: 'This is decided in {{app}} on the PC itself.',
+  only_pc: 'This is decided in {{app}} on the computer itself.',
   strip: {
     elsewhere: '{{name}} is the main computer of this project. What you see here is a copy to read.',
     elsewhere_waits: 'This project was given to {{name}}, which has not taken it yet. Until then nothing runs in it.',

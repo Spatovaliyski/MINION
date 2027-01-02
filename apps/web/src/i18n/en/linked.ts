@@ -8,7 +8,7 @@ export default {
   /** One whose name isn't known. */
   another: 'Another computer',
   this_computer: 'This computer',
-  only_pc: 'Linking and lending are set up in {{app}} on the PC itself.',
+  only_pc: 'Linking and lending are set up in {{app}} on the computer itself.',
   access: {
     label: 'Link with other computers',
     off: 'Off. No other computer can link with this one.',

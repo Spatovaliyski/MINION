@@ -1,4 +1,4 @@
-/** The files of a project in the side panel: a tree and an editor. Only the PC itself can change them. */
+/** The files of a project in the side panel: a tree and an editor. Only the computer itself can change them. */
 export default {
   list: 'Files',
   opened: 'Open files',
@@ -9,7 +9,7 @@ export default {
   collapse: 'Fold all folders',
   loading: 'Loading the files',
   loading_one: 'Loading {{name}}',
-  failed: "This couldn't be read. Check that the PC is on, then read it again.",
+  failed: "This couldn't be read. Check that the computer is on, then read it again.",
   not_found: 'This is not there any more.',
   empty: 'There are no files yet.',
   cut_tree: 'Only the first {{number}} files are shown.',
@@ -32,7 +32,7 @@ export default {
     match_case: 'Tell capital and small letters apart',
     results: 'Found in files',
     running: 'Searching',
-    failed: "The search didn't work. Check that the PC is on, then search again.",
+    failed: "The search didn't work. Check that the computer is on, then search again.",
     none: 'Nothing found.',
     found_one: '{{count}} line found',
     found_other: '{{count}} lines found',
@@ -63,7 +63,7 @@ export default {
     rule_broken: 'This name can not be used here. It may be one that Git leaves out, that often holds passwords, or that not every system allows.',
     not_found: 'This is not there any more.',
     unavailable: 'Another program holds this, or it is write-protected. Close it there, then try again.',
-    other: "This didn't work. Check that the PC is on, then try again.",
+    other: "This didn't work. Check that the computer is on, then try again.",
   },
 
   tabs: 'Open files',
@@ -94,7 +94,7 @@ export default {
     link: 'This is a link to another place, so it is not shown here.',
   },
   read_only: {
-    device: 'Only to read here. Files can be changed on the PC itself.',
+    device: 'Only to read here. Files can be changed on the computer itself.',
     place: 'Only to read. This work no longer lies in a folder on this computer, or another computer decides about it.',
     review: 'Only to read while this task is being checked or merged.',
     secret: 'Only to read, because a part that looks like a password or key is hidden.',

@@ -1,11 +1,12 @@
 import type { DeviceView, HomeNetwork } from '@orc/contracts';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { openApp, settle } from '../../../../../testing/app';
-import { T0 } from '../../../../../testing/fixtures';
+import { setup, T0 } from '../../../../../testing/fixtures';
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const certificate = { sha1: 'AA:BB:CC', sha256: 'DD:EE:FF', expiresAt: T0 };
@@ -113,11 +114,26 @@ describe('HomeNetwork', () => {
   it('should follow what happens without it, and give the firewall advice before it is on', async () => {
     const { daemon } = await open(state({ state: 'opening' }));
     expect(screen.getByText('homeNetwork.opening')).toBeTruthy();
-    expect(screen.getByText('homeNetwork.trouble.title')).toBeTruthy();
+    expect(screen.getByText('homeNetwork.trouble.title_windows')).toBeTruthy();
 
     daemon.answers['GET /api/home-network'] = on;
 
     expect(await screen.findByText('https://my-pc.local:4337', {}, { timeout: 3000 })).toBeTruthy();
+  });
+
+  it.each([
+    ['windows', true],
+    ['macos', false],
+  ] as const)('should say how to let it through on the system that runs MINION: %s', async (system, isWindows) => {
+    // The browser may be anywhere, and doesn't count.
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(isWindows ? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+    await open(on, { 'GET /api/setup': setup({ system }) });
+
+    for (const key of ['title_windows', 'network', 'firewall', 'ask']) expect(screen.queryAllByText(`homeNetwork.trouble.${key}`)).toHaveLength(isWindows ? 1 : 0);
+    expect(screen.queryAllByText(/New-NetFirewallRule/)).toHaveLength(isWindows ? 1 : 0);
+    for (const key of ['title', 'mac']) expect(screen.queryAllByText(`homeNetwork.trouble.${key}`)).toHaveLength(isWindows ? 0 : 1);
+    // True on both.
+    for (const key of ['awake', 'away', 'servers']) expect(screen.getByText(`homeNetwork.trouble.${key}`)).toBeTruthy();
   });
 
   it('should withdraw only its own code when the page is left', async () => {

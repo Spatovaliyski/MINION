@@ -19,6 +19,10 @@ const NUMBER_KEYS: Record<string, number> = {
 /** What Ctrl makes of a key that is no letter. The digits, plus and minus stay with the browser, which zooms and changes tabs. */
 const CONTROL_KEYS: Record<string, string> = { ' ': '\0', '@': '\0', '[': ESC, '\\': '\x1c', ']': '\x1d', '^': '\x1e', _: '\x1f', '/': '\x1f' };
 
+/** What the Mac's own terminals do with these, each with that one modifier alone: by words with Option, by the line with Cmd. */
+const MAC_OPTION_KEYS: Record<string, string> = { ArrowLeft: `${ESC}b`, ArrowRight: `${ESC}f` };
+const MAC_COMMAND_KEYS: Record<string, string> = { ArrowLeft: '\x01', ArrowRight: '\x05', Backspace: '\x15' };
+
 type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey'>;
 
 /** With a layout without Latin letters, such as a Cyrillic one, the key is told by where it is. */
@@ -44,7 +48,9 @@ export const isPasteKey = (press: KeyPress, isMac: boolean = isMacLike()): boole
  */
 export const keyText = (press: KeyPress & { isAltGraph?: boolean }, { isApplication = false, isMac = isMacLike() }: { isApplication?: boolean; isMac?: boolean } = {}): string | null => {
   const { key, shiftKey, altKey, ctrlKey, metaKey } = press;
-  if (metaKey) return null;
+  if (metaKey) return isMac && !shiftKey && !altKey && !ctrlKey ? (MAC_COMMAND_KEYS[key] ?? null) : null;
+  const byWord = isMac && altKey && !shiftKey && !ctrlKey ? MAC_OPTION_KEYS[key] : undefined;
+  if (byWord) return byWord;
   const modifiers = 1 + (shiftKey ? 1 : 0) + (altKey ? 2 : 0) + (ctrlKey ? 4 : 0);
   const alt = altKey ? ESC : '';
 

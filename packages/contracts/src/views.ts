@@ -33,7 +33,7 @@ import { mergeYesSchema } from './away.ts';
 import { branchFactsSchema, taskConflictSchema } from './branch.ts';
 import { brainStatusSchema } from './brain.ts';
 import { reviewFlagSchema } from './gates.ts';
-import { projectHelperSchema, projectMainSchema, projectPlaceSchema } from './link.ts';
+import { machineSystemSchema, projectHelperSchema, projectMainSchema, projectPlaceSchema } from './link.ts';
 import { installableSchema, packageSchema } from './installing.ts';
 import { handoffSchema } from './handoff.ts';
 import { modelInfoSchema, turnSetupSchema } from './models.ts';
@@ -555,6 +555,8 @@ export const setupViewSchema = z.object({
   ready: z.boolean(),
   hasAccount: z.boolean(),
   hasProject: z.boolean(),
+  /** Of the computer that runs the daemon. The browser may be on another one. */
+  system: machineSystemSchema,
   /** Simulated agents and sample data: the page says so on every screen. */
   demo: z.boolean(),
 });

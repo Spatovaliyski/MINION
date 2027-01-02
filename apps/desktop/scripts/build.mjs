@@ -66,6 +66,9 @@ copyFileSync(process.execPath, node);
 chmodSync(node, 0o755);
 
 copyFileSync(path.join(web, 'public', 'icon-512.png'), path.join(stage, 'icon.png'));
+// For the menu bar of a Mac, drawn from icons/iconTemplate.svg. macOS colours an image with this name, and takes the
+// larger one by itself on a sharp screen.
+if (process.platform === 'darwin') for (const file of ['iconTemplate.png', 'iconTemplate@2x.png']) copyFileSync(path.join(desktop, 'icons', file), path.join(stage, file));
 
 await build({
   bundle: true,

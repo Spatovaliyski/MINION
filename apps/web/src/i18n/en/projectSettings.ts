@@ -6,7 +6,7 @@ export default {
   save: 'Save',
   saved: 'Saved.',
   cancel: 'Cancel',
-  only_pc: 'Only on your PC',
+  only_pc: 'Only on your computer',
   unsaved: {
     changed: 'You changed {{fields}}',
     discard: 'Discard',
@@ -37,7 +37,7 @@ export default {
     fresh: 'Packages and test settings can land without you',
     fresh_hint: 'On: a good review is enough for lockfiles, packages and test settings too, with stricter questions. Off: they need you.',
     fresh_unused: 'Counts only when a review or passing checks may merge, as you approve every merge now.',
-    only_pc: 'From this device you can only choose that you approve every merge. The others are only on your PC.',
+    only_pc: 'From this device you can only choose that you approve every merge. The others are only on your computer.',
   },
   push: {
     title: 'Pushing merged work',
@@ -48,7 +48,7 @@ export default {
     auto: 'Push by itself',
     auto_hint:
       "After each merge, all merged work goes online at once, also what nobody has tried out yet. In a public repository everybody can see it. If commits that MINION didn't make are waiting too, it asks you first.",
-    only_pc: 'You can switch on "Push by itself" only on your PC.',
+    only_pc: 'You can switch on "Push by itself" only on your computer.',
   },
   checks: {
     title: 'Checks',

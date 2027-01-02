@@ -96,7 +96,7 @@ export const createHome = ({ core, port, buildServer, newCode, options = {} }: H
 
   const makeNew = (): void => {
     const names = [...(name === null ? [] : [name]), ...addresses().map(({ address }) => address)];
-    if (names.length === 0) throw new OrcError('unavailable', 'This PC is in no home network right now');
+    if (names.length === 0) throw new OrcError('unavailable', 'This computer is in no home network right now');
     const tls = makeCertificate(names, clock());
     writeFileSync(`${file}.new`, JSON.stringify(tls), { mode: 0o600 });
     renameSync(`${file}.new`, file);
@@ -173,12 +173,12 @@ export const createHome = ({ core, port, buildServer, newCode, options = {} }: H
         throw error;
       }
       app = server;
-      log('info', `The home network can reach this PC on port ${openPort()}`);
+      log('info', `The home network can reach this computer on port ${openPort()}`);
     } catch (error) {
       const { code, syscall } = error as NodeJS.ErrnoException;
       // Windows also keeps ranges of ports to itself, and calls that a missing permission.
       failure =
-        syscall === 'listen' && (code === 'EADDRINUSE' || code === 'EACCES') ? `Port ${port} on this PC is not free. Close the program that uses it, then try again` : (error as Error).message;
+        syscall === 'listen' && (code === 'EADDRINUSE' || code === 'EACCES') ? `Port ${port} on this computer is not free. Close the program that uses it, then try again` : (error as Error).message;
       log('warn', 'The home network address could not be opened', describeError(error));
     }
   };

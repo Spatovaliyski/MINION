@@ -5,7 +5,7 @@ export default {
   roles: { title: 'Roles', hint: 'The first account is used. The next takes over when it has no quota left.', tap: 'Tap a role to change it.' },
   page: {
     not_found: 'This project is not in the app any more. Choose another one under Projects.',
-    failed: "The project couldn't be loaded. Check that the PC is on, then reload the page.",
+    failed: "The project couldn't be loaded. Check that the computer is on, then reload the page.",
   },
   cancel: 'Cancel',
   access: { read: 'Reads only', write: 'Changes files' },

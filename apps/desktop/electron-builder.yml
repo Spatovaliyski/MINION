@@ -35,6 +35,10 @@ nsis:
 mac:
   icon: stage/icon.png
   category: public.app-category.developer-tools
+  # For the menu bar. Added to the ones above.
+  extraResources:
+    - { from: stage/iconTemplate.png, to: iconTemplate.png }
+    - { from: stage/iconTemplate@2x.png, to: iconTemplate@2x.png }
   # People open the dmg. The apps update themselves from the zip.
   target: [dmg, zip]
   # Without a certificate, electron-builder.unsigned.yml takes these back. See docs/releasing.md.

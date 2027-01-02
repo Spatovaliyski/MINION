@@ -141,7 +141,7 @@ export const createTailscale = ({ store, platform, dataDir }: Core): Tailscale =
         host: rest.host ?? null,
       });
       const program = await find();
-      if (!program) return missing('not_installed', 'Install Tailscale on this PC and on your phone, and sign in to the same account on both');
+      if (!program) return missing('not_installed', 'Install Tailscale on this computer and on your phone, and sign in to the same account on both');
       const [major = 0, minor = 0] = program.version.split('.').map(Number);
       if (major < OLDEST[0] || (major === OLDEST[0] && minor < OLDEST[1])) {
         return missing('failed', `Tailscale ${program.version} is too old. Update it to ${OLDEST.join('.')} or newer`);
@@ -150,18 +150,18 @@ export const createTailscale = ({ store, platform, dataDir }: Core): Tailscale =
       const result = await run(['status', '--json'], ASK_TIMEOUT_MS);
       if (result.code !== 0) {
         const isStopped = !result.timedOut && /failed to connect|is tailscale running/i.test(result.stderr + result.stdout);
-        return isStopped ? missing('signed_out', 'Start Tailscale on this PC and sign in') : missing('failed', complaint(result));
+        return isStopped ? missing('signed_out', 'Start Tailscale on this computer and sign in') : missing('failed', complaint(result));
       }
       const status = readStatus(result.stdout);
       if (!status) return missing('failed', 'Tailscale gave an answer that this version of the app does not understand');
 
       const { BackendState: backend, Self: self, CertDomains: certificates } = status;
       if (backend === 'NeedsMachineAuth') {
-        return missing('failed', 'This PC has to be approved in your Tailscale network first', { actionUrl: PAGES.machines });
+        return missing('failed', 'This computer has to be approved in your Tailscale network first', { actionUrl: PAGES.machines });
       }
       if (backend === 'Starting') return missing('failed', 'Tailscale is still connecting. This is checked again within a minute');
-      if (backend === 'Stopped') return missing('signed_out', 'Tailscale is switched off on this PC. Connect it');
-      if (backend !== 'Running') return missing('signed_out', 'Sign in to Tailscale on this PC');
+      if (backend === 'Stopped') return missing('signed_out', 'Tailscale is switched off on this computer. Connect it');
+      if (backend !== 'Running') return missing('signed_out', 'Sign in to Tailscale on this computer');
 
       const host = (self?.DNSName ?? '').replace(/\.$/, '').toLowerCase();
       if (!host || !certificates?.some(name => name.toLowerCase() === host)) {

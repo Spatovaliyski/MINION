@@ -342,6 +342,7 @@ export const setup = (o: Partial<SetupView> = {}): SetupView => ({
   ready: true,
   hasAccount: true,
   hasProject: true,
+  system: 'windows',
   demo: false,
   ...o,
 });

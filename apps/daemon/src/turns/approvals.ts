@@ -204,7 +204,7 @@ export const createApprovals = (core: Core, { changedFiles }: ApprovalsDeps = { 
       }),
     handlers: {
       decideApproval: ({ params: { id }, body: { decision, remember } }, visitor) => {
-        if (remember && !mayUse('local', visitor.device, visitor.arrivedAt)) throw new OrcError('forbidden', 'Only on the PC can you allow a command for good');
+        if (remember && !mayUse('local', visitor.device, visitor.arrivedAt)) throw new OrcError('forbidden', 'Only on the computer can you allow a command for good');
         const approval = need(store.read.approval(id), 'approval');
         if (approval.detail.kind === 'merge') throw new OrcError('internal', 'A merge is decided by the review of its task');
         const asked = waiting.get(id);

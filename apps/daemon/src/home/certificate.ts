@@ -49,7 +49,7 @@ export interface HomeCertificate {
 export const makeCertificate = (names: readonly string[], now: Ms, { days = VALID_DAYS, isForLink = false } = {}): HomeCertificate => {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const spki = publicKey.export({ type: 'spki', format: 'der' });
-  const title = sequence(der(0x31, sequence(COMMON_NAME, der(0x0c, Buffer.from(`MINION on ${names[0] ?? 'this PC'}`)))));
+  const title = sequence(der(0x31, sequence(COMMON_NAME, der(0x0c, Buffer.from(`MINION on ${names[0] ?? 'this computer'}`)))));
   // Positive and without a leading zero, as the format asks.
   const serial = randomBytes(16);
   serial[0] = (serial[0]! & 0x7f) | 0x40;

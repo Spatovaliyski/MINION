@@ -115,7 +115,7 @@ export const isReviewedByOwner = (read: Reader, task: Pick<TaskRecord, 'projectI
 /** Otherwise a stolen phone could let agents merge without anybody looking, as with the merge policy itself. */
 export const requireStricter = (read: Reader, projectId: Id, leadReviews: boolean | undefined, arrivedAt: 'local' | 'remote'): void => {
   if (arrivedAt === 'remote' && leadReviews === true && needProject(read, projectId).mergePolicy !== 'manual') {
-    throw new OrcError('forbidden', 'Work could then be merged without your approval, so you can only choose this on the PC');
+    throw new OrcError('forbidden', 'Work could then be merged without your approval, so you can only choose this on the computer');
   }
 };
 

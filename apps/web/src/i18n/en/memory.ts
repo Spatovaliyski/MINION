@@ -22,7 +22,7 @@ export default {
   empty_project: 'No notes yet. Add what the team should know about this project, such as a decision and its reason.',
   empty_all: 'No notes yet. Add how you like things done in every project.',
   no_match: 'No note matches. Try other words.',
-  failed: "The notes couldn't be loaded. Check that the PC is on, then reload the page.",
+  failed: "The notes couldn't be loaded. Check that the computer is on, then reload the page.",
   by_you: 'You',
   a_task: 'a task',
   edited: 'edited {{at}}',

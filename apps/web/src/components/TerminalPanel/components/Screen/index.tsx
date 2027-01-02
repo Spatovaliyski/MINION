@@ -141,13 +141,15 @@ export function Screen({ id, name, isNew, exitCode, onEnd, onGone, onLeave, onAn
       take();
       return scroller.current!.scrollBy({ top: (press.key === 'PageUp' ? -1 : 1) * scroller.current!.clientHeight * 0.9 });
     }
-    // A Mac copies with Cmd, and that needs what is selected. Without a program Tab moves on, as everywhere else.
-    if (press.metaKey || isEnded) return;
+    // Without a program Tab moves on, as everywhere else.
+    if (isEnded) return;
+    const isAltGraph = press.getModifierState?.('AltGraph') ?? false;
+    const text = keyText({ key: press.key, code: press.code, shiftKey: press.shiftKey, altKey: press.altKey, ctrlKey: press.ctrlKey, metaKey: press.metaKey, isAltGraph }, drawing.current?.modes());
+    // A Mac copies with Cmd, and that needs what is selected.
+    if (press.metaKey && text === null) return;
     // After selecting text with the mouse, the next key goes to the program again.
     field.current!.focus({ preventScroll: true });
     if (isPasteKey(press)) return event.stopPropagation();
-    const isAltGraph = press.getModifierState?.('AltGraph') ?? false;
-    const text = keyText({ key: press.key, code: press.code, shiftKey: press.shiftKey, altKey: press.altKey, ctrlKey: press.ctrlKey, metaKey: press.metaKey, isAltGraph }, drawing.current?.modes());
     if (text === null) return;
     take();
     type(text);

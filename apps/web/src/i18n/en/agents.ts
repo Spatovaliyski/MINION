@@ -49,5 +49,5 @@ export default {
   no_accounts: 'None yet.',
   open_accounts: 'Open Accounts',
   models: 'Models',
-  local_only: 'Installing, updating and removing work only on your PC.',
+  local_only: 'Installing, updating and removing work only on your computer.',
 };

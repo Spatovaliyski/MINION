@@ -24,9 +24,9 @@ export default {
   code,
   old_git: 'Git on this computer is too old to share work with linked computers. Update Git to {{version}} or newer, then try again.',
   specific: {
-    unauthorized: 'This device is not signed in. Pair it again on the PC.',
-    forbidden: 'This is only possible on the PC itself.',
+    unauthorized: 'This device is not signed in. Pair it again on the computer.',
+    forbidden: 'This is only possible on the computer that runs MINION.',
     conflict: 'Something changed in the meantime. Check and try again.',
-    offline: 'MINION cannot be reached. Check that the PC is on and awake.',
+    offline: 'MINION cannot be reached. Check that the computer is on and awake.',
   } satisfies Partial<Record<ErrorCode, string>>,
 };

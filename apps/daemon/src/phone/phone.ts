@@ -188,7 +188,7 @@ export const createPhone = ({ core, port, buildServer, createPairing, options = 
       // Windows also keeps ranges of ports to itself, and calls that a missing permission.
       if (!['EADDRINUSE', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
       const problem = await tryRemoveOwnRoute();
-      const note = `Port ${port} on this PC is not free. Close the program that uses it, or start the app with another port`;
+      const note = `Port ${port} on this computer is not free. Close the program that uses it, or start the app with another port`;
       return settle('failed', host, problem ? `${note}. The old route in Tailscale still leads there. ${problem}` : note);
     }
 
@@ -219,7 +219,7 @@ export const createPhone = ({ core, port, buildServer, createPairing, options = 
       if (now.target !== target) {
         if (before !== null && now.target === before) own.remember(host, before);
         else own.forget(host);
-        if (made.ok) return settle('failed', host, 'Tailscale accepted the route but does not show it. Look at "tailscale serve status" on this PC');
+        if (made.ok) return settle('failed', host, 'Tailscale accepted the route but does not show it. Look at "tailscale serve status" on this computer');
         return made.actionUrl
           ? shut('needs_https', host, 'Your Tailscale network has to allow this first. Open this page, then try again', made.actionUrl)
           : settle('failed', host, made.note);
@@ -321,7 +321,7 @@ export const createPhone = ({ core, port, buildServer, createPairing, options = 
       },
       createPairing: (request, visitor) => {
         if (access.state !== 'on' || request.body.host !== access.host) {
-          throw new OrcError('rule_broken', 'Turn on phone access first. A code only helps once a phone can reach this PC');
+          throw new OrcError('rule_broken', 'Turn on phone access first. A code only helps once a phone can reach this computer');
         }
         return createPairing(request, visitor);
       },

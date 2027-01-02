@@ -160,24 +160,24 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
       updateProject: ({ params, body }, { arrivedAt }) => {
         // Otherwise a stolen phone could let agents merge without anybody looking.
         if (arrivedAt === 'remote' && body.mergePolicy !== undefined && body.mergePolicy !== 'manual') {
-          throw new OrcError('forbidden', 'Only on the PC can you let work be merged without your approval');
+          throw new OrcError('forbidden', 'Only on the computer can you let work be merged without your approval');
         }
         if (arrivedAt === 'remote' && body.freshReview === true) {
-          throw new OrcError('forbidden', 'Only on the PC can you let a change of lockfiles or test settings be merged without your approval');
+          throw new OrcError('forbidden', 'Only on the computer can you let a change of lockfiles or test settings be merged without your approval');
         }
         if (arrivedAt === 'remote' && body.pushPolicy === 'auto') {
-          throw new OrcError('forbidden', 'Only on the PC can you let work go online by itself');
+          throw new OrcError('forbidden', 'Only on the computer can you let work go online by itself');
         }
         // The Manager only reads. This one changes the owner's own folder, so the PC decides that there is one.
         if (arrivedAt === 'remote' && body.mode === 'direct' && !store.read.role(params.id, DIRECT_ROLE)) {
-          throw new OrcError('forbidden', 'Only on the PC can you let an agent work without the team for the first time');
+          throw new OrcError('forbidden', 'Only on the computer can you let an agent work without the team for the first time');
         }
         requireStricter(store.read, params.id, body.leadReviews, arrivedAt);
         return update(params.id, body);
       },
       setApprovalMode: ({ params, body }) => update(params.id, { approvalMode: body.mode }),
       setAutonomy: ({ params, body: { level } }, { arrivedAt }) => {
-        if (arrivedAt === 'remote' && level !== 'ask') throw new OrcError('forbidden', 'Only on the PC can you let work go on without you');
+        if (arrivedAt === 'remote' && level !== 'ask') throw new OrcError('forbidden', 'Only on the computer can you let work go on without you');
         return update(params.id, AUTONOMY[level], true);
       },
       setCopyFiles: ({ params, body: { files } }) => {
