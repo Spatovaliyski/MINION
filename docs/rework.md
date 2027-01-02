@@ -1,6 +1,6 @@
 # Rework: a team that talks, decides and keeps moving
 
-**Status:** approved by the owner on 1 January 2027, with every recommended decision. Built, apart from 0.5, and tried with simulated agents only. `docs/PLAN.md` says how each thing behaves now.
+**Status:** approved by the owner on 1 January 2027, with every recommended decision. Built. Apart from 0.5, tried with simulated agents only. `docs/PLAN.md` says how each thing behaves now.
 **Based on:** reading the code. What is marked *inferred* was not proven.
 
 ## What is wrong, and why
@@ -54,7 +54,7 @@ Small, and no agent gets extra text.
 - [x] **0.2 Pictures that are easy to find.** The whole chat takes a drop, the button says what it does, and a refused file always says why. (`web`)
 - [x] **0.3 No checks for outdated work.** When the Manager changes a brief during a turn, the worker reads it before its work is checked. (`daemon`)
 - [x] **0.4 Count first.** Store with each turn what woke it, how large the answers of each tool were, and how long the first output took. Parts 2 and 6 are judged by this. (`contracts`, `db`, adapters, `daemon`, `web`)
-- [ ] **0.5 One trial with a real account**, with the owner's yes: how Claude takes a second message during a turn. 3.2 depends on it.
+- [x] **0.5 One trial with a real account**, with the owner's yes: how Claude takes a second message during a turn. 3.2 depends on it. Done on 2 January 2027: Claude read it after its current step, in the same turn, and followed it.
 
 ## Part 1. Nothing stands still
 
