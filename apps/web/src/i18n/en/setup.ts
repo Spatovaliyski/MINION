@@ -103,7 +103,7 @@ export default {
   problem: {
     commit_failed: "The first commit didn't work. The folder is as it was.",
     folder: "This folder can't be added. Check the path.",
-    not_absolute: 'Enter the full path, starting with the drive, such as C:\\code\\my-project.',
+    not_absolute: 'Enter the full path, such as C:\\code\\my-project on Windows or /Users/me/my-project on a Mac.',
     no_folder: "This folder doesn't exist on the computer. Check the path.",
     no_repository: "This folder isn't a Git repository yet.",
     no_commit: 'This repository has no commit yet. Make a first commit, then add it.',
