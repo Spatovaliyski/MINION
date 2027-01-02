@@ -91,7 +91,7 @@ describe('route table', () => {
   it('leaves to every paired device what it may use, and nothing by accident', () => {
     const names = namesOf('device').filter(name => !LINK_ROUTES.device.includes(name));
     expect(names.join(' ')).toBe(
-      'answerQuestion answerQuestions away brainNode cleanStorage clearTasks continuation createHold createNote createTask decideApproval deleteCommandRule deleteNote deleteRole discardVideo editMessage gateRunLog getProject ' +
+      'answerQuestion answerQuestions archiveEndedSessions away brainNode cleanStorage clearTasks continuation createHold createNote createTask decideApproval deleteCommandRule deleteNote deleteRole discardVideo editMessage gateRunLog getProject ' +
         'getPush getSettings getTask homeNetwork interruptSession listAccounts listCommandRules listDevices listNotes listProjects listRoles listSessions me newLeadSession ' +
         'newRoleSession overview phoneAccess projectConfig projectFile projectFiles projectGraph projectSymbol projectUsage push refreshAccount reindex releaseHold removeProject resumeLead resumeRole saveRole saveRules ' +
         'searchProject sendMessage setAutonomy setup signOut snapshot storage system taskAction taskDiff taskWork timeline toolOutput updateAccount updateNote updateProject updateSession updateSettings updateTask',

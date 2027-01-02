@@ -85,6 +85,7 @@ export const createTestPlatform = (env: () => Record<string, string>) => {
     onProcess: unused,
     reap: unused,
     resources: unused,
+    processor: unused,
     removeDir: unused,
     openUrl: unused,
     openShell: unused,
