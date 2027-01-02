@@ -232,9 +232,24 @@ Branch `first-start`. Pick agents, install them and Git with one button, sign in
 - [ ] To try on a Mac: the logo beside the window buttons, and in full screen
 - [ ] To try: signing in to real accounts from the first start
 
+## 16. The rework: a team that talks, decides and keeps moving
+
+Branch `rework`. Size: very large. What and why: `docs/rework.md`. How each thing behaves: section 5 of `docs/PLAN.md`.
+
+- [x] Built. Tried with simulated agents, in the browser and in the built app on Windows
+
+To try:
+
+- [ ] A message during a turn with real accounts, and one real goal from start to end
+- [ ] What it costs in tokens, compared with the stored numbers from before
+- [ ] Browser tab, terminal, editor and looking at a page on a Mac
+- [ ] The side panel on a phone
+- [ ] Videos with real accounts: whether agents look closer by themselves, and what it costs
+
+Left open: making, renaming and deleting files in the Files tab, and agents that click in the Browser tab.
+
 ## Also open, not among the eight
 
 - A first run with real Claude and Codex accounts. Nothing has run with a signed-in account.
 - Pairing another computer over Tailscale: the code works for 60 seconds, which is made for scanning, not for copying a link to another computer.
 - Keep the computer awake while remote access is on. Today it stays awake only while agents run.
-- From the earlier list: a separate reviewer before merging, and video in messages.

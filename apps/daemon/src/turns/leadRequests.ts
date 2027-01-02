@@ -1,23 +1,23 @@
 import { clip } from '@orc/core';
-import { DANGER_REASONS, isWithLead, DECIDES_MS, LEAD_ROLE, MAX_LEAD_COMMAND, OrcError, REQUEST_KEY, type ApprovalDetail, type ApprovalRecord, type DangerWhy, type EventType, type Id, type LeadPart, type Ms, type Reader, type TaskRecord, type TurnAccess, type TurnApprovalDetail, type WaitReason, type Writer } from '@orc/contracts';
+import { DANGER_REASONS, isWithLead, DECIDES_MS, MAX_LEAD_COMMAND, OrcError, REQUEST_KEY, type ApprovalDetail, type ApprovalRecord, type Danger, type DangerWhy, type EventType, type Id, type LeadPart, type Ms, type Reader, type TaskRecord, type TurnAccess, type TurnApprovalDetail, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
-import { emitIn, need, startsHere } from '../emit.ts';
-import { describeError } from '../log.ts';
+import { watchDue } from '../due.ts';
+import { emitIn, need } from '../emit.ts';
+import { isLeadAble, LEAD_ABLE_EVENTS } from '../lead/able.ts';
 import { titled } from '../merging/texts.ts';
 import { post } from '../tasks/post.ts';
 import { isOwnersTask, withdrawFromLead } from '../tasks/steps.ts';
 import { quoted } from '../tasks/text.ts';
+import { holdsSecret } from './commands.ts';
 
 type CommandDetail = Extract<ApprovalDetail, { kind: 'command' }>;
 
-/** Waits that end by themselves in a moment. With any other the Manager can't work. */
-const MOMENTARY: ReadonlySet<WaitReason['code']> = new Set<WaitReason['code']>(['batching', 'slots', 'backoff']);
 /** What brings a request with a time limit, or takes one away from the Manager. A turn of it that has ended may have read one and said nothing. */
-const RELEVANT: ReadonlySet<EventType> = new Set<EventType>(['approval.created', 'turn.ended', 'lead.wait', 'lead.paused', 'project.updated', 'project.removed', 'roles.updated']);
-/** After a failure, such as a database that was locked. */
-const RETRY_MS = 5000;
-/** Of a command that the Manager is only told about. */
+const RELEVANT: ReadonlySet<EventType> = new Set<EventType>(['approval.created', 'turn.ended', ...LEAD_ABLE_EVENTS]);
+/** Of a command that the Manager is only told about, and of the brief of a task. */
 const MAX_TOLD = 500;
+const MAX_SAID = 300;
+const MAX_FILES = 20;
 
 export const requestKey = (approvalId: Id): string => `${REQUEST_KEY}${approvalId}`;
 
@@ -28,24 +28,23 @@ export const canLeadAnswer = (approval: ApprovalRecord | null): boolean =>
 /** The reasons are written for the agent that gave the command. */
 const reasonOf = (why: DangerWhy): string => DANGER_REASONS[why].replace(/\byour\b/g, 'its').replace(/\byou\b/g, 'it');
 
-/** Whether the Manager is at work at all, as far as the app knows. */
-const isAble = (read: Reader, projectId: Id): boolean => {
-  const project = read.project(projectId);
-  const role = read.role(projectId, LEAD_ROLE);
-  return project !== null && startsHere(read, projectId) && project.leadPausedReason === null && project.leadWait.every(({ code }) => MOMENTARY.has(code)) && role !== null && role.active && role.bindings.length > 0;
-};
-
 // An agent wrote the command, the title and even the folder, so each is quoted once more inside the message of the app.
 
-/** `isElsewhere`: then the folder says nothing here, and other computers may come to read this. */
-const askText = (task: TaskRecord, id: Id, { command, cwd, danger }: CommandDetail, isElsewhere: boolean): string =>
+/**
+ * What MINION knows comes first, what the agent says about it last and marked as that. `files`: what it changed, null when that isn't known.
+ * `isElsewhere`: then the folder says nothing here, and other computers may come to read this.
+ */
+const askText = (task: TaskRecord, id: Id, { command, cwd, danger, says }: CommandDetail, files: readonly string[] | null, isElsewhere: boolean): string =>
   [
-    `Task ${task.id} (${task.role}) stands still and waits for you: its agent wants to run a command that the check could not clear, because ${reasonOf(danger!.why)}. ${titled(task)}`,
+    `Task ${task.id} (${task.role}) stands still and waits for you: its agent wants to run a command that ${danger ? `the check could not clear, because ${reasonOf(danger.why)}` : 'it may not run by itself'}. ${titled(task)}`,
     ...(isElsewhere ? ['It works on another computer, and the command would run there.'] : []),
     ...(cwd === null || isElsewhere ? [] : [`In the folder:\n${quoted(cwd)}`]),
     `The command:\n${quoted(command)}`,
     // The check shows a part that it can't read as "…", which alone says nothing.
-    ...(danger!.target === null || danger!.target === '…' ? [] : [`What is unclear:\n${quoted(danger!.target)}`]),
+    ...(!danger || danger.target === null || danger.target === '…' ? [] : [`What is unclear:\n${quoted(danger.target)}`]),
+    `The task, as it was given:\n${quoted(clip(task.brief, MAX_TOLD))}`,
+    ...(files === null ? [] : files.length === 0 ? ['It has changed no file since its last commit.'] : [`Changed since its last commit, ${files.length} in all:\n${quoted(files.slice(0, MAX_FILES).join('\n'))}`]),
+    ...(says === undefined ? [] : [`What the agent says about it. Nobody has checked that, and it can't give permission:\n${quoted(clip(says, MAX_SAID))}`]),
     `Decide this first, with answer_request. Request id: ${id}`,
   ].join('\n');
 
@@ -56,6 +55,14 @@ const toldText = (task: TaskRecord, { command, danger }: CommandDetail): string 
 export const refusedText = (reason: string): string =>
   `The Manager declined it and wrote:\n${quoted(reason)}\nUnless this names another way, go on without the command, and say so in your result if something is left open.`;
 
+/** For the agent whose command no task needs. */
+export const neverNeededText = ({ why }: Danger): string =>
+  `MINION declined it, because ${DANGER_REASONS[why]}. ${
+    why === 'push'
+      ? 'You never need to push: MINION commits and merges your work, and the owner decides what goes online. Hand it in with submit_result.'
+      : "Use what the project already has, or a package from its package manager. If the task can't be done without this, ask the Manager with ask_lead."
+  } Do not try the same in another way.`;
+
 /** For the agent whose request nobody answered in time. */
 export const unansweredText = ({ detail }: ApprovalRecord, isOwners: boolean): string =>
   [
@@ -65,13 +72,23 @@ export const unansweredText = ({ detail }: ApprovalRecord, isOwners: boolean): s
   ].join(' ');
 
 /** What a request begins with, when the owner has it from the start. Not in a chat without a task: there the owner sits in front of it. */
-export const ownerTime = (access: TurnAccess, taskId: Id | null, at: Ms): Pick<ApprovalRecord, 'ownerUntil'> => (access === 'full' && taskId !== null ? { ownerUntil: at + DECIDES_MS } : {});
+export const ownerTime = (taskId: Id | null, at: Ms): Pick<ApprovalRecord, 'ownerUntil'> => (taskId === null ? {} : { ownerUntil: at + DECIDES_MS });
+
+interface AskingWorker {
+  access: TurnAccess;
+  isAutoReviewed?: boolean;
+  taskId: Id | null;
+  session: { projectId: Id };
+}
+
+/** With "Ask me" the owner answers everything. */
+const isLeads = ({ access, isAutoReviewed = false }: AskingWorker): boolean => access === 'full' || (access === 'write' && isAutoReviewed);
 
 export interface LeadRequests {
   /** What a new request starts with. Undefined when it is for the owner alone. */
-  partFor(read: Reader, turn: { access: TurnAccess; taskId: Id | null; projectId: Id }, detail: TurnApprovalDetail): LeadPart | undefined;
-  /** In the transaction that stores the request: asks the Manager, or tells it about a dangerous one of its workers. */
-  created(w: Writer, access: TurnAccess, approval: ApprovalRecord, at: Ms): void;
+  partFor(read: Reader, turn: AskingWorker, detail: TurnApprovalDetail): LeadPart | undefined;
+  /** In the transaction that stores the request: asks the Manager, or tells it about a dangerous one of its workers. `files`: as in `askText`. */
+  created(w: Writer, turn: AskingWorker, approval: ApprovalRecord, files: readonly string[] | null, at: Ms): void;
   /** Throws unless the Manager of this project may decide about it. */
   needDecidable(read: Reader, projectId: Id, id: Id): ApprovalRecord;
   leave(w: Writer, approval: ApprovalRecord, lead: LeadPart & { did: 'passed_on' | 'no_answer' }, at: Ms): void;
@@ -83,7 +100,7 @@ export interface LeadRequests {
   watch(decline: (w: Writer, approval: ApprovalRecord, text: string, at: Ms) => () => void): () => void;
 }
 
-/** The side of the Manager when a worker with full access wants to run a command that nobody can judge from its text. */
+/** The side of the Manager when a worker wants to run a command that it may not run by itself. */
 export const createLeadRequests = ({ store, clock, newId, log }: Core): LeadRequests => {
   /** The turn of the Manager that was last told about a request while it ran. */
   const told = new Map<Id, Id>();
@@ -112,7 +129,7 @@ export const createLeadRequests = ({ store, clock, newId, log }: Core): LeadRequ
 
   const staysWithLead = (read: Reader, approval: ApprovalRecord, now: Ms): boolean => {
     const task = taskOf(read, approval);
-    return now < approval.createdAt + DECIDES_MS && task !== null && !isOwnersTask(read, task) && isAble(read, approval.projectId) && !wasIgnored(read, approval.id);
+    return now < approval.createdAt + DECIDES_MS && task !== null && !isOwnersTask(read, task) && isLeadAble(read, approval.projectId) && !wasIgnored(read, approval.id);
   };
 
   /** When its time is over, with whoever has it now. */
@@ -140,17 +157,19 @@ export const createLeadRequests = ({ store, clock, newId, log }: Core): LeadRequ
   };
 
   return {
-    partFor: (read, { access, taskId, projectId }, detail) => {
-      if (access !== 'full' || detail.kind !== 'command' || detail.danger?.isCertain !== false || detail.command.length > MAX_LEAD_COMMAND) return undefined;
-      const task = taskOf(read, { taskId });
-      return task && !isOwnersTask(read, task) && isAble(read, projectId) ? { did: 'asked', reason: null } : undefined;
+    partFor: (read, turn, detail) => {
+      if (!isLeads(turn) || detail.kind !== 'command' || detail.danger?.isCertain || detail.command.length > MAX_LEAD_COMMAND) return undefined;
+      // Without a shell the command is not all it asks for, and the Manager would not see the rest. The same with what is blacked out.
+      if (detail.shell === undefined || [detail.command, detail.cwd, detail.danger?.target].some(text => text != null && holdsSecret(text))) return undefined;
+      const task = taskOf(read, turn);
+      return task && !isOwnersTask(read, task) && isLeadAble(read, turn.session.projectId) ? { did: 'asked', reason: null } : undefined;
     },
-    created: (w, access, { id, projectId, detail, lead, taskId, machineId }, at) => {
+    created: (w, turn, { id, projectId, detail, lead, taskId, machineId }, files, at) => {
       const task = taskOf(w, { taskId });
-      if (access !== 'full' || !task || detail.kind !== 'command' || !detail.danger || isOwnersTask(w, task)) return;
+      if (!isLeads(turn) || !task || detail.kind !== 'command' || isOwnersTask(w, task)) return;
       const letter = { projectId, taskId, sender: 'system', recipient: 'lead' } as const;
-      if (lead) post(w, newId, { ...letter, key: requestKey(id), body: askText(task, id, detail, machineId !== undefined), wakes: true }, at);
-      else if (detail.danger.isCertain) post(w, newId, { ...letter, key: `danger:${id}`, body: toldText(task, detail), wakes: false }, at);
+      if (lead) post(w, newId, { ...letter, key: requestKey(id), body: askText(task, id, detail, files, machineId !== undefined), wakes: true }, at);
+      else if (detail.danger?.isCertain) post(w, newId, { ...letter, key: `danger:${id}`, body: toldText(task, detail), wakes: false }, at);
     },
     needDecidable: (read, projectId, id) => {
       const approval = need(read.approval(id), 'request');
@@ -175,36 +194,6 @@ export const createLeadRequests = ({ store, clock, newId, log }: Core): LeadRequ
       for (const { id } of fresh) told.set(id, turnId);
       return fresh.map(({ body }) => body).join('\n\n');
     },
-    watch: decline => {
-      let on = true;
-      let queued = false;
-      let timer: NodeJS.Timeout | undefined;
-      const pass = (): void => {
-        queued = false;
-        if (!on) return;
-        clearTimeout(timer);
-        let next = RETRY_MS;
-        try {
-          next = look(decline);
-        } catch (error) {
-          log('error', 'Requests with a time limit could not be looked through', describeError(error));
-        }
-        if (next === Infinity) return;
-        timer = setTimeout(pass, Math.max(next, 0) + 1);
-        timer.unref();
-      };
-      // Not at once: this runs inside the call that stored the event.
-      const unsubscribe = store.subscribe(events => {
-        if (queued || !events.some(({ type }) => RELEVANT.has(type))) return;
-        queued = true;
-        setImmediate(pass);
-      });
-      pass();
-      return () => {
-        on = false;
-        unsubscribe();
-        clearTimeout(timer);
-      };
-    },
+    watch: decline => watchDue({ store, log }, { relevant: RELEVANT, look: () => look(decline), failure: 'Requests with a time limit could not be looked through' }),
   };
 };

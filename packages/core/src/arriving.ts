@@ -59,6 +59,7 @@ export const createRowCheck = ({ projectId, baseBranch, isBranchOf, isTaken }: R
   let project: CheckedRows['project'] | null = null;
   let at = 0;
   let notes = 0;
+  let retired = 0;
   let count = 0;
 
   const fail = (why: string): never => {
@@ -164,7 +165,7 @@ export const createRowCheck = ({ projectId, baseBranch, isBranchOf, isTaken }: R
         return;
       case 'note':
         fresh(row.id);
-        if (++notes > MAX_NOTES) fail('there are too many notes');
+        if ((row.retiredAt === null ? ++notes : ++retired) > MAX_NOTES) fail('there are too many notes');
         mustKnow('task', row.author?.taskId ?? null);
         return;
       case 'picture':

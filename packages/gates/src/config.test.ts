@@ -1,4 +1,4 @@
-import { CONFIG_FILE, MANUAL_PATHS, OrcError, type ProjectConfig } from '@orc/contracts';
+import { ALWAYS_PROTECTED, CONFIG_FILE, OrcError, type ProjectConfig } from '@orc/contracts';
 import { describe, expect, it } from 'vitest';
 import { parseConfig } from './config.ts';
 
@@ -19,7 +19,7 @@ const unit = { name: 'unit', run: 'pnpm test' };
 describe('parseConfig', () => {
   it('gives a config without gates when there is no file', () => {
     const config: ProjectConfig = parseConfig(null);
-    expect(config).toMatchObject({ baseBranch: 'main', setup: null, setupTimeoutSec: 900, gates: [], protectedPaths: [CONFIG_FILE, ...MANUAL_PATHS, '.github/**', '**/.env*'] });
+    expect(config).toMatchObject({ baseBranch: 'main', setup: null, setupTimeoutSec: 900, gates: [], protectedPaths: [...ALWAYS_PROTECTED] });
     expect(config.hash).toMatch(/^[0-9a-f]{64}$/);
   });
 

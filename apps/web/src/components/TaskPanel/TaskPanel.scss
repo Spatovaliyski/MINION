@@ -32,6 +32,24 @@ button.open {
   font-weight: $weight-medium;
 }
 
+.todo {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: $space-xs;
+
+  > h3 {
+    color: $color-ink;
+    font-size: $font-md;
+    font-weight: $weight-semibold;
+  }
+}
+
+.which {
+  flex: none;
+  align-self: flex-start;
+}
+
 .conversation {
   display: inline-flex;
   align-items: center;

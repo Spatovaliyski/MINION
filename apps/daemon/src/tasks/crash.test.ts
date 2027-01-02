@@ -2,7 +2,7 @@ import { fork } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { CONFIG_FILE } from '@orc/contracts';
+import { CONFIG_FILE, REVIEWER_ROLE, roleAddress } from '@orc/contracts';
 import { openStore } from '@orc/db';
 import { waitFor } from '../testing/bench.ts';
 import { crashScripts } from '../testing/crash-scripts.ts';
@@ -65,7 +65,8 @@ it.each([
   expect(task.headSha).toBe(await bench.git('rev-parse', task.branch!));
   expect(readFileSync(path.join(task.worktree!, 'setup.log'), 'utf8')).toBe('ran;'.repeat(expected.setups));
   expect(bench.events('turn.started').filter(event => read.session(event.sessionId!)?.taskId === task.id)).toHaveLength(expected.turns);
-  expect(bench.events('message.created').filter(event => event.type === 'message.created' && event.payload.message.badge === 'needs_review')).toHaveLength(1);
+  // Each asked once: the reviewer, which says nothing here, and so then the Manager.
+  expect(bench.events('message.created').flatMap(event => (event.type === 'message.created' && event.payload.message.badge === 'needs_review' ? [event.payload.message.recipient] : []))).toEqual([roleAddress(REVIEWER_ROLE), 'lead']);
   expect([task.nudges, task.errorCount, task.interruptions]).toEqual([0, 0, 0]);
   if (expected.message) expect(bench.prompts(new RegExp(`The owner wrote:\\n> ${expected.message}`))).toHaveLength(1);
 

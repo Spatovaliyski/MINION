@@ -17,7 +17,7 @@ export default {
   output: 'Output',
   group: {
     lead: 'Manager',
-    review: "Manager's reviews",
+    review: 'Reviews',
     worker: 'Workers',
     adviser: 'Chats with other roles',
     direct: 'Agent without a team',

@@ -1,7 +1,6 @@
 import { approvalModeSchema, type ApprovalMode, type ProjectView } from '@orc/contracts';
 import classnames from 'classnames';
-import { Button } from 'components/ui/Button';
-import { Dialog } from 'components/ui/Dialog';
+import { FullAccessDialog } from 'components/FullAccessDialog';
 import { Menu } from 'components/ui/Menu';
 import { useApprovalMode } from 'hooks/useApprovalMode';
 import { useEnvironment } from 'hooks/useEnvironment';
@@ -59,30 +58,7 @@ export function ApprovalMenu({ project, isFolding = false }: ApprovalMenu.Props)
           };
         })}
       />
-      <Dialog
-        open={confirming}
-        title={t('approvals.confirm.title')}
-        onClose={() => setConfirming(false)}
-        actions={
-          <>
-            <Button onClick={() => setConfirming(false)}>{t('approvals.confirm.cancel')}</Button>
-            <Button
-              kind="danger"
-              loading={busy}
-              onClick={async () => {
-                if (await setApprovalMode('full')) setConfirming(false);
-              }}
-            >
-              {t('approvals.confirm.action')}
-            </Button>
-          </>
-        }
-      >
-        <p>{t('approvals.confirm.warning')}</p>
-        <p>{t('approvals.confirm.check')}</p>
-        <p>{t('approvals.confirm.manager')}</p>
-        <p>{t('approvals.confirm.limits')}</p>
-      </Dialog>
+      <FullAccessDialog open={confirming} busy={busy} onClose={() => setConfirming(false)} onConfirm={() => setApprovalMode('full')} />
     </>
   );
 }

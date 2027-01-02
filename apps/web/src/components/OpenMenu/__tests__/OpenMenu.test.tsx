@@ -86,7 +86,7 @@ describe('OpenMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'sidebar.project_actions' }));
     await settle();
 
-    expect(names()).toEqual(['projectSettings.remove.action']);
+    expect(names()).toEqual(['sidebar.rename', 'sidebar.settings', 'projectSettings.remove.action']);
     expect(daemon.calls.some(({ call }) => call === READ)).toBe(false);
   });
 

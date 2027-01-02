@@ -12,6 +12,12 @@
   > svg {
     flex: none;
   }
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .calm {

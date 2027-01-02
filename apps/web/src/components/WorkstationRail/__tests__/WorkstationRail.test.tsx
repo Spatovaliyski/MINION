@@ -25,6 +25,9 @@ describe('accountStatus', () => {
 });
 
 describe('WorkstationRail', () => {
+  beforeEach(() => window.localStorage.setItem('minion.side-panel', 'workstation'));
+  afterEach(() => window.localStorage.clear());
+
   it('should show the computer and a card for each account', async () => {
     const accounts = [account(), account({ id: 'a2', alias: 'Claude Home', provider: 'claude', readings: [], status: 'expired' })];
     await openApp('/', { 'GET /api/overview': overview({ accounts }), 'GET /api/system': system({ ramFree: 16 * 1024 ** 3 }) });

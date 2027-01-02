@@ -63,7 +63,7 @@ it('should say that the Manager waits for its workers, without warning that noth
   const tasks = [task({ state: 'running', sessionId: 's2' })];
   await openApp('/projects/p1', { 'GET /api/overview': overview({ sessions, tasks }), 'GET /api/projects/p1/snapshot': snapshot({ sessions, tasks }) });
 
-  expect(screen.getByText('teamMap.state.workers')).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'plan.label' })).getByText('plan.going.agents')).toBeTruthy();
   expect(screen.queryByText('composer.hint.idle_lead')).toBeNull();
 });
 
@@ -72,6 +72,40 @@ it('should have a request to push in the Manager chat', async () => {
   const approvals = [approval({ turnId: null, title: 'Push main to GitHub', detail: { kind: 'push', headSha: headSha!, remote: remote!, why: 'manager', reason: null, ...list } })];
   await openApp('/projects/p1', { 'GET /api/projects/p1/snapshot': snapshot({ approvals }) });
   expect(within(screen.getByRole('main')).getByRole('group', { name: 'Push main to GitHub' })).toBeTruthy();
+});
+
+it.each([
+  ['verifying', 'plan.going.checks'],
+  ['merging', 'plan.going.merges'],
+] as const)('should say in the chat, the side bar and the top bar that a task is %s', async (state, words) => {
+  const sessions = [session(), session({ id: 's2', taskId: 't1', role: 'frontend' })];
+  const tasks = [task({ state, sessionId: 's2' }), task({ id: 't2', title: 'Test it', wait: [{ code: 'dependency', text: 'Waits for "Build the login form"', until: null }] })];
+  const { container } = await openApp('/projects/p1', { 'GET /api/overview': overview({ sessions, tasks }), 'GET /api/projects/p1/snapshot': snapshot({ sessions, tasks }) });
+
+  const plan = within(screen.getByRole('region', { name: 'plan.label' }));
+  expect(plan.getByText(words).parentElement!.querySelector('.spin')).toBeTruthy();
+  expect(plan.getAllByText('plan.since').length).toBeGreaterThan(0);
+  expect(screen.queryByText('composer.hint.idle_lead')).toBeNull();
+  const side = within(screen.getByRole('navigation', { name: 'sidebar.projects' }));
+  expect(side.getByTitle(words).querySelector('.spin')).toBeTruthy();
+  expect(within(side.getByRole('link', { name: /Build the login form/ })).getByTitle(/task\.status/).querySelector('.spin')).toBeTruthy();
+  expect(container.querySelector('header .more')!.textContent).toContain(`task.progress_more.${state === 'merging' ? 'merging' : 'checking'}`);
+});
+
+it('should not claim that anything runs while the PC is away', async () => {
+  const sessions = [session(), session({ id: 's2', taskId: 't1', role: 'frontend' })];
+  const tasks = [task({ state: 'verifying', sessionId: 's2' })];
+  const { daemon, container } = await openApp('/projects/p1', { 'GET /api/overview': overview({ sessions, tasks }), 'GET /api/projects/p1/snapshot': snapshot({ sessions, tasks }) });
+  expect(container.querySelector('.spin')).toBeTruthy();
+
+  daemon.answers['GET /api/auth/me'] = () => new Response('', { status: 502 });
+  act(() => daemon.sockets()[0]!.onclose!({ code: 1006 }));
+  await settle();
+
+  expect(screen.getByText('plan.away')).toBeTruthy();
+  expect(screen.queryByText('plan.going.checks')).toBeNull();
+  expect(screen.queryByText('plan.since')).toBeNull();
+  expect(container.querySelector('.spin')).toBeNull();
 });
 
 it('should have a merge that waits for the owner in the Manager chat, with the way to its changes', async () => {
@@ -103,7 +137,7 @@ it('should say what the running turn was started with, and a change of the team 
   const lead = (chosen: string, effort?: string) => role({ name: 'lead', bindings: [{ accountId: 'a1', rank: 0, model: chosen, effort }] });
   const sessions = [session({ setup: { model: 'opus', effort: 'high' }, runningTurn: { id: 'turn1', startedAt: T0 } })];
   const { daemon } = await openApp('/projects/p1', { 'GET /api/overview': overview({ sessions, accounts }), 'GET /api/projects/p1/snapshot': snapshot({ sessions, roles: [lead('opus', 'high')] }) });
-  const facts = () => screen.getAllByTitle('composer.facts.setup');
+  const facts = () => [...document.querySelectorAll('.model')];
   const send = (...events: Parameters<typeof daemon.sendEvents>) => act(() => daemon.sendEvents(...events));
   expect(facts()).toHaveLength(1);
   const before = facts()[0]!.textContent;

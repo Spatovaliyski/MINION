@@ -4,6 +4,7 @@
 const byId = id => document.getElementById(id);
 const address = byId('address');
 const status = byId('status');
+const backButton = byId('back');
 const markButton = byId('mark');
 const marking = byId('marking');
 const canvas = byId('shot');
@@ -35,6 +36,7 @@ const tell = message => {
 const show = state => {
   if (!state) return;
   if (state.address !== current) address.value = current = state.address;
+  backButton.disabled = !state.canGoBack;
   markButton.disabled = !state.canMark || shot !== null;
   say(state.problem ?? state.hint, state.problem !== null);
 };
@@ -72,6 +74,11 @@ byId('go').addEventListener('submit', event => {
   void preview.go(address.value).then(refused => {
     if (refused) say(refused, true);
   });
+});
+
+backButton.addEventListener('click', () => {
+  leave();
+  void preview.back();
 });
 
 byId('reload').addEventListener('click', () => {

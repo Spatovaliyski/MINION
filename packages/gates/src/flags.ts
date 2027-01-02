@@ -1,9 +1,12 @@
 import type { DiffFile, ProjectConfig, ReviewFlag } from '@orc/contracts';
 import picomatch from 'picomatch';
 import { findCalled } from './called.ts';
-import { isGateScript } from './gateScripts.ts';
+import { gateFlagOf } from './gateScripts.ts';
 import { readPatch } from './patch.ts';
 import { canHoldTests, isTestFile, testChanges } from './tests.ts';
+
+/** On Windows, CLAUDE~1 can be another name of .claude, and nobody can tell from the text which folder it is. */
+const SHORT_NAME = /(^|\/)[^/]*~\d+(\.[^/]*)?(\/|$)/;
 
 /**
  * Windows and macOS file systems ignore case, and macOS may hand out accented names decomposed,
@@ -18,10 +21,10 @@ const protectedMatcher = (patterns: string[]) => {
     return [...new Set([glob, literal])].flatMap(text => (text.endsWith('/') ? [`${text}**`] : [text, `${text}/**`]));
   });
   const matches = picomatch(globs, { dot: true, nocase: true });
-  return (path: string) => matches(path.normalize('NFC'));
+  return (path: string) => SHORT_NAME.test(path) || matches(path.normalize('NFC'));
 };
 
-const ORDER: ReviewFlag['kind'][] = ['protected', 'gate_script_changed', 'tests_removed', 'tests_skipped', 'rule_maybe_outdated'];
+const ORDER: ReviewFlag['kind'][] = ['protected', 'gate_script_changed', 'check_settings_changed', 'tests_removed', 'tests_skipped', 'rule_maybe_outdated'];
 
 /**
  * `patch` has to be the whole diff: all pages of `GitPort.diff` joined. `manifests` holds the text
@@ -45,7 +48,8 @@ export const findFlags = (files: DiffFile[], patch: string, config: ProjectConfi
 
     for (const name of oldPath === null ? [path] : [path, oldPath]) {
       if (isProtected(name)) flag('protected', name);
-      if (isGateScript(name, { file, change, unseen, called })) flag('gate_script_changed', name);
+      const kind = gateFlagOf(name, { file, change, unseen, called });
+      if (kind) flag(kind, name);
     }
 
     const before = oldPath ?? path;

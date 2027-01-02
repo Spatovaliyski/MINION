@@ -17,10 +17,10 @@ const role = (name: string, title: string, bindings = [{ accountId: 'a1', rank: 
   active: true,
 });
 const roles = [{ ...role('lead', 'Manager'), access: 'read' as const }, role('developer', 'Developer'), role('tester', 'Tester', [])];
-const running = task({ role: 'developer', state: 'running', sessionId: 's2', progressNote: 'Writes the form' });
+const running = task({ role: 'developer', state: 'running', sessionId: 's2' });
 const waiting = task({ id: 't2', title: 'Test it', role: 'tester', wait: [{ code: 'dependency', text: 'Waits for "Build the login form"', until: null }] });
 const lead = session({ runningTurn: { id: 'x', startedAt: T0 } });
-const worker = session({ id: 's2', taskId: 't1', accountId: 'a2', runningTurn: { id: 'y', startedAt: T0 } });
+const worker = session({ id: 's2', taskId: 't1', accountId: 'a2', runningTurn: { id: 'y', startedAt: T0 }, todo: { turnId: 'y', steps: [{ text: 'Write the form', state: 'doing' }] } });
 const second = project({ id: 'p2', name: 'second', leadWait: [{ code: 'slots', text: 'Another Manager is working', until: null }] });
 
 const answers = {
@@ -57,7 +57,7 @@ describe('TeamMap', () => {
     expect(card('Manager').textContent).toContain('Codex Work');
     expect(card('Manager').textContent).toContain('task.progress');
     expect(card('Manager').querySelectorAll('[aria-hidden] > span')).toHaveLength(5);
-    expect(card('Developer').textContent).toContain('Writes the form');
+    expect(card('Developer').textContent).toContain('todo.line');
     // The account at work, not the role's first choice.
     expect(card('Developer').textContent).toContain('Claude Home');
     expect(card('Tester').textContent).toContain('Waits for "Build the login form"');

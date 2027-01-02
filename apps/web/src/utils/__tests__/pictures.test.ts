@@ -1,6 +1,6 @@
 import { MAX_PICTURE_BYTES, MAX_PICTURES, MAX_PICTURES_BYTES } from '@orc/contracts';
-import { addPictures, fileOf, readPicture, uploadOf, type ChosenPicture } from 'utils/pictures';
-import { pngFile } from '../../testing/pictures';
+import { addPictures, attachedOf, attachedPictures, fileOf, keptOf, readPicture, storedPictures, uploadOf, videoProblem, type ChosenPicture } from 'utils/pictures';
+import { pngFile, videoFile } from '../../testing/pictures';
 
 const chosen = (bytes = 1): ChosenPicture => ({ id: `${Math.random()}`, url: 'data:image/png;base64,AA==', bytes });
 
@@ -28,10 +28,36 @@ describe('readPicture', () => {
 
   it.each([
     ['type', new File(['<svg/>'], 'a.png', { type: 'image/png' })],
+    ['type', new File([new Uint8Array(MAX_PICTURE_BYTES + 1)], 'clip.mp4', { type: '' })],
     ['bytes', pngFile('large.png', 'image/png', MAX_PICTURE_BYTES + 1)],
     ['pixels', pngFile('wide.png', 'image/png', 24, 9000)],
   ])('should refuse a file for its %s', async (why, file) => {
     expect(await readPicture(file)).toBe(why);
+  });
+});
+
+describe('videoProblem', () => {
+  it('should go by what the file holds', async () => {
+    expect(await videoProblem(videoFile('a.txt'))).toBeNull();
+    expect(await videoProblem(pngFile('clip.mp4', 'video/mp4', 100))).toBe('video');
+    expect(await videoProblem(new File([], 'clip.mp4'))).toBe('video');
+  });
+});
+
+describe('the sheets of a stored video', () => {
+  const sheet = (id: string, moments: number[]) => ({ id, type: 'image/jpeg' as const, bytes: 5, video: { id: 'v', durationMs: 9_000, moments } });
+  const stored = [{ id: 'a', type: 'image/png' as const, bytes: 1 }, sheet('s1', [0, 1_000]), sheet('s2', [5_000])];
+
+  it('should be one thing to look at, to keep and to take off', () => {
+    const [, video] = storedPictures(stored);
+    expect(video).toMatchObject({ id: 'v', video: { durationMs: 9_000, progress: null } });
+    expect(video!.video!.sheets).toEqual([expect.stringContaining('s1'), expect.stringContaining('s2')]);
+
+    const attached = attachedPictures(stored);
+    expect(attached).toHaveLength(2);
+    expect(keptOf(attached)).toEqual(['a', 's1', 's2']);
+    expect(attachedOf(attached)).toEqual({});
+    expect(keptOf(attached.slice(0, 1))).toEqual(['a']);
   });
 });
 
@@ -51,6 +77,6 @@ describe('addPictures', () => {
   ])('should say what was left out: %s', (_, current, added, count, problem) => {
     const result = addPictures(current, added);
     expect(result.pictures).toHaveLength(count);
-    expect(result.problem).toBe(problem);
+    expect(result.problems.find(Boolean) ?? null).toBe(problem);
   });
 });

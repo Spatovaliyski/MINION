@@ -106,6 +106,7 @@ function ProjectSettings({ data }: { data: ProjectData }) {
               busy={busy}
               onPolicy={draft.setPolicy}
               onReview={leadReviews => update({ leadReviews })}
+              onFreshReview={freshReview => update({ freshReview })}
             />
             <Pushing titleId="pushing" project={project} policy={draft.pushPolicy} isLocal={isLocal} onPolicy={draft.setPushPolicy} />
             <Checks titleId="checks" project={project} config={config} />

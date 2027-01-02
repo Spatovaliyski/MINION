@@ -2,9 +2,12 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { LEAD_ROLE, MESSAGE_BATCH_MS, type Id, type ModelChoice, type Ms, type NewTask, type ProviderId, type TaskRecord, type TaskState, type ToolName } from '@orc/contracts';
+import { LEAD_ROLE, MESSAGE_BATCH_MS, type Id, type ModelChoice, type Ms, type NewTask, type NewVideo, type ProviderId, type TaskRecord, type TaskState, type ToolName } from '@orc/contracts';
 import { sampleModels, type FakeScript, type FakeStep } from '@orc/provider-fake';
 import { emitProject } from '../emit.ts';
+import type { Looking } from '../looking.ts';
+import type { VideosOptions } from '../pictures/videos.ts';
+import type { Watching } from '../watching.ts';
 import { makeRepo, send, startBench, testPlatform, type Bench } from './bench.ts';
 import { runGit } from './git.ts';
 
@@ -21,7 +24,7 @@ export interface TeamBench extends Bench {
   tasks(projectId?: Id): TaskRecord[];
   task(id: Id): TaskRecord;
   /** Makes a task the way the owner does. Default: for the backend role. */
-  addTask(input?: Partial<Omit<NewTask, 'id' | 'createdAt' | 'model' | 'effort' | 'leadReviews' | 'pictures'>> & { model?: string; effort?: string; leadReviews?: boolean; pictures?: string[] }): Promise<Id>;
+  addTask(input?: Partial<Omit<NewTask, 'id' | 'createdAt' | 'model' | 'effort' | 'leadReviews' | 'pictures'>> & { model?: string; effort?: string; leadReviews?: boolean; pictures?: string[]; video?: NewVideo }): Promise<Id>;
   /** Gives a role these accounts, the preferred one first, each with its model and effort. */
   bind(role: string, bindings: [Id, ModelChoice, effort?: string][], projectId?: Id): Promise<void>;
   inState(id: Id, ...states: TaskState[]): Promise<TaskRecord>;
@@ -55,12 +58,17 @@ export interface TeamOptions {
   lead?: Id[];
   /** Of every account of a worker's role. Default: the provider's own choice. */
   model?: ModelChoice;
+  /** As in `Overrides`. */
+  commandMs?: number;
+  looking?: Looking;
+  watching?: Watching;
+  videos?: VideosOptions;
 }
 
-export const startTeam = async (scripts: FakeScript[], { delayScale = 0, bindings = { backend: [CODEX], frontend: [CLAUDE] }, lead = [CLAUDE], model = null }: TeamOptions = {}): Promise<TeamBench> => {
+export const startTeam = async (scripts: FakeScript[], { delayScale = 0, bindings = { backend: [CODEX], frontend: [CLAUDE] }, lead = [CLAUDE], model = null, commandMs, looking, watching, videos }: TeamOptions = {}): Promise<TeamBench> => {
   let offset = 0;
   const clock = () => Date.now() + offset;
-  const bench = (await startBench(scripts, { delayScale, fake: { clock }, overrides: { clock } })) as TeamBench;
+  const bench = (await startBench(scripts, { delayScale, fake: { clock }, overrides: { clock, ...(commandMs !== undefined && { commandMs }), ...(looking && { looking }), ...(watching && { watching }), ...(videos && { videos }) } })) as TeamBench;
   const tokens = new Map<Id, { url: string; token: string }>();
   let requests = 0;
 

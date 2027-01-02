@@ -3,12 +3,42 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { previewAddresses } from './previewAddresses.ts';
-import { isMinionAddress, mayNavigate, mayRequest, parsePreviewAddress, shownAddress } from './previewRules.ts';
+import { isMinionAddress, mayLook, mayNavigate, mayRequest, parsePreviewAddress, shownAddress } from './previewRules.ts';
 
 const folder = mkdtempSync(path.join(os.tmpdir(), 'preview-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 const MINION = 'http://orchestrator.localhost:4317';
+
+describe('mayLook', () => {
+  it.each(['http://localhost:5173/', 'https://127.0.0.1/', 'ws://app.localhost:5173/hmr', 'http://[::1]:3000/', 'data:image/png;base64,AA', 'blob:http://localhost:1/x'])('lets %s through', address => {
+    expect(mayLook(address, [4317])).toBe(true);
+  });
+
+  it.each([
+    'https://example.com/?secret=1',
+    'http://localhost.example.com/',
+    'http://192.168.1.1/',
+    'http://169.254.169.254/latest/meta-data',
+    'http://[fe80::1]/',
+    'wss://example.com/',
+    'ftp://localhost/',
+    'file:///C:/secret.txt',
+    'chrome://settings',
+    'http://localhost:4317/',
+    'http://127.0.0.1:4317/api',
+    'http://[::ffff:7f00:1]:4317/',
+    'ws://minion.localhost:4317/',
+    'http://0.0.0.0:4317/',
+  ])('stops %s', address => {
+    expect(mayLook(address, [4317])).toBe(false);
+  });
+
+  it('knows the port that an address leaves out', () => {
+    expect(mayLook('https://localhost/', [443])).toBe(false);
+    expect(mayLook('http://localhost/', [80])).toBe(false);
+  });
+});
 
 describe('parsePreviewAddress', () => {
   it.each([

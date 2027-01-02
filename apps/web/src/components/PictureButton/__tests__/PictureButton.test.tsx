@@ -11,7 +11,7 @@ describe('PictureButton', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'common.pictures.add' }));
     expect(opened).toHaveBeenCalled();
-    expect(input.accept).toBe('image/png,image/jpeg,image/webp,image/gif');
+    expect(input.accept).toBe('image/png,image/jpeg,image/webp,image/gif,video/*');
 
     const file = pngFile();
     fireEvent.change(input, { target: { files: [file] } });

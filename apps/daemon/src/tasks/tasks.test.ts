@@ -144,6 +144,39 @@ describe('changing a task', () => {
   });
 });
 
+describe('the board', () => {
+  it('starts nothing that is in the backlog until somebody takes it out', async () => {
+    bench = await startTeam([quiet, done]);
+    const id = await bench.addTask({ backlog: true });
+    const change = (backlog: boolean) => bench.browser.ask('updateTask', { params: { id }, body: { backlog } });
+    bench.pass(60_000);
+    expect(await waitFor('the reason', () => bench.app.store.read.taskView(id)!.wait[0])).toMatchObject({ code: 'backlog' });
+    expect(bench.task(id).state).toBe('ready');
+    expect((await change(false)).json).not.toHaveProperty('backlog');
+    await bench.inState(id, 'review');
+    expect((await change(true)).status).toBe(409);
+    expect(bench.events('message.created').filter(event => event.type === 'message.created' && event.payload.message.body.includes('out of the backlog'))).toHaveLength(1);
+  });
+
+  it('takes what is over off the board and puts it back, and nothing else', async () => {
+    bench = await startTeam([quiet, done]);
+    const [open, over, old] = [await bench.addTask({ backlog: true }), await bench.addTask({ backlog: true }), await bench.addTask({ backlog: true })];
+    for (const id of [over, old]) await act(id, { action: 'cancel' });
+    const clear = (body: { cleared: boolean; taskIds?: string[] }, id = bench.projectId) => bench.browser.ask('clearTasks', { params: { id }, body });
+    const cleared = () => [open, over, old].map(id => bench.task(id).clearedAt !== null);
+
+    expect((await clear({ cleared: true, taskIds: [over, open] })).status).toBe(409);
+    expect((await clear({ cleared: true, taskIds: [over] })).json).toEqual({ count: 1 });
+    expect(cleared()).toEqual([false, true, false]);
+    expect((await clear({ cleared: true })).json).toEqual({ count: 1 });
+    expect(cleared()).toEqual([false, true, true]);
+    const other = await bench.addProject('other');
+    expect((await clear({ cleared: false, taskIds: [over] }, other.projectId)).status).toBe(404);
+    expect((await clear({ cleared: false, taskIds: [over] })).json).toEqual({ count: 1 });
+    expect(cleared()).toEqual([false, false, true]);
+  });
+});
+
 describe('holds and questions', () => {
   it('starts nothing while the owner tests, and goes on when the time is over', async () => {
     bench = await startTeam([quiet, done]);
@@ -225,6 +258,34 @@ describe('holds and questions', () => {
     await bench.until('the answer', () => bench.prompts(/> Chosen:\n> - Red, dark\n> - Blue\n>\n> Added:\n> No pink/).length === 1);
     // What "B" means is told along.
     expect(bench.prompts(/> The logo is new\.\n> >\n> > Which colours\?\n> >\n> > A\. Red, dark\n> > B\. Blue\n> > C\. Green/)).toHaveLength(1);
+  });
+
+  it('sends several answers as one, so that the Manager reads all of them in a single turn', async () => {
+    const ask = (question: string) => ({ type: 'mcp' as const, tool: 'ask_owner' as const, input: { question, options: ['A', 'B'], taskIds: [] }, required: true });
+    bench = await startTeam([manager({ type: 'next', steps: ({ request }) => (request.prompt.includes('Ask me') ? [ask('First?'), ask('Second?'), ask('Third?')] : [say('Good')]) })]);
+    const other = await bench.addProject('other');
+    await bench.say('Ask me');
+    const open = () => bench.app.store.read.openQuestions({ projectId: bench.projectId });
+    const [first, second, third] = await waitFor('the questions', () => (open().length === 3 ? open().map(({ id }) => id) : null), 20_000);
+    const send = (answers: { questionId: string; given: object }[], id = bench.projectId) => bench.browser.ask('answerQuestions', { params: { id }, body: { answers } });
+    const given = (questionId: string, label: string) => ({ questionId, given: { chosen: [label] } });
+
+    // One that can't be stored keeps back the others, or the owner would not know what was sent.
+    expect((await send([given(first!, 'A'), given(second!, 'C')])).json?.error?.code).toBe('invalid');
+    expect((await send([given(first!, 'A'), given(first!, 'B')])).json?.error?.code).toBe('invalid');
+    expect((await send([given(first!, 'A')], other.projectId)).status).toBe(404);
+    expect(open()).toHaveLength(3);
+
+    await bench.until('the end of its turn', () => bench.app.store.read.runningTurns().length === 0);
+    const before = bench.prompts(/./).length;
+    await bench.browser.call('answerQuestion', { params: { id: third! }, body: { chosen: ['B'] } });
+    // Answered on another device in the meantime: the rest still counts.
+    expect((await send([given(first!, 'A'), { questionId: second!, given: { answer: 'Neither' } }, given(third!, 'A')])).json).toEqual({ answered: [first, second] });
+    expect((await send([given(first!, 'B')])).json?.error?.code).toBe('conflict');
+    expect(bench.app.store.read.question(third!)?.answer).toBe('B');
+    bench.pass(60_000);
+    await bench.until('the answers', () => bench.prompts(/First\?[^]*> A[^]*Second\?[^]*> Neither/).length === 1);
+    expect(bench.prompts(/./).length - before).toBeLessThanOrEqual(2);
   });
 
   it('closes the question of a worker whose task is cancelled', async () => {

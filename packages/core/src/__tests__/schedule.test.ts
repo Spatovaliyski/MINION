@@ -351,6 +351,11 @@ describe('reasons in the work itself', () => {
     });
   });
 
+  it('never starts what is in the backlog, and says so where something waits for it', () => {
+    expect(only(task('t1', { backlog: true, priority: 100, unmergedDeps: [{ id: 'd1', title: 'Schema', state: 'review' }] }))).toMatchObject({ reasons: [{ code: 'backlog' }], until: null });
+    expect(only(task('t2', { unmergedDeps: [{ id: 't1', title: 'Later', state: 'ready', backlog: true }] }))).toMatchObject({ reasons: [{ text: 'Waits for "Later" (in the backlog)' }] });
+  });
+
   it.each(['backoff', 'batching'] as const)('waits for %s, also as the lead', why => {
     expect(only(lead({ notBefore: { at: now + 9, why } }))).toMatchObject({ reasons: [{ code: why, until: now + 9 }], until: now + 9 });
     expect(codes(only(lead({ notBefore: { at: now, why } })))).toBe('a');

@@ -1,0 +1,62 @@
+@use 'styles/variables' as *;
+
+// Positioned for its hidden words: they would otherwise make the page scroll.
+.wrapper {
+  position: relative;
+  flex: none;
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  padding: $space-2xs 0;
+  color: $color-ink-muted;
+  font-size: $font-md;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+}
+
+// By weight as well as by colour and mark.
+.step.doing,
+.step.stopped {
+  color: $color-ink;
+  font-weight: $weight-medium;
+}
+
+.mark {
+  flex: none;
+  // In the middle of the first line of its step.
+  margin-block: calc((#{$line-md} - 16px) / 2);
+  color: $color-ink-muted;
+
+  // A full circle, with the tick cut out of it.
+  &.done {
+    color: $color-surface-card;
+    fill: $color-ink-muted;
+
+    @include draw-tick;
+  }
+
+  // Stands still where the system asks for no motion, as global.scss does for all that moves.
+  &.doing {
+    color: $color-accent-ink;
+    animation: spin $duration-spin linear infinite;
+  }
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

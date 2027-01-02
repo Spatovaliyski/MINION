@@ -7,19 +7,20 @@ import { useMediaQuery } from 'hooks/useMediaQuery';
 import { useEditState, useMessageEdit } from 'hooks/useMessageEdit';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
+import { shownPictures } from 'utils/pictures';
 import cssClasses from './MessageEditor.scss';
 
 /** Changes a message of the owner in the place of its bubble, for as long as no agent has read it. */
 export function MessageEditor({ message, isLive, takesFocus, onTyping }: MessageEditor.Props) {
   const { t } = useTranslation();
   const { state, close } = useEditState(message);
-  const { text, setText, pictures, addPictures, removePicture, target, isEmpty, busy, save, sendAsNew, moveToBox } = useMessageEdit(message);
+  const { text, setText, pictures, addPictures, removePicture, target, isEmpty, isPreparing, busy, save, sendAsNew, moveToBox } = useMessageEdit(message);
   const isOnline = useConnection().connection === 'online';
   // A phone's Enter key is the only way to start a new line there.
   const isTouch = useMediaQuery('(pointer: coarse)');
   const input = React.useRef<HTMLTextAreaElement>(null);
   const isTaken = state === 'taken';
-  const canSave = isOnline && !busy && !isEmpty && !isTaken;
+  const canSave = isOnline && !busy && !isEmpty && !isPreparing && !isTaken;
 
   const shouldFocus = React.useRef(takesFocus);
   React.useEffect(() => {
@@ -67,7 +68,7 @@ export function MessageEditor({ message, isLive, takesFocus, onTyping }: Message
     >
       <PictureThumbnails
         className={cssClasses.pictures}
-        pictures={pictures.map(({ id, url }) => ({ id, src: url }))}
+        pictures={shownPictures(pictures)}
         onRemove={busy ? undefined : removePicture}
       />
       <textarea
@@ -86,21 +87,21 @@ export function MessageEditor({ message, isLive, takesFocus, onTyping }: Message
       />
       {/* Always there, so that a screen reader hears what appears in it. */}
       <p className={cssClasses.taken} role="status">
-        {isTaken && t('session.edit.taken')}
+        {isTaken ? t('session.edit.taken') : isPreparing && t('common.pictures.wait')}
       </p>
       <div className={cssClasses.footer}>
         {isTaken ? (
           <>
-            <Button size="sm" kind="ghost" disabled={busy} onClick={close}>
+            <Button size="sm" kind="ghost" disabled={busy} onClick={() => close()}>
               {t('session.edit.discard')}
             </Button>
             {isLive && moveToBox && (
-              <Button size="sm" disabled={busy || !isOnline || isEmpty} onClick={() => void moveToBox()}>
+              <Button size="sm" disabled={busy || !isOnline || isEmpty || isPreparing} onClick={() => void moveToBox()}>
                 {t('session.edit.to_box')}
               </Button>
             )}
             {isLive && (
-              <Button size="sm" kind="primary" loading={busy} disabled={!isOnline || isEmpty} onClick={() => void sendAsNew()}>
+              <Button size="sm" kind="primary" loading={busy} disabled={!isOnline || isEmpty || isPreparing} onClick={() => void sendAsNew()}>
                 {t('session.edit.send_new')}
               </Button>
             )}
@@ -110,7 +111,7 @@ export function MessageEditor({ message, isLive, takesFocus, onTyping }: Message
             <span className={cssClasses.attach}>
               <PictureButton onPick={addPictures} />
             </span>
-            <Button size="sm" kind="ghost" disabled={busy} onClick={close}>
+            <Button size="sm" kind="ghost" disabled={busy} onClick={() => close()}>
               {t('session.edit.cancel')}
             </Button>
             <Button size="sm" kind="primary" type="submit" loading={busy} disabled={!canSave}>

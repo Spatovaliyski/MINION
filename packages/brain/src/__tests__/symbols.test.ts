@@ -29,7 +29,7 @@ describe('x', () => { const no = 1; });`,
     );
     expect(entry.parser).toBe('tree-sitter');
     expect(symbols).toEqual([
-      'class Store', 'method Store.open', 'method Store.close', 'function main', 'interface Row', 'type Id', 'enum Color',
+      'class Store', 'method Store.open', 'function open.inner', 'method Store.close', 'function main', 'interface Row', 'type Id', 'enum Color',
       'function run', 'const limit', 'namespace Deep', 'function Deep.inside', 'namespace ext', 'function ext.outside',
     ]);
     expect(entry.symbols[1]).toMatchObject({ line: 4 });
@@ -48,7 +48,7 @@ describe('x', () => { const no = 1; });`,
       'a.py',
       `import os, app.db as db\nfrom . import helpers\nfrom .core.jobs import (Job, # why\n  run as go)\nfrom x import *\nLIMIT = 3\nlower = 1\n@dec\nclass A(B):\n  SIZE = 1\n  async def go(self):\n    def no(): pass\ndef top(): pass\nif X:\n  def cond(): pass\n`,
     );
-    expect(symbols).toEqual(['const LIMIT', 'class A', 'method A.go', 'function top', 'function cond']);
+    expect(symbols).toEqual(['const LIMIT', 'class A', 'method A.go', 'function go.no', 'function top', 'function cond']);
     expect(imports).toEqual(['os', 'app.db', '.helpers', '.core.jobs.Job', '.core.jobs.run', 'x']);
   });
 
@@ -119,6 +119,70 @@ describe('x', () => { const no = 1; });`,
     const { entry, symbols } = await read('a.ts', 'export function good() {}\nclass { ((( \nexport function later() {}');
     expect(entry.parser).toBe('tree-sitter');
     expect(symbols).toContain('function good');
+  });
+});
+
+describe('what a symbol says', () => {
+  const service = `import { a as first, type Row } from './a.ts';
+import * as db from './db.ts';
+export { b } from './b.ts';
+
+/** Starts the service. It waits for the folder. */
+export const createService = (
+  dir: string,
+): Service => {
+  const size = 1;
+  /** Stops it. */
+  const stop = async () => { if (size) { function last() {} } };
+  const onClick = useCallback(() => {}, []);
+  return {
+    stop,
+    start: (row: Row) => first(row, db.open),
+    handlers: { get() { return 'first'; } },
+  };
+};
+export const KEY = 'a-very-secret-value';
+`;
+
+  it('finds functions inside functions, in what they return and in the blocks between', async () => {
+    const { symbols, entry } = await read('s.ts', service);
+    expect(symbols).toEqual([
+      'function createService', 'function createService.stop', 'function stop.last', 'function createService.onClick',
+      'method createService.start', 'method handlers.get', 'const KEY',
+    ]);
+    expect(entry.symbols[0]).toEqual({
+      name: 'createService', kind: 'function', line: 6, end: 18,
+      signature: 'createService = ( dir: string, ): Service', about: 'Starts the service. It waits for the folder.',
+    });
+    expect(entry.symbols[1]).toMatchObject({ line: 11, about: 'Stops it.', signature: 'stop = async ()' });
+  });
+
+  it('keeps the value of a constant out of the index, because it can be a password', async () => {
+    const { entry } = await read('s.ts', `${service}const AUTH = { token: "a-very-secret-value", other: \`a-very-secret-value\` };`);
+    expect(JSON.stringify(entry)).not.toContain('secret-value');
+  });
+
+  it('notes what is used from other files, by the name it has there', async () => {
+    const { entry } = await read('s.ts', `${service}// first\nconst x = { first: 1 }, y = x.first, z = 'first';\nfirst(y);`);
+    expect(entry.imports).toEqual(['./a.ts', './db.ts', './b.ts']);
+    expect(entry.uses).toEqual([['b', 2], ['Row', 0, 15], ['a', 0, 15, 22], ['open', 1, 15]]);
+  });
+
+  it('reads functions inside functions of other languages', async () => {
+    expect((await read('a.go', 'package a\nfunc Run() {\n stop := func() {}\n x := 1\n}')).symbols).toEqual(['function Run', 'function Run.stop']);
+    expect((await read('a.cs', 'class A { void Run() { int x = 1; void Stop() {} } }')).symbols).toEqual(['class A', 'method A.Run', 'function Run.Stop']);
+    expect((await read('a.rs', 'fn run() { fn stop() {} const A: i32 = 1; }')).symbols).toEqual(['function run', 'function run.stop']);
+  });
+
+  it('gives the end of a block also without a grammar', async () => {
+    const { entry } = await read('a.gd', '# Starts it.\nfunc run():\n\tvar x = 1\n\n\treturn x\n\nfunc stop():\n\tpass');
+    expect(entry.symbols).toMatchObject([{ name: 'run', line: 2, end: 5, about: 'Starts it.' }, { name: 'stop', line: 7, end: 8 }]);
+  });
+
+  it('keeps what a file says about itself', async () => {
+    expect((await entryOf('a.ts', "/**\n * Talks to the\n * server.\n */\nimport a from 'a';")).about).toBe('Talks to the server.');
+    expect((await entryOf('a.ts', "// Copyright 2026 Somebody\n\nimport a from 'a';")).about).toBeUndefined();
+    expect((await entryOf('a.ts', '/** Of the function. */\nfunction a() {}')).about).toBeUndefined();
   });
 });
 

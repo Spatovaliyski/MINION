@@ -5,15 +5,17 @@ import { TaskState } from 'components/TaskState';
 import { Badge } from 'components/ui/Badge';
 import { Button } from 'components/ui/Button';
 import { Card } from 'components/ui/Card';
+import { useConnection } from 'hooks/useLive';
 import { useSystem } from 'hooks/useSystem';
 import { useTaskAddress } from 'hooks/useTaskAddress';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
+import { stateLabel } from 'utils/fixing';
+import { movementOf, movingSince, statusOf } from 'utils/going';
 import type { ProjectData } from 'utils/liveViews';
 import { ownerNeed } from 'utils/ownerNeed';
 import { paths } from 'utils/paths';
-import { cardLines, lineText, taskLine, workingSince } from 'utils/taskLine';
-import { taskStatus } from 'utils/taskStatus';
+import { cardLines, lineText, taskLine } from 'utils/taskLine';
 import cssClasses from './RoleCard.scss';
 
 /** More than that is a list to read, and the board is the better one. */
@@ -26,6 +28,7 @@ export function RoleCard({ projectId, role, tasks, account, views, now }: RoleCa
   const navigate = useNavigate();
   // The page around it keeps the numbers fresh.
   const system = useSystem();
+  const isAway = useConnection().connection === 'offline';
   const contacts = contactsOf(role, views.roles);
 
   return (
@@ -47,15 +50,15 @@ export function RoleCard({ projectId, role, tasks, account, views, now }: RoleCa
         <ul className={cssClasses.tasks}>
           {tasks.slice(0, TASKS_SHOWN).map(task => {
             const need = ownerNeed(task, views);
-            const since = !need && task.state === 'running' ? workingSince(task, views.sessions) : null;
+            const movement = isAway ? null : movementOf(task, views);
             return (
               <li key={task.id} className={cssClasses.task}>
                 <Link to={linkTo(task.id)} className={cssClasses.link}>
                   {task.title}
                 </Link>
                 <div className={cssClasses.status}>
-                  <TaskState status={need ? 'needs_you' : taskStatus(task)} />
-                  {since !== null && <Elapsed since={since} label={t('board.working_for')} inMinutes />}
+                  <TaskState status={statusOf(task, views)} label={stateLabel(task, statusOf(task, views), t)} isMoving={movement !== null} isStill={isAway} />
+                  {movement && <Elapsed since={movingSince(task, views.gateRuns)} label={t(movement === 'working' ? 'board.working_for' : 'board.for')} inMinutes />}
                 </div>
                 {cardLines(taskLine(task, need, views, system, now)).map(line => (
                   <p key={lineText(line, t)} className={cssClasses.line}>

@@ -8,7 +8,7 @@ import type { Core } from './core.ts';
 import { emitAccount, emitRoles } from './emit.ts';
 import { needProgram } from './machine/setup.ts';
 import type { Projects } from './projects/projects.ts';
-import { createDangerCheck } from './turns/danger.ts';
+import { createCommandChecks } from './turns/danger.ts';
 
 export interface Demo {
   /** Simulated agents for both providers. No program is started and no account is used. */
@@ -118,8 +118,8 @@ const seedsAt = (now: number): Seed[] => {
 
 export const createDemo = (core: Core): Demo => {
   const { store, clock, log, platform, dataDir } = core;
-  const checkCommand = createDangerCheck(core);
-  const make = (provider: ProviderId) => createFakeProvider({ provider, scripts: demoScripts(), checkCommand, clock, log, signedInByDefault: true });
+  const checks = createCommandChecks(core);
+  const make = (provider: ProviderId) => createFakeProvider({ provider, scripts: demoScripts(), ...checks, clock, log, signedInByDefault: true });
   const providers = { claude: make('claude'), codex: make('codex') };
   /** The folder this process made, with what tells it from another one that has its name later. */
   let made: { folder: string; dev: number; ino: number } | null = null;

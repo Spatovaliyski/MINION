@@ -29,6 +29,7 @@
   flex: 1;
   align-items: center;
   justify-content: center;
+  gap: $space-xs;
   // With the line and the room around it, the whole is as high as a field.
   min-height: $control-height - 2 * ($segment-gap + $border-width);
   padding: 0 $control-inset;
@@ -42,6 +43,18 @@
 
   @include touch {
     min-height: $touch-target;
+  }
+}
+
+.folding {
+  .text {
+    padding: 0 $space-sm;
+  }
+
+  @container (max-width: #{$tabs-width}) {
+    .input:not(:checked) + .text .label {
+      @include visually-hidden;
+    }
   }
 }
 

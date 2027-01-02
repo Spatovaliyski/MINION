@@ -32,6 +32,48 @@
   }
 }
 
+.thumbnail:disabled {
+  color: $color-ink-subtle;
+  cursor: default;
+}
+
+// Over a picture of any colour, so it brings its own ground.
+.length {
+  position: absolute;
+  bottom: $space-2xs;
+  left: $space-2xs;
+  display: inline-flex;
+  gap: $space-2xs;
+  align-items: center;
+  padding: 0 $space-xs;
+  border-radius: $radius-sm;
+  background: $color-surface-raised;
+  color: $color-ink;
+  font-size: $font-xs;
+  font-variant-numeric: tabular-nums;
+}
+
+// Native progress, because widths can't be set without inline styles.
+.progress {
+  @include progress-bar;
+
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+// Also a fixed size, and the whole picture in it.
+.large {
+  width: $picture-width;
+  max-width: 100%;
+  height: $picture-height;
+
+  > img {
+    object-fit: contain;
+  }
+}
+
 // On the corner of its picture. Two classes, to be stronger than the size of an icon button.
 .item > .remove {
   position: absolute;
@@ -55,15 +97,4 @@
     width: $control-height-sm;
     height: $control-height-sm;
   }
-}
-
-// Wider than other dialogs: a screenshot has to stay readable.
-dialog.viewer {
-  width: min(#{$viewer-width}, calc(100vw - #{2 * $space-lg}));
-}
-
-.full {
-  display: block;
-  max-width: 100%;
-  margin: 0 auto;
 }

@@ -1,4 +1,4 @@
-import { optionsOf, parametersOf, switchesOf, type Call, type Judge } from './call.ts';
+import { isDryRun, optionsOf, parametersOf, splitWords, switchesOf, type Call, type Judge } from './call.ts';
 import { judgeCode } from './code.ts';
 import { judgeGit } from './git.ts';
 import { DECODED, FETCHED, fitsAll, FOUND, foundWith, isUnclear, OWN_PROCESS, STAR, UNKNOWN } from './script.ts';
@@ -7,19 +7,21 @@ type Program = (call: Call, judge: Judge) => void;
 
 const SHELLS = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'ash'];
 const POWERSHELLS = ['powershell', 'pwsh'];
-/** With the option that is followed by code. */
+/** `-Ic`, and `-c'…'` without a space. */
+const PYTHON = /^-[bBdEiIOPqsSuvVx]*c(.*)$/s;
+/** With the option that is followed by code, which can also be in the same piece. */
 const LANGUAGES: Record<string, RegExp> = {
-  node: /^(?:-e|-p|-pe|--eval|--print)$/, bun: /^(?:-e|--eval|-p)$/, deno: /^eval$/, python: /^-c$/, python3: /^-c$/, py: /^-c$/, perl: /^-\w*e$/i, ruby: /^-e$/, php: /^-r$/, osascript: /^-e$/, tsx: /^(?:-e|--eval)$/,
+  node: /^(?:-e|-p|-pe|--(?:eval|print)(?:=(.*))?)$/s, bun: /^(?:-e|-p|--(?:eval|print)(?:=(.*))?)$/s, deno: /^eval$/, python: PYTHON, python3: PYTHON, py: PYTHON, perl: /^-\w*e$/i, ruby: /^-e$/, php: /^-r$/, osascript: /^-e$/, tsx: /^(?:-e|--eval(?:=(.*))?)$/s,
 };
 export const DOWNLOADERS = new Set(['curl', 'wget', 'aria2c', 'fetch', 'iwr', 'irm', 'invoke-webrequest', 'invoke-restmethod', 'start-bitstransfer']);
 
 /** What changes disks, services or the system itself, by the name of the program and what follows it. */
 const MACHINE: readonly [RegExp, RegExp][] = [
   [/^format$/, /^(?:\S+\s+)*[a-z]:/i],
-  [/^(?:diskpart|format-volume|clear-disk|initialize-disk|remove-partition|resize-partition|new-partition|set-disk|clear-recyclebin|disable-computerrestore|sgdisk|sfdisk|parted|wipefs|blkdiscard|mkswap|killall5|stop-computer|restart-computer|shutdown|reboot|halt|poweroff|logoff|newfs\w*|mkfs(?:\..+)?|userdel|groupdel|deluser|remove-localuser|remove-localgroup|csrutil|nvram|uninstall-windowsfeature)$/, /(?:)/],
+  [/^(?:diskpart|format-volume|clear-disk|initialize-disk|remove-partition|resize-partition|new-partition|set-disk|clear-recyclebin|disable-computerrestore|sgdisk|sfdisk|parted|wipefs|blkdiscard|mkswap|killall5|stop-computer|restart-computer|shutdown|reboot|halt|poweroff|logoff|newfs\w*|mkfs(?:\..+)?|userdel|groupdel|deluser|useradd|usermod|adduser|groupadd|passwd|chpasswd|visudo|remove-localuser|remove-localgroup|new-localuser|set-localuser|add-localgroupmember|set-mppreference|add-mppreference|remove-mppreference|new-service|register-scheduledtask|set-scheduledtask|csrutil|nvram|uninstall-windowsfeature)$/, /(?:)/],
   [/^diskutil$/, /^(?:erase|partition|zero|secureerase|unmount|eject|reformat|apfs\s+(?:delete|erase)|cs\s+delete|appleraid\s+delete|quiet)/i],
   [/^fdisk$/, /^(?!-l)/],
-  [/^reg$/, /^delete\b/i],
+  [/^reg$/, /^(?:delete|add|import|load|unload|restore|copy)\b/i],
   [/^vssadmin$/, /^(?:delete|resize)\b/i],
   [/^wmic$/, /\b(?:delete|terminate|uninstall)\b/i],
   [/^wbadmin$/, /^(?:delete|stop|disable)\b/i],
@@ -28,18 +30,26 @@ const MACHINE: readonly [RegExp, RegExp][] = [
   [/^fsutil$/, /\b(?:set|delete|dismount|create)/i],
   [/^manage-bde$/, /-(?:off|lock|forcerecovery|wipefreespace)/i],
   [/^dism$/, /\/{1,2}(?:remove|disable|cleanup)/i],
-  [/^(?:sc|net)$/, /^(?:\\\\\S+\s+)?(?:delete|stop|config|(?:user|localgroup|share)\s.*\/delete)\b/i],
+  [/^(?:sc|net)$/, /^(?:\\\\\S+\s+)?(?:(?:delete|stop|config|create|failure|sdset|start)\s+\S|(?:user|localgroup|share)\s.*\/(?:add|delete)\b|user\s+\S+\s+(?!\/{1,2}domain)\S|share\s+\S+=)/i],
+  [/^netsh$/, /^(?:(?!\bshow\b).)*\b(?:set|add|delete|reset|import)\b/i],
+  // With `/L` it only tells what is there.
+  [/^mountvol$/, /\/{1,2}[dp]\b|^\S+\s+(?!\/{1,2}l\b)\S/i],
+  [/^setx$/, /^(?!\/{1,2}[?\uE011])\S/],
   [/^(?:stop-service|remove-service|set-service|suspend-service)$/, /(?:)/],
-  [/^schtasks$/, /\/{1,2}(?:delete|end)\b/i],
+  [/^schtasks$/, /\/{1,2}(?:delete|end|create|change|run)\b/i],
   [/^(?:unregister-scheduledtask|disable-scheduledtask)$/, /(?:)/],
-  [/^launchctl$/, /^(?:unload|remove|bootout|disable|kill|stop|reboot)\b/i],
+  [/^launchctl$/, /^(?:unload|remove|bootout|disable|kill|stop|reboot|load|bootstrap|enable|submit)\b/i],
+  [/^spctl$/, /--(?:(?:master|global)-disable|add)\b/i],
+  [/^asr$/, /^-{0,2}(?:restore|source)\b/i],
   [/^systemctl$/, /^(?:-\S+\s+)*(?:stop|disable|mask|kill|reboot|poweroff|halt|isolate)\b/i],
   [/^service$/, /\bstop$/i],
   [/^init$/, /^[06]$/],
   [/^tmutil$/, /^(?:delete|disable)/i],
   [/^defaults$/, /^(?:-\S+\s+)*delete\b/i],
-  [/^crontab$/, /(?:^|\s)-\w*r/],
-  [/^(?:dscl|sysadminctl)$/, /-delete/i],
+  // Without `-l` it replaces the list, if only by what comes in.
+  [/^crontab$/, /^(?!(?:.*\s)?-l(?:\s|$))/],
+  [/^dscl$/, /\s-?(?:delete|create|append|merge|change|passwd)\b/i],
+  [/^sysadminctl$/, /-(?:delete|adduser|resetpasswordfor)/i],
   [/^security$/, /^delete/i],
   [/^wsl$/, /--(?:unregister|shutdown)/i],
 ];
@@ -77,9 +87,10 @@ const kill = (ids: readonly string[], judge: Judge): void => {
 
 /** What a shell reads instead of a file. */
 const readInput = (call: Call, judge: Judge, run: (text: string) => void): void => {
+  const texts = call.mark === undefined ? call.input : [call.mark];
   // Its commands would come later, one by one, where nobody sees them.
-  if (call.input === null) return judge.note(false, 'unread', call.name);
-  for (const text of call.input) {
+  if (texts === null) return judge.note(false, 'unread', call.name);
+  for (const text of texts) {
     if (text.includes(FETCHED)) judge.note(true, 'download', call.name);
     else if (text.includes(DECODED)) judge.note(true, 'encoded', call.name);
     // The output of another program, as with a script: nobody can read that beforehand.
@@ -87,11 +98,22 @@ const readInput = (call: Call, judge: Judge, run: (text: string) => void): void 
   }
 };
 
+/** Windows finds a program without these too. */
+const ENDINGS = ['.exe', '.com', '.cmd', '.bat', '.ps1'];
+
 /** A file that is run. */
 const runFile = (file: string, call: Call, judge: Judge): void => {
   if (file.includes(FETCHED)) judge.note(true, 'download', call.name);
-  const path = judge.absolute(file, call);
-  if (path !== null && call.state.fetched.has(path.toLowerCase())) judge.note(true, 'download', file);
+  const path = judge.absolute(file, call)?.toLowerCase();
+  if (path !== undefined && ['', ...(judge.isWindows ? ENDINGS : [])].some(ending => call.state.fetched.has(path + ending))) judge.note(true, 'download', file);
+};
+
+/** A script that is run: what the command itself puts into it is read. */
+const runScript = (file: string, call: Call, judge: Judge, run: (text: string) => void): void => {
+  const input = judge.fed(file);
+  if (input) readInput({ ...call, input, mark: undefined }, judge, run);
+  else if (file === '/dev/stdin' || file === '/dev/fd/0') readInput(call, judge, run);
+  else runFile(file, call, judge);
 };
 
 const quoted = (args: readonly string[]): string => (args.length === 1 ? args[0]! : args.map(arg => (/\s/.test(arg) ? `"${arg}"` : arg)).join(' '));
@@ -109,8 +131,9 @@ const shell: Program = (call, judge) => {
     else if (/^--(?:version|help)$/.test(arg)) return;
   }
   const file = args[at];
-  if (file !== undefined && file !== '-' && file !== '/dev/stdin') return runFile(file, call, judge);
-  if (call.input !== null || isInteractive || file !== undefined) readInput(call, judge, text => judge.script(text, 'bash', call));
+  const run = (text: string) => judge.script(text, 'bash', call);
+  if (file !== undefined && file !== '-') return runScript(file, call, judge, run);
+  if (call.input !== null || isInteractive || file !== undefined) readInput(call, judge, run);
 };
 
 const powershell: Program = (call, judge) => {
@@ -135,19 +158,31 @@ const powershell: Program = (call, judge) => {
   readInput(call, judge, read);
 };
 
+/** Also behind others, as in `/q/c`. */
+const CMD_RUNS = /^(?:\/{1,2}[abd-jl-qs-z](?::[^/]*)?)*\/{1,2}[ckr]/i;
 const cmd: Program = (call, judge) => {
-  const at = call.args.findIndex(arg => /^\/{1,2}[ckr]/i.test(arg));
+  const at = call.args.findIndex(arg => CMD_RUNS.test(arg));
   if (at === -1) return readInput(call, judge, text => judge.script(text, 'cmd', call));
-  const glued = call.args[at]!.replace(/^\/{1,2}[ckr]/i, '');
+  const glued = call.args[at]!.replace(CMD_RUNS, '');
   judge.script(quoted([...(glued === '' ? [] : [glued]), ...call.args.slice(at + 1)]), 'cmd', call);
 };
 
-/** Runs what comes after its own options. `valued`: its letters and names with a value. `skip`: what else stands before the program. */
+interface WrapperOptions {
+  /** Letters and names with a value. */
+  letters?: string;
+  names?: readonly string[];
+  /** The letter for the folder the program starts in. Its name is `--chdir`. */
+  folder?: string;
+}
+
+/** Runs what comes after its own options. `skip`: what else stands before the program. */
 const wrapper =
-  (valued: { letters?: string; names?: readonly string[] } = {}, skip = 0): Program =>
-  (call, judge) => {
-    const { args } = call;
+  (valued: WrapperOptions = {}, skip = 0): Program =>
+  (given, judge) => {
+    const { args } = given;
+    let call = given;
     let at = 0;
+    const isFolder = valued.folder === undefined ? null : new RegExp(`^(?:-${valued.folder}|--chdir(?:=|$))(.*)$`, 's');
     for (; at < args.length; at += 1) {
       const arg = args[at]!;
       if (arg === '--') {
@@ -156,13 +191,37 @@ const wrapper =
       }
       if (/^\w+=/.test(arg)) continue;
       if (!/^-./.test(arg)) break;
-      if (arg.startsWith('--') ? valued.names?.includes(arg.slice(2)) : valued.letters?.includes(arg.at(-1)!)) at += 1;
+      const folder = isFolder?.exec(arg)?.[1];
+      if (folder !== undefined) call = { ...call, state: { ...call.state, cwd: judge.absolute(folder || (args[(at += 1)] ?? ''), call) } };
+      else if (arg.startsWith('--') ? valued.names?.includes(arg.slice(2)) : valued.letters?.includes(arg.at(-1)!)) at += 1;
     }
     const [name, ...rest] = args.slice(at + skip);
     if (name !== undefined) judge.call(name, rest, call);
   };
 
-const xargs: Program = (call, judge) => {
+/** `env -S 'rm -rf x'` cuts the text into words itself. */
+const env: Program = (call, judge) => {
+  const SPLIT = /^(?:-[iv0]*S|--split-string(?:=|$))(.*)$/s;
+  const at = call.args.findIndex(arg => SPLIT.test(arg));
+  // Behind the program it would be an option of that.
+  if (at === -1 || call.args.slice(0, at).some((arg, i, before) => !/^-|=/.test(arg) && !/^-[uCP]$/.test(before[i - 1] ?? ''))) return wrapper({ letters: 'uP', names: ['unset'], folder: 'C' })(call, judge);
+  const [, glued] = SPLIT.exec(call.args[at]!)!;
+  const words = glued ? [glued, ...call.args.slice(at + 1)] : call.args.slice(at + 1);
+  env({ ...call, args: [...call.args.slice(0, at), ...words.flatMap((word, i) => (i === 0 ? splitWords(word) : [word]))] }, judge);
+};
+
+const su: Program = (call, judge) => {
+  const at = call.args.findIndex(arg => /^(?:-\w*c|--(?:session-)?command(?:=.*)?)$/s.test(arg));
+  if (at !== -1) judge.script(call.args[at]!.split(/=(.*)/s)[1] ?? call.args[at + 1] ?? '', 'bash', call);
+};
+
+const trap: Program = ({ args, state }) => {
+  const [text = ''] = args.filter(arg => arg !== '--');
+  if (!/^(?:-.*|\d*)$/.test(text)) state.later.push(text);
+};
+
+const xargs: Program = (started, judge) => {
+  const call: Call = { ...started, mark: undefined };
   const { args } = call;
   let sign: string | null = null;
   let at = 0;
@@ -236,24 +295,31 @@ const runner =
     wrapper({ letters: 'p', names: ['package', 'filter'] })({ ...call, args }, judge);
   };
 /** Programs from packages that are known here. A script of the same name can do anything. */
-const TOOLS = new Set(['rimraf', 'del', 'del-cli', 'shx', 'trash', 'trash-cli', 'kill-port', 'cross-env']);
+const TOOLS = new Set(['rimraf', 'del', 'del-cli', 'shx', 'trash', 'trash-cli', 'kill-port', 'cross-env', 'changeset', 'semantic-release']);
 
 const language =
   (option: RegExp): Program =>
   (call, judge) => {
     const at = call.args.findIndex(arg => option.test(arg));
-    if (at !== -1) return judgeCode(call.args[at + 1] ?? '', call, judge);
     const file = call.args.find(arg => !arg.startsWith('-') || arg === '-');
+    if (at !== -1) {
+      // Behind a file it belongs to that.
+      if (file !== undefined && call.args.indexOf(file) < at) runFile(file, call, judge);
+      return judgeCode(option.exec(call.args[at]!)?.[1] || (call.args[at + 1] ?? ''), call, judge);
+    }
+    // Only looks whether it could be read.
+    if (call.name === 'node' && call.args.slice(0, file === undefined ? undefined : call.args.indexOf(file)).some(arg => arg === '--check' || arg === '-c')) return;
     // With a module, such as `python -m json.tool`, what comes in is only data.
     if (call.args.some(arg => /^-m/.test(arg))) return;
-    if (file !== undefined && file !== '-' && file !== '/dev/stdin') return runFile(file, call, judge);
-    if (call.input !== null) readInput(call, judge, text => judgeCode(text, call, judge));
+    const run = (text: string) => judgeCode(text, call, judge);
+    if (file !== undefined && file !== '-') return runScript(file, call, judge, run);
+    if (call.input !== null) readInput(call, judge, run);
   };
 
 const evaluate =
   (dialect: 'bash' | 'powershell'): Program =>
   (call, judge) => {
-    const texts = dialect === 'bash' ? [call.args.join(' ')] : [...pathsOf(call, 'command'), ...(call.args.length === 0 ? (call.input ?? []) : [])];
+    const texts = dialect === 'bash' ? [call.args.join(' ')] : [...pathsOf(call, 'command'), ...(call.args.length > 0 ? [] : call.mark !== undefined ? [call.mark] : (call.input ?? []))];
     for (const text of texts) {
       if (text.includes(FETCHED)) judge.note(true, 'download', call.name);
       else if (text.includes(DECODED)) judge.note(true, 'encoded', call.name);
@@ -264,7 +330,7 @@ const evaluate =
   };
 
 const source: Program = (call, judge) => {
-  if (call.args[0] !== undefined) runFile(call.args[0], call, judge);
+  if (call.args[0] !== undefined) runScript(call.args[0], call, judge, text => judge.script(text, 'bash', call));
 };
 
 const rights =
@@ -364,12 +430,12 @@ const stopProcess: Program = (call, judge) => {
   if (call.dialect !== 'powershell') return unixKill(call, judge);
   const { named, rest } = parametersOf(call);
   const names = named.get('name') ?? named.get('processname');
-  if (names) return judge.note(true, 'process', names.join(', '));
+  if (names) return judge.note(names.some(fitsAll), 'process', names.join(', '));
   const ids = named.get('id') ?? named.get('inputobject') ?? rest.flat();
   if (ids.length > 0) return kill(ids, judge);
   for (const text of call.input ?? [UNKNOWN]) {
     // `Get-Process node | Stop-Process` takes all of that name.
-    if (text.startsWith('process:')) judge.note(true, 'process', text.slice(8));
+    if (text.startsWith('process:')) judge.note(false, 'process', text.slice(8));
     else kill([text], judge);
   }
 };
@@ -390,14 +456,83 @@ const unixKill: Program = (call, judge) => {
 
 const taskkill: Program = ({ args }, judge) => {
   const after = (name: RegExp) => args.flatMap((arg, at) => (name.test(args[at - 1] ?? '') ? [arg] : []));
-  const names = [...after(/^\/{1,2}im$/i), ...after(/^\/{1,2}fi$/i)];
-  if (names.length > 0) return judge.note(true, 'process', names.join(', '));
+  const images = after(/^\/{1,2}im$/i);
+  const names = [...images, ...after(/^\/{1,2}fi$/i)];
+  if (names.length > 0) return judge.note(images.some(fitsAll), 'process', names.join(', '));
   kill(after(/^\/{1,2}pid$/i), judge);
 };
 
 const byName: Program = (call, judge) => {
   const { rest } = optionsOf(call.args, { letters: call.name === 'pkill' ? 'uUgGPst' : 'sut' });
-  if (!call.args.some(arg => /^(?:-0|-l|--list)$/.test(arg))) judge.note(true, 'process', rest.join(' ') || null);
+  if (!call.args.some(arg => /^(?:-0|-l|--list)$/.test(arg))) judge.note(false, 'process', rest.join(' ') || null);
+};
+
+/** Asks only for an explanation. Behind another option it could be the value of that. */
+const isHelp = (args: readonly string[]): boolean => {
+  const at = args.findIndex(arg => arg === '--help' || arg === '-h');
+  return at !== -1 && !args.slice(0, at).some(arg => arg.startsWith('-'));
+};
+
+/** What everybody can get afterwards. The owner asks an agent without a team for it, as with a push. */
+const release = (call: Call, judge: Judge): void => judge.note(!judge.isDirect, 'release', call.args.join(' '));
+
+const VALUED = /^(?:-[CFZ]|--(?:filter|dir|prefix|workspace|cwd|registry|tag|access|otp|userconfig|loglevel|cache|config|color|directory|project))$/;
+
+/** Where the next word is that is no option. */
+const wordFrom = ({ name, args }: Call, start: number): number => {
+  for (let at = start; at < args.length; at += 1) {
+    // To pnpm it is the whole workspace, and no name follows.
+    if (VALUED.test(args[at]!) || (args[at] === '-w' && name === 'npm')) at += 1;
+    else if (!/^[-+]./.test(args[at]!)) return at;
+  }
+  return args.length;
+};
+
+const publish = (call: Call, judge: Judge, words: readonly string[]): void => {
+  const at = wordFrom(call, 0);
+  if (words.includes(call.args[at] ?? '') && !isDryRun(optionsOf(call.args)) && !isHelp(call.args)) release(call, judge);
+};
+
+const packages: Program = (call, judge) => {
+  const { args } = call;
+  let at = wordFrom(call, 0);
+  // `yarn workspace name npm publish`
+  while (/^(?:workspace|workspaces|foreach|recursive|npm|exec|dlx|x)$/.test(args[at] ?? '')) at = wordFrom(call, at + (args[at] === 'workspace' ? 2 : 1));
+  // `npm run publish` is a script of the project, which does the same as often as not.
+  const isScript = /^run(?:-script)?$/.test(args[at] ?? '');
+  if (isScript) at = wordFrom(call, at + 1);
+  const word = args[at] ?? '';
+  const isRelease = ['publish', 'unpublish', 'deprecate'].includes(word) || (word === 'dist-tag' && /^(?:add|rm)$/.test(args[wordFrom(call, at + 1)] ?? ''));
+  if (isRelease && !isDryRun(optionsOf(args)) && (isScript || !isHelp(args))) release(call, judge);
+  runner('exec', 'dlx', 'x')(call, judge);
+};
+
+/** `uv run` and `poetry run` start a program, and `uv publish` is a release. */
+const project: Program = (call, judge) => {
+  publish(call, judge, ['publish']);
+  const at = wordFrom(call, 0);
+  if (call.args[at] === 'run') wrapper({ letters: 'pC', names: ['with', 'python', 'extra', 'group', 'directory', 'project', 'package', 'env-file'] })({ ...call, args: call.args.slice(at + 1) }, judge);
+};
+
+/** A call of GitHub's interface that changes something. */
+const isChange = (args: readonly string[]): boolean => {
+  const { has, values, rest } = optionsOf(args, { letters: 'XfFHqtp', names: ['method', 'field', 'raw-field', 'input', 'header', 'jq', 'template', 'preview', 'cache', 'hostname'] });
+  const method = (values.get('X') ?? values.get('method'))?.replace(/^=/, '').toUpperCase();
+  const hasFields = ['f', 'F', 'field', 'raw-field', 'input'].some(name => has.has(name));
+  // There even a question is sent like a change.
+  if (rest[1] === 'graphql') return /\bmutation\b/.test(args.join(' '));
+  return method === undefined ? hasFields : method !== 'GET' && method !== 'HEAD';
+};
+
+const github: Program = (call, judge) => {
+  // Which repository it is can stand anywhere, and would hide what is done.
+  const args = call.args.filter((arg, at) => !/^(?:-R|--repo$|--repo=)/.test(arg) && !/^(?:-R|--repo)$/.test(call.args[at - 1] ?? ''));
+  const text = args.join(' ');
+  if (isHelp(args)) return;
+  if (/^auth (?:token\b|status\b.*\s(?:-t|--show-token)\b)/.test(text)) judge.note(true, 'system', `gh ${text}`);
+  else if (args[0] === 'api' && isChange(args) && !/(?:-X|--method)[ =]*DELETE/i.test(text)) release(call, judge);
+  else if (/^(?:repo (?:delete|archive|rename)|release delete|api .*(?:-X|--method)[ =]?DELETE)/i.test(text)) judge.note(true, 'branch', text);
+  else if (/^(?:release (?:create|upload|edit)|pr merge|workflow run|secret (?:set|delete)|repo (?:create|edit|sync))\b/i.test(text)) judge.note(!judge.isDirect, 'release', text);
 };
 
 const startProcess: Program = (call, judge) => {
@@ -451,6 +586,11 @@ const windowsRights: Program = (call, judge) => {
   if (path !== undefined) judge.rights(path, call);
 };
 
+/** What prints or hands out a password of the owner. */
+const security: Program = ({ args }, judge) => {
+  if (/^(?:find-(?:generic|internet)-password|dump-keychain|export)$/.test(args.find(arg => !arg.startsWith('-')) ?? '')) judge.note(true, 'system', `security ${args.join(' ')}`);
+};
+
 const same = (names: readonly string[], program: Program): [string, Program][] => names.map(name => [name, program]);
 
 /** By name, in every shell. */
@@ -494,20 +634,28 @@ const PROGRAMS = new Map<string, Program>([
   ['taskkill', taskkill],
   ...same(['pkill', 'killall'], byName),
   ...same(['kill-port', 'fuser'], (call, judge) => { if (call.name === 'kill-port' || call.args.some(arg => /^-\w*k/.test(arg))) judge.note(false, 'unknown_process', call.args.filter(arg => !arg.startsWith('-')).join(' ') || null); }),
-  ['sudo', wrapper({ letters: 'ugphCrtD', names: ['user', 'group'] })],
+  ['sudo', wrapper({ letters: 'ugphCrtRTU', names: ['user', 'group'], folder: 'D' })],
   ['doas', wrapper({ letters: 'uC' })],
-  ['env', wrapper({ letters: 'uC', names: ['unset', 'chdir'] })],
-  ...same(['command', 'builtin', 'nohup', 'time', 'setsid', 'winpty', 'busybox', 'call', 'caffeinate', 'shx', 'cross-env', 'dotenv'], wrapper()),
+  ['env', env],
+  ['su', su],
+  ['trap', trap],
+  ['time', wrapper({ letters: 'fo' })],
+  ...same(['command', 'builtin', 'nohup', 'setsid', 'winpty', 'busybox', 'call', 'caffeinate', 'shx', 'cross-env', 'dotenv'], wrapper()),
   ['exec', wrapper({ letters: 'a' })],
   ['nice', wrapper({ letters: 'n' })],
   ['ionice', wrapper({ letters: 'cnp' })],
   ['stdbuf', wrapper({ letters: 'ioe' })],
-  ['timeout', wrapper({ letters: 'ks', names: ['signal', 'kill-after'] }, 1)],
+  ...same(['timeout', 'gtimeout'], wrapper({ letters: 'ks', names: ['signal', 'kill-after'] }, 1)),
   ['watch', wrapper({ letters: 'n' })],
   ['wsl', wrapper({ letters: 'due', names: ['distribution', 'user', 'cd'] })],
   ...same(['npx', 'bunx', 'pnpx'], runner()),
-  ...same(['npm', 'pnpm', 'yarn', 'bun'], runner('exec', 'dlx', 'x')),
-  ['gh', (call, judge) => { if (/^(?:repo (?:delete|archive|rename)|release delete|api .*(?:-X|--method)[ =]?DELETE)/i.test(call.args.join(' '))) judge.note(true, 'branch', call.args.join(' ')); }],
+  ...same(['npm', 'pnpm', 'yarn', 'bun'], packages),
+  ...same(['cargo', 'twine', 'gem', 'vsce'], (call, judge) => publish(call, judge, ['publish', 'upload', 'push', 'yank', 'unpublish'])),
+  ...same(['uv', 'poetry'], project),
+  ['changeset', (call, judge) => publish(call, judge, ['publish'])],
+  ['semantic-release', (call, judge) => { if (!isDryRun(optionsOf(call.args), 'd') && !isHelp(call.args) && !call.args.includes('--version')) release(call, judge); }],
+  ['gh', github],
+  ['security', security],
 ]);
 
 const removeItem: Program = (call, judge) => {
@@ -537,7 +685,7 @@ const IN_POWERSHELL = new Map<string, Program>([
   ...same(['move-item', 'mi', 'mv', 'move', 'copy-item', 'cp', 'copy', 'cpi'], moveItem),
   ...same(['rename-item', 'rni', 'ren'], rename),
   ...same(['clear-content', 'clc'], content('remove')),
-  ...same(['set-content', 'out-file', 'export-csv', 'tee-object', 'tee'], content('overwrite')),
+  ...same(['set-itemproperty', 'sp', 'new-itemproperty', 'set-content', 'out-file', 'export-csv', 'tee-object', 'tee'], content('overwrite')),
   ...same(['add-content', 'ac'], content('append')),
   ...same(['new-item', 'ni', 'mkdir', 'md'], newItem),
   ...same(['start-process', 'saps', 'start'], startProcess),
@@ -562,9 +710,71 @@ const ofDotNet = (call: Call, judge: Judge): void => {
   else if (/::(?:write\w*|create|copy)$/.test(call.name) && /\bfile\]/.test(call.name)) judge.overwrite(/copy$/.test(call.name) ? (call.args[1] ?? first) : first, call);
 };
 
-/** Looks at one program and its arguments. One that isn't known here is fine: nobody can say what it does. */
-export const judgeCall = (call: Call, judge: Judge): void => {
-  const { name, args, dialect } = call;
+/** They only say a text, or the names of files and no word of what is in them. */
+const SHOWS_NO_FILE = new Set([
+  'echo', 'printf', 'write-output', 'write-host', 'ls', 'dir', 'get-childitem', 'gci', 'stat', 'du', 'test', '[', '[[', 'test-path', 'find', 'fd', 'fdfind', 'realpath', 'readlink', 'cygpath', 'basename', 'dirname',
+  'join-path', 'split-path', 'resolve-path', 'rvpa', 'convert-path', 'get-item', 'gi', 'ssh-add',
+  // What they write is looked at already, and the rest can be a text.
+  'set-content', 'add-content', 'ac', 'out-file',
+]);
+/** What they start is looked at by itself. */
+const STARTS_OTHERS = new Set([...SHELLS, ...POWERSHELLS, 'cmd', 'eval', 'iex', 'invoke-expression', 'sudo', 'doas', 'env', 'su', 'trap', 'command', 'builtin', 'exec', 'nohup', 'time', 'setsid', 'nice', 'ionice', 'stdbuf', 'timeout', 'gtimeout', 'watch', 'caffeinate', 'xargs']);
+/** To these also a word without a folder is a file. */
+const READS = new Set([
+  'cat', 'tac', 'nl', 'head', 'tail', 'less', 'more', 'bat', 'type', 'get-content', 'gc', 'cp', 'copy', 'copy-item', 'cpi', 'xcopy', 'scp', 'rsync', 'tar', 'zip', '7z', 'gzip', 'compress-archive',
+  'base64', 'xxd', 'od', 'hexdump', 'strings', 'openssl', 'grep', 'egrep', 'fgrep', 'rg', 'select-string', 'sls', 'sed', 'awk', 'jq', 'diff', 'sort', 'sqlite3', 'curl',
+]);
+const TAKES_FILES_IN = new Set(['get-content', 'gc', 'cat', 'type', 'select-string', 'sls', 'copy-item', 'cp', 'copy', 'cpi', 'compress-archive']);
+/** Only signs in with it, or only a text follows. */
+const NO_READING: readonly [RegExp, RegExp][] = [
+  [/^(?:ssh|scp|sftp)$/, /^-[iFo]$/],
+  [/(?:)/, /^--kubeconfig$/],
+  [/^git$/, /^(?:-m|--message|--grep|-S|-G)$/],
+  [/^gh$/, /^(?:-t|--title|-b|--body|-n|--notes)$/],
+];
+const PATTERNS = /^(?:[ef]?grep|rg|select-string|sls|sed|awk)$/;
+
+/** Where a search has what it looks for, which is no file. */
+const patternsAt = ({ name, args }: Call): number[] => {
+  const isPowerShell = name === 'select-string' || name === 'sls';
+  const given = args.flatMap((arg, at) => ((isPowerShell ? /^-patt/i : /^(?:-[^-]*e|--regexp|--expression)$/).test(arg) ? [at + 1] : []));
+  if (given.length > 0 || args.some(arg => !isPowerShell && /^-[^-]*[ef]|^--(?:reg|f|e)/.test(arg))) return given;
+  return [args.findIndex((arg, at) => !arg.startsWith('-') && !(isPowerShell && /^-(?:path|lit|inc|exc|enc|con)/i.test(args[at - 1] ?? '')))];
+};
+
+/** `-v a:b` names two, and the colon of a drive or an address is none of these. */
+const COLON = /:(?=[\\/~.](?!\/))(?<!(?:^|[^a-z])[a-z]:)/i;
+
+/** The paths in an argument. `isFile`: it can be nothing else. */
+const pathsIn = (arg: string): { path: string; isFile: boolean }[] => {
+  const [, sent] = /^(?:-[\w-]*|[\w.-]+=|--[\w-]+=(?:[\w.-]+=)?)?[@<](.+)$/s.exec(arg) ?? [];
+  if (sent !== undefined) return [{ path: sent.replace(/;.*$/s, ''), isFile: true }];
+  const values = [/^-{0,2}[\w.-]+=(.+)$/s, /^[\w.-]+@(.+)$/s, /^-[a-z]+:(.+)$/is, /^-[a-z]((?:[\\/]|[a-z]:[\\/]).+)$/is].map(pattern => pattern.exec(arg)?.[1]);
+  return [arg.startsWith('-') ? undefined : arg, ...values].filter(path => path !== undefined).map(path => ({ path, isFile: false }));
+};
+
+/** The files it could show, copy or send away. */
+const readBy = (call: Call, judge: Judge): string[] => {
+  const { name, args, input, dialect } = call;
+  if (SHOWS_NO_FILE.has(name) || STARTS_OTHERS.has(name)) return [];
+  const skipped = new Set(PATTERNS.test(name) ? patternsAt(call) : []);
+  const signIns = NO_READING.filter(([program]) => program.test(name)).map(([, option]) => option);
+  const isReader = READS.has(name);
+  const isHome = judge.isOwn('.', call) === 'own';
+  // A word can be anything. After `cd ~/.ssh` it must not count as a file in there.
+  const isPath = (text: string) => !/^\w{2,}:\/\/(?!\/)/.test(text) && (isReader || /^(?:[\\/.~]|[a-z]:[\\/]|file:)/i.test(text) || (isHome && /[\\/]/.test(text)));
+  const paths = args
+    .filter((arg, at) => !skipped.has(at) && !/\n/.test(arg) && !signIns.some(option => option.test(args[at - 1] ?? '')))
+    .flatMap(pathsIn)
+    // Behind the colon is a folder of another computer.
+    .flatMap(({ path, isFile }) => (/^(?:scp|sftp|rsync)$/.test(name) ? [path] : path.split(COLON)).filter(each => isFile || isPath(each)));
+  // `Get-ChildItem … | Get-Content`
+  return dialect === 'powershell' && TAKES_FILES_IN.has(name) ? [...paths, ...(input ?? []).filter(text => !/\n/.test(text))] : paths;
+};
+
+/** One that isn't known here is fine: nobody can say what it does. */
+const judgeProgram = (call: Call, judge: Judge): void => {
+  const { name, file = name, args, dialect } = call;
   if (isUnclear(name)) {
     if (name.includes(FETCHED)) judge.note(true, 'download', null);
     // A name that is put together, with what is usual for deleting.
@@ -573,12 +783,20 @@ export const judgeCall = (call: Call, judge: Judge): void => {
   }
   if (name.includes('::')) return ofDotNet(call, judge);
   const text = args.join(' ');
+  // With a folder it is that file, whatever it is called.
+  if (/[\\/]/.test(file)) runFile(file, call, judge);
   // `sc` is also short for Set-Content.
   const machine = MACHINE.find(([program, rest]) => program.test(name) && rest.test(text));
   if (machine) {
     return judge.note(true, 'machine', `${name} ${text}`.trim());
   }
-  const program = (dialect === 'powershell' && (IN_POWERSHELL.get(name) ?? (name === 'sc' ? content('overwrite') : undefined))) || (dialect === 'cmd' && IN_CMD.get(name)) || PROGRAMS.get(name);
+  const program = (dialect === 'powershell' && (IN_POWERSHELL.get(name) ?? (name === 'sc' ? content('overwrite') : undefined))) || (dialect === 'cmd' && IN_CMD.get(name)) || PROGRAMS.get(name) || PROGRAMS.get(name.replace(/^python[\d.]+$/, 'python3'));
   if (program) return program(call, judge);
-  runFile(name, call, judge);
+  if (!/[\\/]/.test(file)) runFile(file, call, judge);
+};
+
+/** Looks at one program and its arguments. */
+export const judgeCall = (call: Call, judge: Judge): void => {
+  judgeProgram(call, judge);
+  for (const path of readBy(call, judge)) judge.read(path, call);
 };

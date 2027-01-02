@@ -1,0 +1,76 @@
+@use 'styles/variables' as *;
+
+// The rest of the panel around it.
+.wrapper {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-sm;
+  min-width: 0;
+  min-height: 0;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: $space-2xs;
+}
+
+.tabs {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: $space-2xs;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: $radius-md;
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  &.shown {
+    background: $color-selected;
+  }
+}
+
+.choose {
+  min-width: 0;
+  height: $control-height-sm;
+  padding: 0 0 0 $control-inset;
+  border: 0;
+  border-radius: $radius-md;
+  background: transparent;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  .shown & {
+    color: $color-ink;
+    font-weight: $weight-medium;
+  }
+}
+
+.close {
+  flex: none;
+}
+
+.place {
+  flex: none;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}

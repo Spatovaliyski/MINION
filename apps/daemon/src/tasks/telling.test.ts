@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { taskAddress, type Id, type MergePolicy, type MessageRecord, type NewTask, type ProjectConfig, type Sha, type Store } from '@orc/contracts';
+import { roleAddress, REVIEWER_ROLE, taskAddress, type Id, type MergePolicy, type MessageRecord, type NewTask, type ProjectConfig, type Sha, type Store } from '@orc/contracts';
 import { openStore } from '@orc/db';
 import type { Core } from '../core.ts';
 import { createOutcomes } from '../merging/outcomes.ts';
@@ -27,7 +27,7 @@ beforeEach(() => {
   store = openStore(path.join(dir, 'test.db'));
   const core = { store, clock: Date.now, newId: () => `id-${++made}`, log: () => {}, dataDir: dir, platform: {} } as unknown as Core;
   review = createReview(core);
-  tasks = createTasks({ core, runner: { stop: () => false }, git: {}, gates: {}, merging: { review } } as unknown as TasksParts);
+  tasks = createTasks({ core, runner: { stop: () => false }, git: {}, gates: {}, merging: { review }, pictures: { canSeeVideos: () => false } } as unknown as TasksParts);
   project('manual');
 });
 afterEach(() => {
@@ -44,6 +44,8 @@ const project = (mergePolicy: MergePolicy): void =>
 const state = (id: Id) => store.read.task(id)!.state;
 const forWorker = (id: Id): MessageRecord[] => store.read.pendingMessages(P, taskAddress(id));
 const forLead = (): MessageRecord[] => store.read.pendingMessages(P, 'lead');
+/** Changes are read by a reviewer with a session of its own. Reports, and work that changed nothing, are for the Manager. One that nobody waits for any more is dropped before it starts a turn. */
+const forReviewer = (): MessageRecord[] => store.read.pendingMessages(P, roleAddress(REVIEWER_ROLE)).filter(letter => review.fresh.isOpen(store.read, letter));
 const write = (id: Id, body: string, key = `key-${++made}-padding`) => tasks.message({ projectId: P, to: taskAddress(id), taskId: id, key, body, mode: 'queue' });
 const codeOf = (job: () => unknown): string | null => {
   try {
@@ -166,9 +168,10 @@ describe('the Manager', () => {
     return forLead().filter(({ id }) => !before.has(id)).map(({ body, wakes }) => [body, wakes]);
   };
 
-  it('is still woken for a review', () => {
-    const id = submitted();
-    expect(told(() => open(id))).toEqual([[expect.stringContaining('waits for your review'), true]]);
+  it('is woken to read a report, and not for a change, which a reviewer reads', () => {
+    expect(told(() => open(submitted()))).toEqual([]);
+    expect(forReviewer()).toMatchObject([{ wakes: true }]);
+    expect(told(() => void reported())).toEqual([[expect.stringContaining('waits for your review'), true]]);
   });
 
   it('is not woken for what only the owner can decide, and not told to ask about it', () => {
@@ -213,12 +216,14 @@ describe('the Manager', () => {
   });
 
   it('is not asked for a review that is over before it could begin', () => {
-    const [moved, cancelled, kept] = [submitted(), submitted(), submitted()];
-    for (const id of [moved, cancelled, kept]) open(id);
+    const [moved, cancelled, kept] = [submitted(), submitted(), reported()];
+    for (const id of [moved, cancelled]) open(id);
+    expect(forReviewer().map(({ taskId }) => taskId)).toEqual([moved, cancelled]);
     write(moved, 'Make it blue');
     store.tx(w => tasks.cancel(w, cancelled, 'owner', 7));
     const asked = () => forLead().filter(({ body }) => body.includes('waits for your review')).map(({ taskId }) => taskId);
     expect(asked()).toEqual([kept]);
+    expect(forReviewer()).toEqual([]);
 
     // Why it waited is over with the last thing that would have woken it.
     store.tx(w => forLead().filter(({ taskId, wakes }) => wakes && taskId !== kept).forEach(({ idempotencyKey }) => w.withdrawMessage(idempotencyKey)));
@@ -257,21 +262,25 @@ describe('a role that changes sides', () => {
     expect(forLead().at(-1)).toMatchObject({ taskId: id, wakes: true });
   });
 
-  it('moves the review of its task along, once, and without a turn for what the owner has declined', () => {
+  it('moves the review of its task along, once, and has nobody read again what the owner has declined', () => {
     const id = submitted();
     open(id);
-    const requests = () => forLead().filter(({ body }) => body.includes('waits for your review'));
     const pass = () => store.tx(w => review.pass(w, w.task(id)!, 6));
+    pass();
+    expect(forReviewer()).toHaveLength(1);
     reportTo('owner');
     pass();
-    expect(requests()).toEqual([]);
+    expect(forReviewer()).toEqual([]);
 
     const [asked] = store.read.pendingApprovals({ taskId: id });
     void review.decide(undefined)({ params: { id: asked!.id }, query: {}, body: { decision: 'deny', headSha: HEAD } } as never, {} as never);
     reportTo('lead');
     pass();
     pass();
-    expect(requests()).toMatchObject([{ wakes: false, body: expect.stringContaining('The owner has declined this very commit') }]);
+    expect(forReviewer()).toEqual([]);
+    expect(forLead().filter(({ wakes }) => wakes)).toEqual([]);
+    // What the Manager sees of it on its board.
+    expect(store.read.task(id)).toMatchObject({ state: 'review', lastError: 'The merge was declined' });
   });
 });
 
@@ -286,7 +295,7 @@ describe('the owner of a role that reports to them', () => {
 });
 
 describe('who reviews, as the owner chooses', () => {
-  const requests = (id: Id) => forLead().filter(({ taskId, body }) => taskId === id && body.includes('waits for your review'));
+  const requests = (id: Id) => [...forReviewer(), ...forLead().filter(({ body }) => body.includes('waits for your review'))].filter(({ taskId }) => taskId === id);
   const asked = (id: Id) => store.read.pendingApprovals({ taskId: id }).map(({ detail }) => detail.kind === 'merge' && detail.recommendation);
   const inProject = (leadReviews: boolean) => store.tx(w => tasks.chooseReviewer(w, P, leadReviews, 6));
   const forTask = (id: Id, leadReviews: boolean) => store.tx(w => tasks.update(w, id, { leadReviews }, 'owner', 6));

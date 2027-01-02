@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { DIRECT_ROLE, isTaskOver, LEAD_ROLE, newRole, OrcError, takesOver, TEAM_TEMPLATE, type Id, type Ms, type NewTeam, type ProjectPatch, type ProjectView, type Reader, type Role, type Writer } from '@orc/contracts';
+import { AUTONOMY, DIRECT_ROLE, isTaskOver, LEAD_ROLE, newRole, OrcError, takesOver, TEAM_TEMPLATE, type Id, type Ms, type NewTeam, type ProjectPatch, type ProjectView, type Reader, type Role, type Writer } from '@orc/contracts';
 import type { Git } from '@orc/git';
 import type { Core } from '../core.ts';
 import { emitProject, emitRoles, isDecidedHere, need, needMainProject, needProject, startsHere } from '../emit.ts';
@@ -34,7 +34,7 @@ export const rolesWithTasks = (read: Reader, projectId: Id): Set<string> =>
 const isPlainPath = (file: string): boolean =>
   !/^[a-z]:/i.test(file) && file.split(/[\\/]/).every(part => part !== '' && part !== '.' && part !== '..');
 
-export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'inspect' | 'copyCandidates'>, readConfig: ConfigReader, chats: Pick<Lead, 'roleChanged' | 'roleDeleted'>, tasks: Pick<Tasks, 'teamChanged' | 'chooseReviewer'>, appFolder = APP_FOLDER): Projects => {
+export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'inspect' | 'copyCandidates'>, readConfig: ConfigReader, chats: Pick<Lead, 'roleChanged' | 'roleDeleted'>, tasks: Pick<Tasks, 'teamChanged' | 'chooseReviewer' | 'review'>, appFolder = APP_FOLDER): Projects => {
   const locate = createLocate(git, readConfig);
 
   /**
@@ -56,11 +56,14 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
     w.updateProject(projectId, { rules: needProject(w, copyTeamFrom).rules });
   };
 
-  const update = (id: Id, { leadReviews, ...patch }: ProjectPatch): ProjectView => {
+  /** `withReviews`: work in review goes by it at once. Otherwise whoever was asked keeps the question. */
+  const update = (id: Id, { leadReviews, ...patch }: ProjectPatch, withReviews = false): ProjectView => {
     needMainProject(store.read, id);
     return store.tx(w => {
       const at = clock();
-      w.updateProject(id, patch);
+      const save = () => w.updateProject(id, patch);
+      if (withReviews) tasks.review.around(w, id, save, at);
+      else save();
       if (patch.mode === 'direct') makeDirect(w, id, at);
       if (leadReviews !== undefined) tasks.chooseReviewer(w, id, leadReviews, at);
       emitProject(w, id, at);
@@ -158,6 +161,9 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
         if (arrivedAt === 'remote' && body.mergePolicy !== undefined && body.mergePolicy !== 'manual') {
           throw new OrcError('forbidden', 'Only on the PC can you let work be merged without your approval');
         }
+        if (arrivedAt === 'remote' && body.freshReview === true) {
+          throw new OrcError('forbidden', 'Only on the PC can you let a change of lockfiles or test settings be merged without your approval');
+        }
         if (arrivedAt === 'remote' && body.pushPolicy === 'auto') {
           throw new OrcError('forbidden', 'Only on the PC can you let work go online by itself');
         }
@@ -169,6 +175,10 @@ export const createProjects = ({ store, clock, newId }: Core, git: Pick<Git, 'in
         return update(params.id, body);
       },
       setApprovalMode: ({ params, body }) => update(params.id, { approvalMode: body.mode }),
+      setAutonomy: ({ params, body: { level } }, { arrivedAt }) => {
+        if (arrivedAt === 'remote' && level !== 'ask') throw new OrcError('forbidden', 'Only on the PC can you let work go on without you');
+        return update(params.id, AUTONOMY[level], true);
+      },
       setCopyFiles: ({ params, body: { files } }) => {
         const wrong = files.find(file => !isPlainPath(file));
         if (wrong !== undefined) throw new OrcError('invalid', `This is not a path inside the project: ${wrong}`);

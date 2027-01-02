@@ -21,6 +21,7 @@ const setup = ({ canInstall = true, isMac = false, answer = 'later' as RelaunchA
   const parts = {
     workingAgents: vi.fn(async () => agents),
     ask: vi.fn(async () => answer),
+    mayLeave: vi.fn(async () => true),
     tell: vi.fn(),
     prepare: vi.fn(async () => {}),
     onFailed: vi.fn(),
@@ -59,6 +60,19 @@ describe('createUpdates', () => {
     expect(ask).not.toHaveBeenCalled();
     expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(updater.quitAndInstall.mock.invocationCallOrder[0]!);
     expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
+  });
+
+  it('stops nothing while the owner keeps something that is not saved, and can be asked again', async () => {
+    const { updates, updater, found, prepare, mayLeave } = setup();
+    found();
+    mayLeave.mockResolvedValueOnce(false);
+
+    await updates.act();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(updates.state()).toEqual({ step: 'ready', version: '0.3.0' });
+
+    await updates.act();
+    expect(updater.quitAndInstall).toHaveBeenCalledOnce();
   });
 
   it.each([

@@ -55,6 +55,34 @@ const PATHS = [
   /(^|\/)(__tests__|tests?|specs?|e2e)\/(.*\/)?((global|test|vitest|jest)-?)?(setup|teardown)(-?(tests?|files?|env))?\.[cm]?[jt]sx?$/,
 ];
 
+/**
+ * Settings that people change in everyday work, and whose lines show what changes. A fresh review can judge those, see
+ * `check_settings_changed`. Everything else that fits above starts a program itself, takes the place of one, or can't be read well,
+ * so only the owner decides about it. The same file under a gate's own command stays theirs too, unless it can only be a setting.
+ */
+const SETTINGS = [
+  /^(vite|vitest|jest|playwright|cypress|karma|ava|babel|webpack|rollup|rspack|rsbuild|esbuild|tsup|eslint|prettier|stylelint|svelte|next|nuxt|astro|wdio|web-test-runner|stryker)([.-][\w.-]+)?\.(config|conf|workspace)(\.[\w-]+)?\.([cm]?[jt]s|json|ya?ml)$/,
+  /^\.(babelrc|mocharc|nycrc|c8rc|swcrc|eslintrc|prettierrc|stylelintrc|oxlintrc)(\..+)?$/,
+  /^\.(eslint|prettier|stylelint)ignore$/,
+  /^(tsconfig|jsconfig)[\w.-]*\.json$/,
+  /^(turbo|nx|angular|biome)\.jsonc?$/,
+  /^(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|bun\.lock|deno\.lock|go\.(work\.)?sum|packages\.lock\.json)$/,
+  /^(yarn|cargo|poetry|uv|pdm|pipfile|gemfile|composer)\.lock$/,
+  /^(requirements|constraints)[\w.-]*\.txt$|^(gemfile|pipfile|composer\.json)$/,
+  /^\.git(attributes|ignore)$/,
+  /^(\.?pytest\.(ini|toml)|\.flake8|\.?pylintrc|pyrightconfig\.json|tox\.ini|setup\.cfg|pyproject\.toml|\.coveragerc|mypy\.ini|\.?ruff\.toml)$/,
+  /^\.editorconfig$/,
+  /^(package\.json|cargo\.toml|go\.(mod|work))$/,
+];
+const SETUP = [
+  /(^|\/)(vitest|jest)[.-]setup\.[cm]?[jt]sx?$/,
+  /(^|\/)setuptests\.[cm]?[jt]sx?$/,
+  /(^|\/)conftest\.py$/,
+  /(^|\/)(__tests__|tests?|specs?|e2e)\/(.*\/)?((global|test|vitest|jest)-?)?(setup|teardown)(-?(tests?|files?|env))?\.[cm]?[jt]sx?$/,
+];
+/** Inside these, a file with a harmless name belongs to a program. */
+const PROGRAMS = /(^|\/)(node_modules|\.yarn|\.cargo|\.mvn|gradle|buildsrc|addons|\.git|\.husky)(\/|$)/;
+
 /** A release number, never something a shell could run successfully. */
 const RELEASE = String.raw`\d+(?:\.(?:\d+|x|\*)){0,2}(?:[-+][\w.+-]+)?`;
 const BOUND = String.raw`(?:[\^~]|[<>]=?|=)?${RELEASE}`;
@@ -88,10 +116,15 @@ const TOML_FIELD = String.raw`(?:version\s*=\s*${TOML_VERSION}|features\s*=\s*\[
 const TOML_DEPENDENCY = new RegExp(String.raw`^\s*[\w-]+\s*=\s*(?:${TOML_VERSION}|\{\s*${TOML_FIELD}(?:\s*,\s*${TOML_FIELD})*\s*,?\s*\})\s*$`);
 const harmlessCargoLine = (line: string) => /^\s*(#.*|\[(dev-|build-)?dependencies\])?\s*$/.test(line) || TOML_DEPENDENCY.test(line);
 
-export const isGateScript = (
-  name: string,
-  { file, change, unseen, called }: { file: DiffFile; change: FileChanges | undefined; unseen: boolean; called: Called },
-): boolean => {
+interface Judged {
+  file: DiffFile;
+  change: FileChanges | undefined;
+  /** Not all of its changed lines are known. */
+  unseen: boolean;
+  called: Called;
+}
+
+const isGateScript = (name: string, { file, change, unseen, called }: Judged): boolean => {
   const path = name.normalize('NFC').toLowerCase();
   const base = path.slice(path.lastIndexOf('/') + 1);
   if (FILES.some(pattern => pattern.test(base)) || PATHS.some(pattern => pattern.test(path)) || isCalled(path, called)) return true;
@@ -104,4 +137,14 @@ export const isGateScript = (
   // A replaced module can stand in for the code under test or for the test library.
   if (base === 'go.mod' || base === 'go.work') return unseen || (change?.added.some(line => /=>|^\s*replace\b/.test(line)) ?? false);
   return false;
+};
+
+/** Which flag a file of a change gets, if any. What can't be read whole is never a mere setting: nobody could review it. */
+export const gateFlagOf = (name: string, judged: Judged): 'gate_script_changed' | 'check_settings_changed' | null => {
+  if (!isGateScript(name, judged)) return null;
+  const path = name.normalize('NFC').toLowerCase();
+  const base = path.slice(path.lastIndexOf('/') + 1);
+  if (judged.unseen || PROGRAMS.test(path)) return 'gate_script_changed';
+  if (SETTINGS.some(pattern => pattern.test(base))) return 'check_settings_changed';
+  return !isCalled(path, judged.called) && SETUP.some(pattern => pattern.test(path)) ? 'check_settings_changed' : 'gate_script_changed';
 };

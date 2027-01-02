@@ -1,0 +1,23 @@
+@use 'styles/variables' as *;
+
+.now {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-width: 0;
+
+  // The clock right after the words it belongs to.
+  > * {
+    margin-left: 0;
+  }
+}
+
+.what {
+  font-size: $font-md;
+
+  // The mark keeps its colour, which says whose move it is.
+  > span {
+    color: $color-ink;
+    font-weight: $weight-semibold;
+  }
+}

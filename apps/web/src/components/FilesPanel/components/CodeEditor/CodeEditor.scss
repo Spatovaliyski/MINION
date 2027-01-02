@@ -1,0 +1,13 @@
+@use 'styles/variables' as *;
+
+// Inside, only what is inherited applies. The fields of its search have the font of the page.
+.host {
+  --editor-text-font: #{$font-family};
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  // The line numbers stay over what is scrolled sideways, so they need a background, and the rest has the same.
+  background: $color-surface;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+}

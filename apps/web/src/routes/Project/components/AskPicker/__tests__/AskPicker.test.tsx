@@ -88,7 +88,7 @@ describe('AskPicker', () => {
     fireEvent.change(input(), { target: { value: 'What is tested?' } });
     fireEvent.click(screen.getByRole('button', { name: 'composer.send' }));
     await settle();
-    expect(daemon.changes()).toMatchObject([{ call: SEND, body: { to: 'role:tests', body: 'What is tested?', mode: 'queue' } }]);
+    expect(daemon.changes()).toMatchObject([{ call: SEND, body: { to: 'role:tests', body: 'What is tested?', mode: 'now' } }]);
   });
 
   it('should take unsent text along, but never over other unsent text', async () => {

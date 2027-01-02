@@ -25,7 +25,11 @@ const good = standIn(
    process.send({ type: 'ready', port: 4400 });`,
 );
 
-const start = (entry: string, onCrash = vi.fn()) => startDaemon({ node: process.execPath, entry, env: process.env, onCrash, stopTimeoutMs: 2_000 });
+const page = { address: 'http://localhost:1/', title: 'Shop', text: '', errors: [], picture: 'AAAA' };
+const onLook = vi.fn(async () => page);
+const seen = { sheets: [], isLabelled: true, everyMs: 33, untilMs: 5 };
+const onWatch = vi.fn(async () => seen);
+const start = (entry: string, onCrash = vi.fn()) => startDaemon({ node: process.execPath, entry, env: process.env, onCrash, onLook, onWatch, stopTimeoutMs: 2_000 });
 
 describe('startDaemon', () => {
   it('asks for links and working agents, and stops it without calling that a crash', async () => {
@@ -38,6 +42,37 @@ describe('startDaemon', () => {
     await daemon.stop();
     await expect(daemon.workingAgents()).rejects.toThrow('not running');
     expect(onCrash).not.toHaveBeenCalled();
+  });
+
+  it('looks at a page for an agent, and takes that for no sign that it is ready', async () => {
+    const entry = standIn(
+      'looks',
+      `process.send({ type: 'look', id: 7, address: 'http://localhost:1/', isNarrow: true, ownPorts: [4317] });
+       process.on('message', message => {
+         if (message.type === 'looked') process.send({ type: 'ready', port: message.id === 7 && message.page.title === 'Shop' ? 4401 : 1 });
+         if (message.type === 'stop') process.exit(0);
+       });`,
+    );
+    const daemon = await start(entry);
+    expect(daemon.port).toBe(4401);
+    expect(onLook).toHaveBeenCalledWith({ type: 'look', address: 'http://localhost:1/', isNarrow: true, ownPorts: [4317] });
+    await daemon.stop();
+  });
+
+  it('looks into a video for an agent', async () => {
+    const wanted = { file: 'a', type: 'video/mp4', fromMs: 0, toMs: 5, moments: 9 };
+    const entry = standIn(
+      'watches',
+      `process.send({ type: 'watch', id: 8, wanted: ${JSON.stringify(wanted)} });
+       process.on('message', message => {
+         if (message.type === 'watched') process.send({ type: 'ready', port: message.id === 8 && message.seen.everyMs === 33 ? 4402 : 1 });
+         if (message.type === 'stop') process.exit(0);
+       });`,
+    );
+    const daemon = await start(entry);
+    expect(daemon.port).toBe(4402);
+    expect(onWatch).toHaveBeenCalledWith(wanted);
+    await daemon.stop();
   });
 
   it('passes on why it could not start', async () => {
@@ -62,7 +97,7 @@ describe('startDaemon', () => {
 
   it('ends one that ignores the request to stop', async () => {
     const entry = standIn('deaf', `process.send({ type: 'ready', port: 1 }); setInterval(() => {}, 1000); process.on('message', () => {});`);
-    const daemon = await startDaemon({ node: process.execPath, entry, env: process.env, onCrash: vi.fn(), stopTimeoutMs: 100 });
+    const daemon = await startDaemon({ node: process.execPath, entry, env: process.env, onCrash: vi.fn(), onLook, onWatch, stopTimeoutMs: 100 });
 
     await daemon.stop();
   });

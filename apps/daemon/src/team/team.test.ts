@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AUTO_EFFORT, AUTO_MODEL, type ModelInfo } from '@orc/contracts';
+import { AUTO_EFFORT, AUTO_MODEL, DECIDES_MS, type ModelInfo } from '@orc/contracts';
 import { demoScripts, sampleModels } from '@orc/provider-fake';
 import { runGit } from '../testing/git.ts';
 import { newKey, testPlatform, waitFor } from '../testing/bench.ts';
@@ -311,6 +311,81 @@ describe('tools', () => {
     await bench.inState(id, 'review');
     expect(bench.prompts(/The Manager wrote:\n> Blue/)).toHaveLength(1);
     expect(bench.app.store.read.activeHolds({ projectId: bench.projectId }, Date.now())).toEqual([]);
+  });
+
+  it('has a worker read its changed task before its work is checked, and counts what the tools gave', async () => {
+    let round = 0;
+    const changed = Promise.withResolvers<void>();
+    bench = await startTeam([
+      manager(...idle),
+      worker({
+        type: 'next',
+        steps: async () => {
+          if (++round === 1) await changed.promise;
+          return [write('a.txt', `Round ${round}\n`), { type: 'mcp', tool: 'get_task', input: {}, required: true }, submit(`Round ${round}`)];
+        },
+      }),
+    ]);
+    const id = await bench.addTask();
+    await waitFor('its first turn', () => round === 1);
+    await bench.browser.call('sendMessage', { params: { id: bench.projectId }, body: { idempotencyKey: newKey(), to: 'lead', body: 'Hello', mode: 'queue' } });
+    expect(await bench.call(await lead(), 'update_task', { taskId: id, brief: 'Do it in green' })).toMatchObject({ ok: true });
+    // A conversation that has not begun yet takes the new text from the task.
+    const isTold = bench.app.store.read.pendingMessages(bench.projectId, `task:${id}`).length > 0;
+    changed.resolve();
+    await bench.inState(id, 'review');
+    const causes = bench.events('task.state').flatMap(({ payload }) => ((payload as { taskId: string }).taskId === id ? [(payload as { cause: string }).cause] : []));
+    expect(isTold).toBe(true);
+    expect(causes.filter(cause => cause.startsWith('submitted'))).toEqual(['submitted_unread', 'submitted']);
+    // The reviewer reads the task as it is now, too.
+    expect(bench.prompts(/Do it in green/).filter(prompt => !prompt.includes('Judge the change of task'))).toHaveLength(1);
+
+    const turn = bench.app.store.read.lastTurn(bench.app.store.read.taskView(id)!.sessionId!)!;
+    expect(turn.toolUse).toMatchObject({ get_task: { calls: 1, chars: expect.any(Number) }, submit_result: { calls: 1 } });
+    expect(turn.toolUse.get_task!.chars).toBeGreaterThan(100);
+    expect(turn.firstOutputAt).toBeGreaterThanOrEqual(turn.startedAt);
+  });
+
+  it('lets the Manager send a stopped task back twice, with the owner away, and not a third time', async () => {
+    bench = await startTeam([manager(...idle), worker(say('I am done.'))]);
+    const id = await bench.addTask();
+    const answers = [];
+    for (let round = 0; round < 3; round += 1) {
+      await bench.inState(id, 'needs_owner');
+      await bench.until('the word about it', () => bench.events('task.state').filter(({ payload }) => (payload as { to: string }).to === 'needs_owner').length > round);
+      answers.push(await bench.call(await lead(), 'request_changes', { taskId: id, feedback: `Try ${round}: submit it` }));
+    }
+    expect(answers).toMatchObject([{ ok: true, value: { state: 'ready' } }, { ok: true, value: { note: expect.stringContaining('no more') } }, { ok: false, value: expect.stringContaining('only the owner') }]);
+    expect(bench.task(id).state).toBe('needs_owner');
+    for (const round of [0, 1]) expect(bench.prompts(new RegExp(`Try ${round}: submit it`)).length).toBeGreaterThan(0);
+    expect(bench.prompts(/stopped\. You can have it go on: call request_changes/).length).toBeGreaterThan(0);
+  });
+
+  it.each(['late', 'paused'] as const)('shows the owner a question when the Manager is %s, and the first answer counts', async why => {
+    let asked = false;
+    bench = await startTeam([
+      manager(...idle),
+      worker({ type: 'next', steps: () => (asked ? [write('done.txt'), submit()] : ((asked = true), [{ type: 'mcp', tool: 'ask_lead', input: { question: 'Which colour?' }, required: true }])) }),
+    ]);
+    const { read } = bench.app.store;
+    const id = await bench.addTask();
+    const question = await waitFor('the question', () => read.openQuestions({ projectId: bench.projectId })[0]);
+    await waitFor('the end of its turn', () => bench.task(id).state === 'ready');
+    const session = await lead();
+    if (why === 'late') bench.pass(DECIDES_MS + 1000);
+    else {
+      bench.app.store.tx(w => {
+        w.updateProject(bench.projectId, { leadPausedReason: 'Three turns in a row' });
+        w.emit({ type: 'lead.paused', payload: { projectId: bench.projectId, reason: 'Three turns in a row' }, projectId: bench.projectId, at: Date.now() });
+      });
+    }
+    await waitFor('the owner to see it', () => read.question(question.id)?.audience === 'owner');
+    expect(read.activeHolds({ projectId: bench.projectId }, Date.now())).toMatchObject([{ taskId: id, kind: 'owner_question' }]);
+
+    if (why === 'late') expect(await bench.call(session, 'answer_worker', { questionId: question.id, answer: 'Blue' })).toMatchObject({ ok: true });
+    else await bench.browser.call('answerQuestion', { params: { id: question.id }, body: { answer: 'Red' } });
+    expect((await bench.browser.ask('answerQuestion', { params: { id: question.id }, body: { answer: 'Green' } })).status).not.toBe(200);
+    await bench.inState(id, 'review');
   });
 
   it('approves only the commit that is there, more than once, and sends work back at most twice', async () => {

@@ -141,7 +141,7 @@ progress::-moz-progress-bar {
     background-color $duration-slow $ease-out;
 }
 
-// Nothing moves where the system asks for that. New motion needs no rule of its own, unless it
+// Nothing moves where the system asks for that, or the owner does in the settings, see `utils/motion.ts`. New motion needs no rule of its own, unless it
 // is on a pseudo-element that `*` doesn't reach.
 @mixin still {
   animation-duration: 0.01ms !important;
@@ -177,13 +177,15 @@ dialog,
   -webkit-app-region: no-drag;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@mixin all-still {
+  &,
   *,
   *::before,
   *::after {
     @include still;
   }
 
+  // One rule each, because a browser drops a list it half knows.
   ::backdrop {
     @include still;
   }
@@ -203,4 +205,14 @@ dialog,
   ::-moz-progress-bar {
     @include still;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='on']) {
+    @include all-still;
+  }
+}
+
+:root[data-motion='off'] {
+  @include all-still;
 }

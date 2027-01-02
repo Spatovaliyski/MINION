@@ -94,6 +94,77 @@ describe('OwnerDock', () => {
     expect(screen.queryByRole('button', { name: 'needs.next' })).toBeNull();
   });
 
+  describe('several questions', () => {
+    const SEND_ALL = 'POST /api/projects/p1/answers';
+    const bundled = (answered = ['q1', 'q2']) => setup([first, second], { [SEND_ALL]: { answered } });
+    const sendAll = () => button('needs.send_answers');
+
+    it('should keep each answer, go on with the next question and send all of them at once', async () => {
+      const { daemon } = await bundled();
+      expect(screen.getByText('needs.bundle')).toBeTruthy();
+      expect(sendAll().disabled).toBe(true);
+
+      fireEvent.click(button('Postgres'));
+      await settle();
+      expect(daemon.changes()).toEqual([]);
+      expect(within(card()).getByText('Which colours?')).toBeTruthy();
+      expect(document.activeElement).toBe(card());
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'B Blue' }));
+      fireEvent.click(button(/needs\.keep_answer/));
+      expect(button('needs.kept').disabled).toBe(true);
+      expect(document.activeElement).toBe(sendAll());
+      fireEvent.click(sendAll());
+      await settle();
+      expect(daemon.changes()).toEqual([
+        { call: SEND_ALL, body: { answers: [{ questionId: 'q1', given: { chosen: ['Postgres'] } }, { questionId: 'q2', given: { chosen: ['Blue'] } }] } },
+      ]);
+      expect(window.sessionStorage.getItem('answer/q1') ?? null).toBeNull();
+    });
+
+    it('should show what is kept, and let it be changed or taken back', async () => {
+      await bundled();
+      fireEvent.click(button('Postgres'));
+      fireEvent.click(button('needs.previous'));
+      expect(button('Postgres').getAttribute('aria-pressed')).toBe('true');
+      expect(sendAll().disabled).toBe(false);
+
+      fireEvent.click(button('Postgres'));
+      expect(sendAll().disabled).toBe(true);
+    });
+
+    it('should never send a ticked answer that was changed and not kept again', async () => {
+      const { daemon } = await bundled();
+      fireEvent.click(button('needs.next'));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'B Blue' }));
+      fireEvent.click(button(/needs\.next_question/));
+      fireEvent.click(button('needs.next'));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'A Red' }));
+
+      expect(sendAll().disabled).toBe(true);
+      expect(daemon.changes()).toEqual([]);
+    });
+
+    it('should keep the answers when sending fails', async () => {
+      const { daemon } = await setup([first, second], { [SEND_ALL]: failWith('internal') });
+      fireEvent.click(button('Postgres'));
+      fireEvent.click(sendAll());
+      await settle();
+      expect(daemon.changes()).toHaveLength(1);
+      expect(sendAll().disabled).toBe(false);
+    });
+
+    it('should say when one of them had an answer already', async () => {
+      await bundled(['q2']);
+      fireEvent.click(button('Postgres'));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'B Blue' }));
+      fireEvent.click(button(/needs\.keep_answer/));
+      fireEvent.click(sendAll());
+      await settle();
+      expect(screen.getByText('needs.some_answered_elsewhere')).toBeTruthy();
+    });
+  });
+
   it('should name the worker that asks', async () => {
     await setup([question({ askedBy: 'task:t1' })]);
 

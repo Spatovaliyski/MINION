@@ -28,8 +28,8 @@ const atWork = async (find: () => { id: Id } | null): Promise<Id> => {
   return id;
 };
 
-/** Of a project, and allowed wherever it is decided about. */
-const HARMLESS: ReadonlySet<RouteName> = new Set<RouteName>(['openProject', 'addProject', 'checkFolder', 'interruptSession']);
+/** Of a project, and allowed wherever it is decided about. A terminal is the owner's own hand in a folder of this PC. */
+const HARMLESS: ReadonlySet<RouteName> = new Set<RouteName>(['openProject', 'openTerminal', 'addProject', 'checkFolder', 'interruptSession', 'discardVideo']);
 /** They change who decides or who helps, and bring rules of their own. */
 const OF_OTHER_COMPUTERS: ReadonlySet<RouteName> = new Set<RouteName>(['setProjectMachines', 'continueHere', 'proposeHandover', 'recoverMain', 'chooseMain']);
 
@@ -44,7 +44,7 @@ describe('a project that another computer decides about', () => {
       w.createSession({ id: 'chat', projectId, taskId: null, role: 'frontend', accountId: CLAUDE, title: 'Chat', createdAt: now });
       w.startTurn({ id: 'turn', sessionId: 'chat', prompt: 'x', startedAt: now, messageIds: [] });
       w.createMessage({ id: 'message', idempotencyKey: newKey(), projectId, taskId, sessionId: null, sender: 'owner', recipient: `task:${taskId}`, body: 'Hi', badge: null, source: null, wakes: true, createdAt: now });
-      w.createNote({ id: 'note', projectId, text: 'Note', author: { by: 'owner' }, pinned: false, approved: true, createdAt: now, updatedAt: now });
+      w.createNote({ id: 'note', projectId, text: 'Note', author: { by: 'owner' }, pinned: false, approved: true, createdAt: now, updatedAt: now, files: [], isOutdated: false, usedAt: now, retiredAt: null });
       w.createHold({ id: 'hold', projectId, taskId, questionId: null, kind: 'owner_paused', createdBy: 'owner', reason: '', expiresAt: null, createdAt: now });
       w.createQuestion({ id: 'question', projectId, sessionId: 'chat', turnId: 'turn', audience: 'owner', askedBy: 'role:frontend', body: 'Which?', options: [], createdAt: now });
       for (const [id, detail] of [
@@ -61,9 +61,12 @@ describe('a project that another computer decides about', () => {
       replaceTeam: [{ params: project, body: { team: TEAM_TEMPLATE.map(({ name, title, access, instructions }) => ({ name, title, access, instructions })) } }],
       updateProject: [{ params: project, body: { name: 'Other' } }],
       setApprovalMode: [{ params: project, body: { mode: 'full' } }],
+      setAutonomy: [{ params: project, body: { level: 'own' } }],
       setCopyFiles: [{ params: project, body: { files: ['.env'] } }],
       saveRules: [{ params: project, body: { rules: 'Other rules' } }],
       removeProject: [{ params: project }],
+      // With a hash that would otherwise be answered with `stale`.
+      saveFile: [{ params: project, body: { path: 'README.md', text: 'Changed', hash: '0'.repeat(64) } }, { params: project, body: { taskId, path: 'README.md', text: 'Changed', hash: '0'.repeat(64) } }],
       push: [{ params: project, body: { headSha: SHA, fromSha: null, remote } }],
       saveRole: [{ params: { ...project, name: 'backend' }, body: role }],
       deleteRole: [{ params: { ...project, name: 'backend' } }],
@@ -79,11 +82,13 @@ describe('a project that another computer decides about', () => {
       newRoleSession: [{ params: { ...project, name: 'frontend' } }],
       updateSession: [{ params: { id: 'chat' }, body: { title: 'Changed' } }],
       answerQuestion: [{ params: { id: 'question' }, body: { answer: 'This' } }],
+      answerQuestions: [{ params: project, body: { answers: [{ questionId: 'question', given: { answer: 'This' } }] } }],
       createTask: [{ params: project, body: { title: 'T', brief: 'B', acceptance: 'A', role: 'backend' } }],
-      updateTask: [{ params: { id: taskId }, body: { priority: 3 } }],
+      updateTask: [{ priority: 3 }, { backlog: true }].map(body => ({ params: { id: taskId }, body })),
+      clearTasks: [{ params: project, body: { cleared: true } }],
       taskAction: [
         { action: 'approve_merge', headSha: SHA }, { action: 'allow_push', allowed: true }, { action: 'accept_report', reportId: 'x' }, { action: 'request_changes', message: 'x' },
-        { action: 'resolve' }, { action: 'close' }, { action: 'cancel' }, { action: 'discard_worktree' }, { action: 'retry_merge' },
+        { action: 'resolve' }, { action: 'close' }, { action: 'cancel' }, { action: 'discard_worktree' }, { action: 'retry_merge' }, { action: 'take_back' },
       ].map(body => ({ params: { id: taskId }, body })),
       createHold: [{ body: { kind: 'owner_paused', projectId } }],
       releaseHold: [{ params: { id: 'hold' } }],
@@ -111,6 +116,7 @@ describe('a project that another computer decides about', () => {
       ['getProject', { params: project }], ['snapshot', { params: project }], ['projectConfig', { params: project }], ['projectUsage', { params: project }], ['listRoles', { params: project }],
       ['listSessions', { params: project, query: { archived: false } }], ['timeline', { params: { id: 'chat' }, query: {} }], ['getTask', { params: { id: taskId } }],
       ['listNotes', { query: { projectId } }], ['searchProject', { params: project, query: { q: 'test' } }], ['listCommandRules', { params: project }], ['getPush', { params: project }],
+      ['projectFiles', { params: project, query: {} }], ['projectFile', { params: project, query: { path: 'README.md' } }], ['projectSymbol', { params: project, query: { name: 'x' } }],
     ] as const) expect([name, (await browser.ask(name, input as never)).status]).toEqual([name, 200]);
     // Notes for all projects are this computer's own.
     expect((await browser.ask('createNote', { body: { projectId: null, text: 'For all' } })).status).toBe(200);

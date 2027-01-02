@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { errorKindSchema, idSchema, msSchema, shaSchema, taskStateSchema, turnOutcomeSchema, approvalStatusSchema } from './common.ts';
 import { approvalViewSchema, leadPartSchema } from './approval.ts';
 import { deviceViewSchema } from './access.ts';
+import { turnActivitySchema } from './activity.ts';
 import { quotaReadingSchema } from './quota.ts';
 import { brainStatusSchema } from './brain.ts';
 import { pictureViewSchema } from './pictures.ts';
@@ -16,6 +17,7 @@ import {
   accountViewSchema,
   gateRunViewSchema,
   holdViewSchema,
+  messagePassedSchema,
   messageViewSchema,
   projectViewSchema,
   questionViewSchema,
@@ -47,6 +49,8 @@ const taskEventTypeSchema = z.enum([
   'reported',
   'report_accepted',
   'owner_answered',
+  'lead_freed',
+  'taken_back',
   'cancelled',
   'nothing_changed',
   'closed',
@@ -140,6 +144,7 @@ export const eventSchemas = {
     setup: turnSetupSchema.optional(),
   }),
   'turn.text': turnTextSchema,
+  /** A step. With the name `SHOWN_PICTURE` it is a picture that the agent put into its message, and `summary` says what it shows. */
   'turn.tool': z.object({
     turnId: idSchema,
     callId: z.string(),
@@ -149,7 +154,11 @@ export const eventSchemas = {
     ok: z.boolean().optional(),
     /** The copy of the picture that the agent looked at. It can be gone by now. */
     picture: pictureViewSchema.optional(),
+    /** `toolOutput` has the end of what it printed. */
+    hasOutput: z.literal(true).optional(),
   }),
+  /** Holds until the turn writes, uses a tool or does something else. Deleted some time after the turn. */
+  'turn.activity': z.object({ turnId: idSchema, activity: turnActivitySchema }),
   'turn.ended': z.object({
     turnId: idSchema,
     sessionId: idSchema,
@@ -163,8 +172,8 @@ export const eventSchemas = {
   'message.created': z.object({ message: messageViewSchema }),
   /** The owner changed one that no agent has read. */
   'message.updated': z.object({ message: messageViewSchema }),
-  /** `turnId` null: returned to the inbox, because the turn that read them didn't end ok. */
-  'message.delivered': z.object({ messageIds: z.array(idSchema), turnId: idSchema.nullable() }),
+  /** `turnId` null: returned to the inbox, because the turn that read them didn't end ok. `passed`: as in the view, for one that came during the turn. */
+  'message.delivered': z.object({ messageIds: z.array(idSchema), turnId: idSchema.nullable(), passed: messagePassedSchema.optional() }),
   'question.created': z.object({ question: questionViewSchema }),
   'question.answered': z.object({ question: questionViewSchema }),
   'hold.created': z.object({ hold: holdViewSchema }),

@@ -31,21 +31,22 @@ afterEach(() => {
 describe('Board', () => {
   it('should show each task with its role, account and what happens', async () => {
     await open({
-      tasks: [task({ role: 'developer', state: 'running', sessionId: 's2', accountId: 'a1', progressNote: 'Writes the form', correctivePasses: 1, dependsOn: ['t0'] }), task({ id: 't0', title: 'Schema', state: 'merged' })],
-      sessions: [session({ id: 's2', taskId: 't1', runningTurn: { id: 'x', startedAt: T0 } })],
+      tasks: [task({ role: 'developer', state: 'running', sessionId: 's2', accountId: 'a1', correctivePasses: 1, dependsOn: ['t0'] }), task({ id: 't0', title: 'Schema', state: 'merged' })],
+      sessions: [session({ id: 's2', taskId: 't1', runningTurn: { id: 'x', startedAt: T0 }, todo: { turnId: 'x', steps: [{ text: 'Writes the form', state: 'doing' }] } })],
     });
 
     const card = screen.getByRole('link', { name: 'Build the login form' }).closest('article')!;
     expect(card.textContent).toContain('Developer');
     expect(card.textContent).toContain('Codex Work');
-    expect(card.textContent).toContain('Writes the form');
+    expect(card.textContent).toContain('todo.line');
     expect(card.textContent).toContain('board.working_for');
     expect(card.textContent).toContain('board.sent_back');
-    expect(card.textContent).toContain('board.depends');
+    // What it built on is done, so there is nothing to know about it.
+    expect(card.textContent).not.toContain('board.depends');
     expect(card.textContent).toContain('task.status.working');
     expect(region('working').contains(card)).toBe(true);
     expect(screen.getByText('board.subtitle_workers')).toBeTruthy();
-    // Only a card that waits for the owner has a button.
+    // Nothing can be done with one at work, here or anywhere else on the board.
     expect(within(card).queryByRole('button')).toBeNull();
   });
 
@@ -134,18 +135,109 @@ describe('Board', () => {
     expect(card.textContent).not.toContain('Codex Work');
   });
 
-  it('should say what the review lane is for only while the Manager reviews', async () => {
+  it('should say what the checking lane is for only while the Manager reviews', async () => {
     await open({ tasks: [task()] });
-    expect(within(region('review')).getByText('board.review_empty')).toBeTruthy();
+    expect(within(region('checking')).getByText('board.checking_empty')).toBeTruthy();
 
     cleanup();
     await open({ project: project({ leadReviews: false }), tasks: [task()] });
-    expect(screen.queryByText('board.review_empty')).toBeNull();
+    expect(screen.queryByText('board.checking_empty')).toBeNull();
   });
 
-  it('should have a "Needs you" column only while something is in it', async () => {
+  it('should have work under review in the same column as its checks', async () => {
+    await open({ tasks: [task({ state: 'review' }), task({ id: 't2', title: 'Form', state: 'verifying' })] });
+
+    const card = within(region('checking')).getByRole('link', { name: 'Build the login form' }).closest('article')!;
+    expect(card.textContent).toContain('task.status.review');
+    expect(within(region('checking')).getByRole('link', { name: 'Form' })).toBeTruthy();
+  });
+
+  describe('the backlog', () => {
+    const PATCH = 'PATCH /api/tasks/t1';
+    const pressMenu = async (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'board.card.menu' }));
+      fireEvent.click(screen.getByRole('menuitem', { name }));
+      await settle();
+    };
+
+    it('should be there only while something is in it, and a task goes there from its menu', async () => {
+      const { daemon } = await open({ tasks: [task({ state: 'ready' })] }, { [PATCH]: task({ state: 'ready', backlog: true }) });
+      expect(screen.queryByText('board.column.backlog')).toBeNull();
+
+      await pressMenu('board.card.to_backlog');
+      expect(daemon.changes()).toEqual([{ call: PATCH, body: { backlog: true } }]);
+      act(() => daemon.sendEvents(event(11, 'task.updated', { task: task({ state: 'ready', backlog: true }) })));
+      await settle();
+      expect(within(region('backlog')).getByRole('link', { name: 'Build the login form' })).toBeTruthy();
+    });
+
+    it('should start a task from its card', async () => {
+      const { daemon } = await open({ tasks: [task({ state: 'ready', backlog: true })] }, { [PATCH]: task({ state: 'ready' }) });
+      fireEvent.click(within(region('backlog')).getByRole('button', { name: 'board.start' }));
+      await settle();
+      expect(daemon.changes()).toEqual([{ call: PATCH, body: { backlog: false } }]);
+    });
+
+    it('should take a card that is dragged there, and show the empty column for that', async () => {
+      const { daemon } = await open({ tasks: [task({ state: 'ready' }), task({ id: 't2', title: 'Form', state: 'running' })] }, { [PATCH]: task({ state: 'ready', backlog: true }) });
+      const row = (name: string) => screen.getByRole('link', { name }).closest('li')!;
+      const dataTransfer = { setData: vi.fn() };
+      expect(row('Form').draggable).toBe(false);
+
+      fireEvent.dragStart(row('Build the login form'), { dataTransfer });
+      await screen.findByText('board.drop');
+      fireEvent.drop(region('backlog'), { dataTransfer });
+      await settle();
+      expect(daemon.changes()).toEqual([{ call: PATCH, body: { backlog: true } }]);
+      expect(screen.queryByText('board.drop')).toBeNull();
+    });
+
+    it('should add a new task there', async () => {
+      const { daemon } = await open({}, { 'POST /api/projects/p1/tasks': task({ id: 't2' }) });
+      fireEvent.click(screen.getAllByRole('button', { name: 'board.new.open' })[0]!);
+      const dialog = within(screen.getByRole('dialog'));
+      fireEvent.change(dialog.getByLabelText('board.new.brief'), { target: { value: 'Some day' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'board.new.park' }));
+      await settle();
+      expect(daemon.changes().at(-1)!.body).toMatchObject({ title: 'Some day', backlog: true });
+      expect(screen.getByText('board.new.parked')).toBeTruthy();
+    });
+  });
+
+  describe('finished tasks', () => {
+    const CLEAR = 'POST /api/projects/p1/tasks/clear';
+
+    it('should leave the board all at once, or one at a time', async () => {
+      const { daemon } = await open({ tasks: [task({ state: 'merged' })] }, { [CLEAR]: { count: 1 } });
+      fireEvent.click(screen.getByRole('button', { name: 'board.clear_label' }));
+      await settle();
+      expect(screen.getByText('board.cleared')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'board.card.menu' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'board.card.clear' }));
+      await settle();
+      expect(daemon.changes()).toEqual([
+        { call: CLEAR, body: { cleared: true } },
+        { call: CLEAR, body: { cleared: true, taskIds: ['t1'] } },
+      ]);
+    });
+
+    it('should be found again behind a button, and can come back', async () => {
+      const { daemon } = await open({ tasks: [task({ state: 'merged', clearedAt: T0 })] }, { [CLEAR]: { count: 1 } });
+      expect(screen.queryByRole('link', { name: 'Build the login form' })).toBeNull();
+      // Nothing is left to clear.
+      expect(screen.queryByRole('button', { name: 'board.clear_label' })).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'board.show_cleared' }));
+      fireEvent.click(screen.getByRole('button', { name: 'board.card.menu' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'board.card.unclear' }));
+      await settle();
+      expect(daemon.changes()).toEqual([{ call: CLEAR, body: { cleared: false, taskIds: ['t1'] } }]);
+    });
+  });
+
+  it('should always have a "Needs you" column, so that the others stay in place', async () => {
     const { daemon } = await open({ tasks: [task()] });
-    expect(region('needs_you')).toBeUndefined();
+    expect(within(region('needs_you')).getByText('board.needs_you_empty')).toBeTruthy();
 
     act(() => daemon.sendEvents(event(11, 'question.created', { question: question() })));
     await settle();
@@ -174,7 +266,8 @@ describe('Board', () => {
     const card = within(region('done')).getByRole('link', { name: 'Schema' }).closest('article')!;
     expect(card.textContent).toContain('board.line.closed');
     expect(card.textContent).not.toContain('board.line.merged');
-    expect(screen.getByRole('link', { name: 'Form' }).closest('article')!.textContent).toContain('board.depends');
+    // A closed one holds nothing up.
+    expect(screen.getByRole('link', { name: 'Form' }).closest('article')!.textContent).not.toContain('board.depends');
 
     fireEvent.click(screen.getByRole('button', { name: 'board.new.open' }));
     expect(within(screen.getByRole('dialog')).queryByRole('checkbox', { name: 'Schema' })).toBeNull();
@@ -506,7 +599,7 @@ describe('Needs you', () => {
     await settle();
 
     expect(router.state.location.search).toBe('?task=t1');
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(within(screen.getByRole('dialog')).getByText('Do it')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(screen.getByRole('complementary', { name: 'workspace.panel' })).getByText('Do it')).toBeTruthy();
   });
 });

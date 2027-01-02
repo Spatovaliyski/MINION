@@ -3,6 +3,7 @@ import {
   accountKeyText,
   AUTO_MODEL,
   DIRECT_ROLE,
+  REVIEWER_ROLE,
   LEAD_ROLE,
   MESSAGE_BATCH_MS,
   modelFor,
@@ -45,7 +46,7 @@ export const groupBy = <T, K>(rows: Iterable<T>, keyOf: (row: T) => K): Map<K, T
   return groups;
 };
 
-type InboxRow = Omit<Inbox, 'wakeAt'> & { oldestWaking: Ms | null; oldestOwner: Ms | null; oldestRequest: Ms | null; notBefore: Ms | null };
+type InboxRow = Omit<Inbox, 'wakeAt'> & { oldestWaking: Ms | null; oldestPrompt: Ms | null; oldestRequest: Ms | null; notBefore: Ms | null };
 /** `notBefore`: the back-off of the lead or of a role's conversation. A task has its own. */
 export type WaitingInbox = Inbox & Pick<InboxRow, 'oldestWaking' | 'notBefore'>;
 
@@ -55,7 +56,7 @@ export const readInboxes = (sql: Sql): WaitingInbox[] =>
     .all<InboxRow>(
       `SELECT m.project_id AS projectId, m.recipient, count(*) AS count,
          min(CASE WHEN m.wakes = 1 THEN m.created_at END) AS oldestWaking,
-         min(CASE WHEN m.wakes = 1 AND m.sender = 'owner' THEN m.created_at END) AS oldestOwner,
+         min(CASE WHEN m.wakes = 1 AND (m.sender = 'owner' OR m.recipient = @reviewer) THEN m.created_at END) AS oldestPrompt,
          min(CASE WHEN m.wakes = 1 AND m.idempotency_key LIKE @request THEN m.created_at END) AS oldestRequest,
          CASE WHEN m.recipient = 'lead' THEN p.lead_not_before ELSE c.not_before END AS notBefore
        FROM messages m JOIN projects p ON p.id = m.project_id
@@ -63,11 +64,12 @@ export const readInboxes = (sql: Sql): WaitingInbox[] =>
        WHERE m.delivered_turn IS NULL AND m.recipient <> 'owner' AND p.archived_at IS NULL
        GROUP BY m.project_id, m.recipient
        ORDER BY min(m.created_at), min(m.rowid)`,
-      { request: `${REQUEST_KEY}%` },
+      // Each change is reviewed by itself, so there is nothing to collect.
+      { request: `${REQUEST_KEY}%`, reviewer: `role:${REVIEWER_ROLE}` },
     )
-    .map(({ oldestOwner, oldestRequest, ...row }) => {
+    .map(({ oldestPrompt, oldestRequest, ...row }) => {
       let wakeAt =
-        row.oldestWaking === null ? null : Math.min(row.oldestWaking + MESSAGE_BATCH_MS, oldestOwner ?? Infinity, oldestRequest === null ? Infinity : oldestRequest + REQUEST_BATCH_MS);
+        row.oldestWaking === null ? null : Math.min(row.oldestWaking + MESSAGE_BATCH_MS, oldestPrompt ?? Infinity, oldestRequest === null ? Infinity : oldestRequest + REQUEST_BATCH_MS);
       if (wakeAt !== null) wakeAt = Math.max(wakeAt, row.notBefore ?? 0);
       return { ...row, wakeAt };
     });
@@ -304,8 +306,8 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
   const tasks = sources.readyTasks();
   const holds = groupBy(sources.activeHolds(now), hold => hold.taskId ?? hold.projectId);
   const deps = groupBy(
-    sql.all<{ taskId: Id; id: Id; title: string; state: TaskState }>(
-      `SELECT d.task_id AS taskId, t.id, t.title, t.state FROM task_deps d JOIN tasks t ON t.id = d.depends_on
+    sql.all<{ taskId: Id; id: Id; title: string; state: TaskState; backlog: 0 | 1 }>(
+      `SELECT d.task_id AS taskId, t.id, t.title, t.state, t.backlog FROM task_deps d JOIN tasks t ON t.id = d.depends_on
        WHERE d.task_id IN (SELECT value FROM json_each(@ids)) AND t.state NOT IN ('merged','accepted','closed') ORDER BY d.rowid`,
       { ids: jsonList(tasks.map(task => task.id)) },
     ),
@@ -357,7 +359,8 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
       pausedReason: adviser === null ? project.leadPausedReason : (paused.get(key) ?? null),
       isOff: roles.get(key)?.active === 0,
       boundAccountId: bound(chat?.accountId ?? null),
-      bindings: bindingsOf(project.id, role, null),
+      // The fresh review has none of its own.
+      bindings: bindingsOf(project.id, role === REVIEWER_ROLE ? LEAD_ROLE : role, null),
       holds: [],
       unmergedDeps: [],
     });
@@ -390,7 +393,8 @@ export const readSchedulerInput = (sql: Sql, sources: SchedulerSources, now: Ms,
         reason,
         expiresAt,
       })),
-      unmergedDeps: (deps.get(task.id) ?? []).map(({ id, title, state }) => ({ id, title, state })),
+      unmergedDeps: (deps.get(task.id) ?? []).map(({ id, title, state, backlog }) => ({ id, title, state, ...(backlog === 1 && { backlog: true }) })),
+      ...(task.backlog && { backlog: true }),
       ...(canGo && { kind: task.kind, role: task.role }),
       ...(task.machineId !== null && { machineId: task.machineId }),
       ...(makers.length > 0 && { makers }),

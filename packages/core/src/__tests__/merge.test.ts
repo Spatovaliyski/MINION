@@ -80,11 +80,26 @@ describe('mergeApprover', () => {
     ['auto', gates, flag('tests_removed'), 'nobody'],
     ['lead', gates, flag('tests_skipped'), 'lead'],
   ] as const)('%s, gates %o, flags %o: %s', (policy, someGates, flags, who) =>
-    expect(mergeApprover({ policy, gates: someGates, flags, isOwners: false, makers: [] })).toBe(who),
+    expect(mergeApprover({ policy, gates: someGates, flags, isOwners: false, makers: [], freshReview: false, isReviewed: false })).toBe(who),
+  );
+
+  it.each([
+    ['lead', 'check_settings_changed', {}, 'reviewer'],
+    ['auto', 'check_settings_changed', {}, 'reviewer'],
+    ['manual', 'check_settings_changed', {}, 'owner'],
+    ['lead', 'check_settings_changed', { isReviewed: true }, 'nobody'],
+    // Without the owner's word for it, a review counts for nothing.
+    ['auto', 'check_settings_changed', { freshReview: false, isReviewed: true }, 'owner'],
+    ['auto', 'check_settings_changed', { makers: ['mac'], isReviewed: true }, 'owner'],
+    ['auto', 'check_settings_changed', { isOwners: true, isReviewed: true }, 'owner'],
+    ['auto', 'protected', { isReviewed: true }, 'owner'],
+    ['auto', 'gate_script_changed', { isReviewed: true }, 'owner'],
+  ] as const)('%s, where a fresh review may decide about settings, with %s and %o: %s', (policy, kind, more, who) =>
+    expect(mergeApprover({ policy, gates, flags: [...flag(kind), ...flag('check_settings_changed')], isOwners: false, makers: [], freshReview: true, isReviewed: false, ...more })).toBe(who),
   );
 
   it.each(['manual', 'lead', 'auto'] as const)('%s: the owner decides about the work of a role that reports to them', policy =>
-    expect(mergeApprover({ policy, gates, flags: [], isOwners: true, makers: [] })).toBe('owner'),
+    expect(mergeApprover({ policy, gates, flags: [], isOwners: true, makers: [], freshReview: true, isReviewed: true })).toBe('owner'),
   );
 
   it.each([
@@ -92,12 +107,12 @@ describe('mergeApprover', () => {
     ['lead', 'lead'],
     ['auto', 'owner'],
   ] as const)('%s: work of another computer never goes without an approval: %s', (policy, who) =>
-    expect(mergeApprover({ policy, gates, flags: [], isOwners: false, makers: ['mac'] })).toBe(who),
+    expect(mergeApprover({ policy, gates, flags: [], isOwners: false, makers: ['mac'], freshReview: false, isReviewed: false })).toBe(who),
   );
 });
 
 describe('canMerge', () => {
-  const input = { state: 'merging', policy: 'manual', flags: [], isOwners: false, makers: [], config, headSha: A, mergeSha: B, ownerApprovedSha: A, runs: passed } as const;
+  const input = { state: 'merging', policy: 'manual', flags: [], isOwners: false, makers: [], freshReview: false, isReviewed: false, config, headSha: A, mergeSha: B, ownerApprovedSha: A, runs: passed } as const;
 
   it('merges an approved head whose merge result passed', () => expect(canMerge(input)).toEqual({ ok: true }));
 
@@ -160,7 +175,7 @@ describe('canMerge', () => {
     let merges = 0;
     await fc.assert(
       fc.property(fc.constantFrom('manual', 'lead', 'auto'), fc.array(step, { minLength: 10, maxLength: 40, size: 'max' }), (policy, steps) => {
-        let task: TaskCore = { state: 'merging', correctivePasses: 0, errorCount: 0, nudges: 0, interruptions: 0, mergeRecorded: false };
+        let task: TaskCore = { state: 'merging', correctivePasses: 0, conflicts: 0, errorCount: 0, nudges: 0, interruptions: 0, mergeRecorded: false };
         let current = { hash: 'h1', gates: [{ name: 'types' }, { name: 'unit' }] };
         let mergeSha = A;
         let ownerApprovedSha: string | null = null;
@@ -178,7 +193,7 @@ describe('canMerge', () => {
           if (s.do === 'commit' && !task.mergeRecorded) mergeSha = s.sha;
           if (s.do === 'config' && !task.mergeRecorded) current = { hash: s.hash, gates: s.gates.map(name => ({ name })) };
           if (s.do === 'merge') {
-            const verdict = canMerge({ state: task.state, policy, flags: [], isOwners: false, makers: [], config: current, headSha: A, mergeSha, ownerApprovedSha, runs });
+            const verdict = canMerge({ state: task.state, policy, flags: [], isOwners: false, makers: [], freshReview: false, isReviewed: false, config: current, headSha: A, mergeSha, ownerApprovedSha, runs });
             if (!verdict.ok) continue;
             for (const gate of current.gates) {
               const last = runs.findLast(r => r.gate === gate.name && r.sha === mergeSha && r.configHash === current.hash && r.status !== 'aborted');

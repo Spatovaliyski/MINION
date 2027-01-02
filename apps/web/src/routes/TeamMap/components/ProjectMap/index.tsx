@@ -90,7 +90,7 @@ function Team({ data, overview, showsLegend, isCompact }: { data: ProjectData; o
           <ManagerCard
             projectId={project.id}
             name={roleNameOf(data.roles, LEAD_ROLE, t)}
-            state={managerState(overview, project.id)}
+            state={managerState({ ...data, projects: [project] }, project.id)}
             account={account}
             choice={lead?.bindings.find(binding => binding.accountId === account?.id)}
             contacts={lead ? contactsOf(lead, data.roles) : []}

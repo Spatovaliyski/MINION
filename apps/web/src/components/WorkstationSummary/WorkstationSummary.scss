@@ -46,7 +46,6 @@
   align-items: center;
 }
 
-// The workers go below a computer's name that leaves them no room.
 .head {
   display: flex;
   flex-wrap: wrap;
@@ -56,6 +55,7 @@
 .line {
   display: grid;
   grid-template-columns: subgrid;
+  row-gap: $space-2xs;
 }
 
 // No wider than what the icon before it leaves.
@@ -73,6 +73,34 @@
 
 .state {
   flex: none;
+}
+
+// Three numbers side by side, each below its name.
+.load {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  gap: $space-sm;
+  padding-bottom: $space-xs;
+  border-bottom: $border-width solid $color-border;
+}
+
+.part {
+  display: flex;
+  flex-direction: column;
+}
+
+.number {
+  color: $color-ink;
+  font-size: $font-sm;
+  font-weight: $weight-medium;
+  font-variant-numeric: tabular-nums;
+}
+
+.reset {
+  grid-column: 1 / -1;
+  color: $color-ink-subtle;
+  font-variant-numeric: tabular-nums;
 }
 
 .away {

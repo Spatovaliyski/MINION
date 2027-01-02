@@ -71,6 +71,16 @@ const connectClient = async (url: string, token: string) => {
   return { client, call };
 };
 
+it('gives pictures beside the text, and only those of a page or a video', async () => {
+  const { team } = fakeTeam(({ name }) => ({ title: 'Shop', pictures: ['AAAA', 'BBBB'], name }));
+  const { url } = await start(team);
+  const { client } = await connectClient(url, 'worker-token');
+  const look = await client.callTool({ name: 'look_at_page', arguments: { address: 'localhost:1' } }, undefined, TIMEOUT);
+  expect(look.content).toEqual([{ type: 'text', text: JSON.stringify({ title: 'Shop', name: 'look_at_page' }) }, ...['AAAA', 'BBBB'].map(data => ({ type: 'image', data, mimeType: 'image/jpeg' }))]);
+  const other = await client.callTool({ name: 'get_task', arguments: {} }, undefined, TIMEOUT);
+  expect(other.content).toHaveLength(1);
+});
+
 const rpc = (method: string, params: unknown = {}, id: number | string = 1) => JSON.stringify({ jsonrpc: '2.0', id, method, params });
 const toolsCall = (name: string, args: unknown, id: number | string = 1) => rpc('tools/call', { name, arguments: args }, id);
 
@@ -309,8 +319,10 @@ describe('idempotency', () => {
       ['get_diff', { taskId: 't1' }],
       ['search_project', { query: 'q' }],
       ['search_notes', { query: 'q' }],
+      ['see_video', { video: 'v1' }],
     ];
-    expect(toolNames.filter(isReadTool).sort()).toEqual(reads.map(([name]) => name).sort());
+    // A Manager has no look_at_page.
+    expect(toolNames.filter(isReadTool).sort()).toEqual([...reads.map(([name]) => name), 'look_at_page'].sort());
     for (const [name, input] of reads) {
       const first = await send(port, { token: 'lead-token', body: toolsCall(name, input, 1) });
       const again = await send(port, { token: 'lead-token', body: toolsCall(name, input, 1) });

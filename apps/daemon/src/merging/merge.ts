@@ -6,6 +6,7 @@ import { commitSubject, worktreeDir } from '@orc/git';
 import { isDecidedHere, need, needProject } from '../emit.ts';
 import { afterMerge } from '../pushing/pushing.ts';
 import { openHold } from '../tasks/holds.ts';
+import { findAuthors } from '../tasks/conflicts.ts';
 import { emitTask, isOver, isReviewedByOwner, step, tellEnded } from '../tasks/steps.ts';
 import { patiently, type Verdict } from './checkRun.ts';
 import type { CheckoutWatch } from './checkoutWatch.ts';
@@ -134,7 +135,10 @@ export const createMerge = (parts: MergeParts) => {
       const result = await patiently(signal, () => git.mergeBaseInto(dir, made ?? base, { keepConflicts: true }));
       if (!result.ok) {
         const { conflicts: files } = result;
-        settle(taskId, (w, now, at) => outcomes.conflict(w, now, { baseBranch, files }, at));
+        const authors = await findAuthors(store.read, git, project, { had: task.baseSha, latest: base }, files);
+        // Nobody has looked at it where passing checks were enough.
+        const isReviewed = task.mergeYes?.by !== 'nobody';
+        settle(taskId, (w, now, at) => outcomes.conflict(w, now, baseBranch, { headSha: before, baseSha: base, files, with: authors, isReviewed }, at));
         // Cancelled at this very moment: no worker will ever resolve it.
         if (isOver(need(store.read.task(taskId), 'task'))) await git.undoMerge(dir, base);
         return 'over';
@@ -201,9 +205,12 @@ export const createMerge = (parts: MergeParts) => {
 
   const canLand = (w: Writer, task: TaskRecord, config: ProjectConfig, checked: { sha: Sha; runs: readonly GateRunRecord[] }): ReturnType<typeof canMerge> => {
     const headSha = task.headSha as Sha;
+    const { mergePolicy: policy, freshReview } = needProject(w, task.projectId);
     return canMerge({
       state: task.state,
-      policy: needProject(w, task.projectId).mergePolicy,
+      policy,
+      freshReview,
+      isReviewed: review.fresh.isGood(w, task.id, headSha),
       flags: task.flags,
       isOwners: isReviewedByOwner(w, task),
       makers: task.makers,

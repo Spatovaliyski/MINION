@@ -2,9 +2,8 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { isWebLink } from 'utils/webLink';
 import cssClasses from './Markdown.scss';
-
-const isWebLink = (href: string | undefined): href is string => /^(https?:|mailto:)/i.test(href ?? '');
 
 /** A wide table scrolls in its own box, which the keyboard can reach, instead of widening the message. */
 function Table({ children }: { children?: React.ReactNode }) {

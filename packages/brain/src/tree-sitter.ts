@@ -1,11 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import type { Language as Grammar, Node, Tree } from '@vscode/tree-sitter-wasm';
-import { Collector } from './collector.ts';
+import { Collector, type Place } from './collector.ts';
 import type { GrammarName } from './languages.ts';
 import type { IndexLimits } from './limits.ts';
 import { grammarRules, type Rules } from './symbol-rules.ts';
-import type { SymbolEntry } from './types.ts';
+import { commentAbove } from './comments.ts';
+import type { SymbolEntry, UseEntry } from './types.ts';
+import { readUses } from './uses.ts';
 
 /**
  * Runs inside parse-worker.ts and nowhere else. A parse of ordinary code can be interrupted,
@@ -26,12 +28,13 @@ const runtime = require(PACKAGE) as typeof import('@vscode/tree-sitter-wasm');
  * the same result on a busy computer.
  */
 const maxReports = (length: number): number => 500 + length * 0.04;
-/** Deeper nesting of classes and namespaces isn't written by people. */
+/** Deeper nesting of classes, functions and the statements around them isn't written by people. */
 const MAX_DEPTH = 40;
 
 export interface Outline {
   symbols: SymbolEntry[];
   imports: string[];
+  uses: UseEntry[];
   partial: boolean;
 }
 
@@ -58,7 +61,8 @@ export async function readOutline(name: GrammarName, text: string, limits: Index
     const out = new Collector(limits);
     walk(tree, text, grammarRules[name], out);
     if (name === 'typescript' || name === 'tsx' || name === 'javascript') readLateImports(text, out);
-    return { symbols: out.symbols, imports: out.imports, partial: out.partial };
+    readUses(text, name, out);
+    return { symbols: out.symbols, imports: out.imports, uses: out.uses, partial: out.partial };
   } finally {
     tree?.delete();
     parser.delete();
@@ -70,23 +74,31 @@ function readLateImports(text: string, out: Collector): void {
   for (const [, source] of text.matchAll(/\b(?:import|require)\(\s{0,20}["'`]([^"'`\n$]{1,250})["'`]/g)) out.import(source!);
 }
 
+/** From here on only functions and classes are recorded: nobody looks for a variable of a function. */
+const FUNCTIONS = new Set(
+  ('function_declaration generator_function_declaration method_definition arrow_function function_expression generator_function function_definition ' +
+    'method_declaration local_function_statement func_literal function_item').split(' '),
+);
+
 /**
- * Visits only the outer structure: files, namespaces and classes, but no function bodies.
+ * Visits files, namespaces, classes, functions, and the objects and statements that can hold more
+ * of them. Everything else is skipped, above all expressions.
  * A cursor and an explicit stack instead of recursion, so deep nesting can't overflow.
  */
 function walk(tree: Tree, text: string, rules: Rules, out: Collector): void {
   const cursor = tree.walk();
-  const containers: (string | null)[] = [];
+  const containers: { name: string | null; isLocal: boolean }[] = [];
   try {
     if (!cursor.gotoFirstChild()) return;
-    containers.push(null);
+    containers.push({ name: null, isLocal: false });
     for (;;) {
-      const rule = rules[cursor.nodeType];
+      const type = cursor.nodeType;
+      const rule = rules[type];
       if (rule) {
-        const container = containers.at(-1) ?? null;
-        const inside = rule === 'enter' ? container : rule(new Reader(cursor.currentNode, text), out, container);
+        const { name, isLocal } = containers.at(-1)!;
+        const inside = rule === 'enter' ? name : rule(new Reader(cursor.currentNode, text, isLocal), out, name);
         if (inside !== undefined && containers.length < MAX_DEPTH && cursor.gotoFirstChild()) {
-          containers.push(inside);
+          containers.push({ name: inside, isLocal: isLocal || FUNCTIONS.has(type) });
           continue;
         }
       }
@@ -101,17 +113,38 @@ function walk(tree: Tree, text: string, rules: Rules, out: Collector): void {
 }
 
 /** What the rules may ask of a node. */
-export class Reader {
+export class Reader implements Place {
   readonly node: Node;
+  /** Inside a function. */
+  readonly isLocal: boolean;
   readonly #source: string;
 
-  constructor(node: Node, source: string) {
+  constructor(node: Node, source: string, isLocal = false) {
     this.node = node;
     this.#source = source;
+    this.isLocal = isLocal;
   }
 
   get line(): number {
     return this.node.startPosition.row + 1;
+  }
+
+  get end(): number {
+    // A node that takes its line break along ends at the start of the next line.
+    const { row, column } = this.node.endPosition;
+    return Math.max(this.line, column === 0 ? row : row + 1);
+  }
+
+  /** Up to its body. */
+  get signature(): string {
+    const body = this.field('body') ?? this.field('value')?.field('body');
+    const text = this.text(600);
+    return body ? text.slice(0, body.node.startIndex - this.node.startIndex) : text;
+  }
+
+  get about(): string {
+    const body = this.field('body')?.child(0)?.text(400) ?? '';
+    return /^[rR]?("""|''')/.test(body) ? body : commentAbove(this.#source, this.node.startIndex);
   }
 
   text(max = 300): string {

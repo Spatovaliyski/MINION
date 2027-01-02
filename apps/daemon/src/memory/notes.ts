@@ -3,9 +3,13 @@ import { OrcError, type Id, type Ms, type Note, type Reader, type Writer } from 
 import type { Known } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
 import { need, needMainProject, needProject } from '../emit.ts';
+import { namesIn } from '../tasks/conflicts.ts';
+import { dueNotes } from './life.ts';
 import type { Handlers } from '../http/routes.ts';
 
 const DEFAULT_HITS = 8;
+/** Written down once a day at most: the limits are weeks. */
+const USED_EVERY_MS = 24 * 3_600_000;
 
 /** Who writes a note. The daemon works it out, an agent can't say it. */
 export type AgentAuthor = Omit<Extract<Note['author'], { by: 'agent' }>, 'by'>;
@@ -23,10 +27,12 @@ interface Reading {
 
 export interface Notes {
   save(w: Writer, author: AgentAuthor, note: AgentNote, at: Ms): Note;
-  /** Only what has a word of the query in it, best first. `total` counts all of them. */
-  search(read: Reader, projectId: Id, query: string, limit?: number, options?: Reading): { notes: Note[]; total: number };
+  /** Only what has a word of the query in it, best first. `total` counts all of them. Not inside a transaction: it notes what was used. */
+  search(projectId: Id, query: string, limit?: number, options?: Reading): { notes: Note[]; total: number };
   /** What a new session should know before it starts. Null while there is neither an index nor a note. */
-  contextFor(read: Reader, projectId: Id, focus: string, known: Known, now: Ms, options?: Reading): string | null;
+  contextFor(w: Writer, projectId: Id, focus: string, known: Known, now: Ms, options?: Reading): string | null;
+  /** Retires what nobody needs, and deletes what was retired long ago. */
+  tidy(): void;
   handlers: Handlers;
 }
 
@@ -34,6 +40,11 @@ export interface Notes {
 const notesFor = (read: Reader, projectId: Id, { isElsewhere = false }: Reading = {}): Note[] => [...read.notes(projectId), ...(isElsewhere ? [] : read.notes(null))];
 
 const pinnedThenNewest = (a: Note, b: Note): number => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt;
+
+const noteUse = (w: Writer, notes: readonly Note[], now: Ms): void => {
+  const ids = notes.filter(({ usedAt }) => now - usedAt > USED_EVERY_MS).map(({ id }) => id);
+  if (ids.length > 0) w.markNotes(ids, { usedAt: now });
+};
 
 /** What the team remembers between sessions and providers. */
 export const createNotes = ({ store, clock, newId }: Core): Notes => {
@@ -45,6 +56,13 @@ export const createNotes = ({ store, clock, newId }: Core): Notes => {
   const remove = (w: Writer, { id, projectId }: Note, at: Ms): void => {
     w.deleteNote(id);
     w.emit({ type: 'note.deleted', payload: { noteId: id }, projectId, at });
+  };
+
+  const tidyProject = (w: Writer, projectId: Id, at: Ms): void => {
+    const { retire, remove: old } = dueNotes(w.notes(projectId), at);
+    if (retire.length > 0) w.markNotes(retire.map(({ id }) => id), { retiredAt: at });
+    for (const { id } of retire) saved(w, id, at);
+    for (const note of old) remove(w, note, at);
   };
 
   /** One for all projects belongs to this computer. */
@@ -74,7 +92,8 @@ export const createNotes = ({ store, clock, newId }: Core): Notes => {
       // Agents tend to write the same thing down again in every session.
       const same = notesFor(w, author.projectId, { isElsewhere }).find(note => note.id !== replaces && note.text === text && (!everywhere || note.projectId === null));
       if (replaces !== undefined) remove(w, replaceable(w, replaces, author.projectId), at);
-      if (same) return same;
+      if (same && same.retiredAt !== null) w.updateNote(same.id, {}, at);
+      if (same) return same.retiredAt === null ? same : saved(w, same.id, at);
       const id = newId();
       w.createNote({
         id,
@@ -85,18 +104,35 @@ export const createNotes = ({ store, clock, newId }: Core): Notes => {
         approved: !everywhere && !isElsewhere,
         createdAt: at,
         updatedAt: at,
+        files: namesIn(text),
+        isOutdated: false,
+        usedAt: at,
+        retiredAt: null,
       });
-      return saved(w, id, at);
+      const note = saved(w, id, at);
+      tidyProject(w, author.projectId, at);
+      return note;
     },
-    search: (read, projectId, query, limit = DEFAULT_HITS, options) => {
+    search: (projectId, query, limit = DEFAULT_HITS, options) => {
       // So far in the future that age no longer counts, and what is left of the score comes from the words.
-      const hits = rankNotes(notesFor(read, projectId, options), { text: query, now: Number.MAX_SAFE_INTEGER }).filter(({ score }) => score > 1e-6);
-      return { notes: hits.slice(0, limit).map(({ note }) => note), total: hits.length };
+      const hits = rankNotes(notesFor(store.read, projectId, options), { text: query, now: Number.MAX_SAFE_INTEGER }).filter(({ score }) => score > 1e-6);
+      const notes = hits.slice(0, limit).map(({ note }) => note);
+      if (notes.length > 0) store.tx(w => noteUse(w, notes, clock()));
+      return { notes, total: hits.length };
     },
-    contextFor: (read, projectId, focus, known, now, options) => {
-      const notes = notesFor(read, projectId, options);
-      if (known.model === null && !notes.some(note => note.approved)) return null;
-      return buildContextPack({ ...known, projectName: needProject(read, projectId).name, task: null, focus, notes, now }).text;
+    contextFor: (w, projectId, focus, known, now, options) => {
+      const notes = notesFor(w, projectId, options).filter(note => note.approved && note.retiredAt === null);
+      if (known.model === null && notes.length === 0) return null;
+      const { text, included } = buildContextPack({ ...known, projectName: needProject(w, projectId).name, task: null, focus, notes, now });
+      noteUse(w, notes.filter(({ id }) => included.notes.includes(id)), now);
+      return text;
+    },
+    tidy: () => {
+      const at = clock();
+      for (const { id } of store.read.projects()) {
+        const { retire, remove: old } = dueNotes(store.read.notes(id), at);
+        if (retire.length + old.length > 0) store.tx(w => tidyProject(w, id, at));
+      }
     },
     handlers: {
       listNotes: ({ query: { projectId, q } }) => {
@@ -110,15 +146,17 @@ export const createNotes = ({ store, clock, newId }: Core): Notes => {
         return store.tx(w => {
           const at = clock();
           const id = newId();
-          w.createNote({ id, projectId, text, author: { by: 'owner' }, pinned, approved: true, createdAt: at, updatedAt: at });
+          w.createNote({ id, projectId, text, author: { by: 'owner' }, pinned, approved: true, createdAt: at, updatedAt: at, files: namesIn(text), isOutdated: false, usedAt: at, retiredAt: null });
           return saved(w, id, at);
         });
       },
       updateNote: ({ params: { id }, body: { text, pinned, approved } }) =>
         store.tx(w => {
           const at = clock();
-          changeable(w, id);
-          w.updateNote(id, { ...(text !== undefined && { text }), ...(pinned !== undefined && { pinned }), ...(approved && { approved }) }, at);
+          const note = changeable(w, id);
+          // Once the owner has written it, no agent may replace it, and it never goes by itself.
+          const isTheirs = text !== undefined && text !== note.text;
+          w.updateNote(id, { ...(text !== undefined && { text, files: namesIn(text) }), ...(isTheirs && { author: { by: 'owner' } }), ...(pinned !== undefined && { pinned }), ...(approved && { approved }) }, at);
           return saved(w, id, at);
         }),
       deleteNote: ({ params: { id } }) => {

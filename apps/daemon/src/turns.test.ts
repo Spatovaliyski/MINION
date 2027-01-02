@@ -8,6 +8,7 @@ import { startBench, testPlatform, waitFor, type Bench } from './testing/bench.t
 import { createApprovals } from './turns/approvals.ts';
 import { createPictures } from './pictures/pictures.ts';
 import { placesOf, type TurnProviders } from './places.ts';
+import { createOutputs } from './turns/outputs.ts';
 import { createRunner, type Runner, type TurnEnd } from './turns/runner.ts';
 import { createTextStream } from './turns/texts.ts';
 
@@ -271,6 +272,7 @@ describe('who stopped a turn', () => {
       core,
       providersOn: placesOf<TurnProviders>({ claude: provider, codex: provider }, () => null),
       approvals: createApprovals(core),
+      outputs: createOutputs(core),
       pictures: createPictures(core),
       texts: createTextStream(store, Date.now, () => {}),
       mcpUrl: () => 'http://127.0.0.1:1/mcp',

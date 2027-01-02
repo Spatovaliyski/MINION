@@ -81,6 +81,7 @@ export const createBench = ({ flags = [], exe, auth = 'subscription', check = ()
     platform,
     program: async () => ({ ...program }),
     scratchDir,
+    isHarmless: () => false,
     checkCommand: command => {
       checked.push(command);
       return check(command);

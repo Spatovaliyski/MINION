@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyTurnText, type AgentEvent, type ApprovalRequest, type Danger, type TurnRequest } from '@orc/contracts';
+import { applyTurnText, type AgentEvent, type ApprovalRequest, type Danger, type PassOn, type TurnRequest } from '@orc/contracts';
 import { createBench, isAlive, type Bench } from '../testing/bench.ts';
 
 const benches: Bench[] = [];
@@ -201,6 +201,24 @@ describe('a turn', () => {
     expect(alive).toBeLessThanOrEqual(4);
   });
 
+  it('tells what a command prints while it runs, and why Codex tries again', async () => {
+    const { events } = await bench().run('chatty build, then think');
+    expect(ofType(events, 'output').map(({ text }) => text)).toEqual(['one\n', 'two\n']);
+    expect(ofType(events, 'tool').at(-1)).toMatchObject({ phase: 'end', ok: true, output: 'one\ntwo\n' });
+    expect(ofType(events, 'activity').map(({ activity }) => activity)).toEqual([{ kind: 'retrying', why: 'overloaded', until: null }, { kind: 'thinking' }]);
+  });
+
+  it('passes a message on to the running turn, and refuses it once that is over', async () => {
+    const b = bench();
+    const became: string[] = [];
+    let passOn: PassOn | undefined;
+    await b.run('think', { onOpen: pass => void (passOn = pass, pass({ text: 'Use pnpm', images: [{ type: 'image/png', data: 'AA' }] }).then(how => became.push(how))) });
+    expect(became).toEqual(['read']);
+    expect(b.received('turn/steer').map(({ params }) => params.input)).toEqual([[{ type: 'text', text: 'Use pnpm', text_elements: [] }, { type: 'image', url: 'data:image/png;base64,AA' }]]);
+    expect(await passOn!({ text: 'Too late' })).toBe('refused');
+    expect(b.received('turn/steer')).toHaveLength(1);
+  });
+
   it('ends a turn that uses a connector or another foreign tool', async () => {
     const b = bench();
     const { done } = await b.run('use a connector');
@@ -344,7 +362,7 @@ describe('approvals', () => {
       const denied = await run('deny');
       expect(answers(denied.events)).toBe('not pushed: {"decision":"decline"}');
       expect(denied.done.outcome).toBe('ok');
-      expect(asked[1]?.detail).toEqual({ kind: 'command', command: "pwsh -Command 'git push'", cwd: b.cwd, shell: 'codex', danger });
+      expect(asked[1]?.detail).toEqual({ kind: 'command', command: "pwsh -Command 'git push'", cwd: b.cwd, shell: 'codex', says: 'I need the network', danger });
       expect(b.received('turn/steer')[0]?.params.input[0].text).toContain('it would publish commits, and the owner did not allow it');
     });
 
@@ -387,7 +405,7 @@ describe('approvals', () => {
     await allowWrites(b);
     const asked: ApprovalRequest[] = [];
     await b.run('may I run with more rights', { access: 'write' }, { approve: async request => (asked.push(request), 'deny') });
-    expect(asked[0]?.detail).toStrictEqual({ kind: 'command', command: "pwsh -Command 'git push'", cwd: b.cwd });
+    expect(asked[0]?.detail).toStrictEqual({ kind: 'command', command: "pwsh -Command 'git push'", cwd: b.cwd, says: 'I need the network' });
   });
 
   it('shows which files a change is about', async () => {

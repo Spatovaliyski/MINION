@@ -1,4 +1,5 @@
-import type { Collector } from './collector.ts';
+import type { Collector, Place } from './collector.ts';
+import { commentLinesAbove } from './comments.ts';
 import { MAX_LINE } from './limits.ts';
 import type { Steps } from './slices.ts';
 import type { SymbolKind } from './types.ts';
@@ -43,11 +44,52 @@ export function* readLines(lines: readonly string[], language: string, out: Coll
     if (text === '' || /^(?:\/\/|\/\*|\*|--|;|# |#$|"""|''')/.test(text)) continue;
     readImports(text, out);
     if (isScss(language)) readScss(text, i + 1, out);
-    else readDeclaration(text, i + 1, out);
+    else readDeclaration(text, placeOf(lines, i), out);
   }
 }
 
-function readDeclaration(text: string, line: number, out: Collector): void {
+/** Its parts are worked out only when asked for, because most lines announce nothing. */
+const placeOf = (lines: readonly string[], index: number): Place => ({
+  line: index + 1,
+  get end() {
+    return blockEnd(lines, index) + 1;
+  },
+  signature: lines[index]!,
+  get about() {
+    return commentLinesAbove(lines.slice(Math.max(0, index - 40), index));
+  },
+  isLocal: false,
+});
+
+/** Longer blocks are cut anyway before somebody reads them. */
+const MAX_BLOCK = 2000;
+const indentOf = (line: string): number => /^\s*/.exec(line.slice(0, 200))![0].length;
+
+/**
+ * The index of the last line of what begins at `start`, judged by indentation: a parser isn't at
+ * hand for every language, nor for a file that has changed since it was read.
+ */
+export function blockEnd(lines: readonly string[], start: number): number {
+  const indent = indentOf(lines[start]!);
+  let last = start;
+  for (let i = start + 1; i < lines.length && i <= start + MAX_BLOCK; i++) {
+    const line = lines[i]!;
+    const text = line.trim();
+    if (text === '') continue;
+    const depth = indentOf(line);
+    if (depth > indent) {
+      last = i;
+      continue;
+    }
+    // `{` on a line of its own, `}`, `): Result => {`, `} else {`, `end`.
+    if (depth < indent || !/^(?:[{})\]]|end\b)/.test(text)) break;
+    last = i;
+    if (!/(?:[{([,:]|=>)$/.test(text)) break;
+  }
+  return last;
+}
+
+function readDeclaration(text: string, place: Place, out: Collector): void {
   const word = /@?[\p{L}_$][\p{L}\p{N}_$]*/uy;
   let kind: SymbolKind | null = null;
   let at = 0;
@@ -63,11 +105,11 @@ function readDeclaration(text: string, line: number, out: Collector): void {
     if (kind && !isBeforeName) {
       // `function Inventory.add`, `def valid?`
       const name = /^[\p{L}\p{N}_$.:?!-]+/u.exec(text.slice(start, start + 200))![0];
-      out.symbol(kind, name.replace(/[.:?!-]+$/, ''), line);
+      out.symbol(kind, name.replace(/[.:?!-]+$/, ''), place);
       return;
     }
     if (!kind && /^\(\)\s*\{/.test(text.slice(at, at + 20))) {
-      out.symbol('function', found, line);
+      out.symbol('function', found, place);
       return;
     }
     if (!isBeforeName) return;
@@ -79,12 +121,12 @@ function readDeclaration(text: string, line: number, out: Collector): void {
 function readScss(text: string, line: number, out: Collector): void {
   const named = /^@(mixin|function|keyframes)\s+([\w-]+)/.exec(text);
   if (named) {
-    out.symbolOnce(named[1] === 'keyframes' ? 'keyframes' : 'function', named[2]!, line);
+    out.symbolOnce(named[1] === 'keyframes' ? 'keyframes' : 'function', named[2]!, { line });
     return;
   }
   const variable = /^(\$[\w-]+|--[\w-]+)\s*:/.exec(text);
-  if (variable) out.symbolOnce('const', variable[1]!, line);
-  else if (/^[.#&]/.test(text) && /[{,]$/.test(text)) for (const [, name] of text.matchAll(/[.#]([A-Za-z_][\w-]*)/g)) out.symbolOnce('selector', name!, line);
+  if (variable) out.symbolOnce('const', variable[1]!, { line });
+  else if (/^[.#&]/.test(text) && /[{,]$/.test(text)) for (const [, name] of text.matchAll(/[.#]([A-Za-z_][\w-]*)/g)) out.symbolOnce('selector', name!, { line });
 }
 
 function readImports(text: string, out: Collector): void {

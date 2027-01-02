@@ -70,12 +70,14 @@ export function NoteList({ projectId, onManual }: NoteList.Props) {
   const found = notes.filter(note => note.text.toLowerCase().includes(query));
   // Proposals wait for the owner, so they don't hide at the end of a list.
   const waiting = found.filter(note => !note.approved);
+  const retired = found.filter(note => note.retiredAt !== null);
 
   const onDelete = (note: Note) => {
     if (!canUndo(note)) return setAsking(note);
     void remove(note.id).then(ok => ok && setDeleted(note));
   };
-  const approved = notes.filter(note => note.approved);
+  const isInUse = (note: Note) => note.approved && note.retiredAt === null;
+  const approved = notes.filter(isInUse);
   // Also those that the search hides now. One that was deleted meanwhile is left out.
   const chosen = approved.filter(note => picked?.has(note.id));
   const fill = notesTask(chosen.map(note => note.text));
@@ -118,7 +120,7 @@ export function NoteList({ projectId, onManual }: NoteList.Props) {
         description={isPicking ? t(isTooLong ? 'memory.manual.too_long' : 'memory.manual.hint') : undefined}
         actions={onManual && approved.length > 0 ? choosing : undefined}
         picking={picked ? { picked, onPick: pick } : undefined}
-        notes={found.filter(note => note.approved)}
+        notes={found.filter(isInUse)}
         emptyText={t(query ? 'memory.no_match' : projectId === null ? 'memory.empty_all' : 'memory.empty_project')}
         undo={
           deleted
@@ -129,6 +131,7 @@ export function NoteList({ projectId, onManual }: NoteList.Props) {
         }
         undoRef={undoButton}
       />
+      {retired.length > 0 && <NoteSection {...rows} title={t('memory.retired')} description={t('memory.retired_hint')} emptyText="" notes={retired} />}
       <Dialog
         open={asking !== null}
         title={t(asking?.approved ? 'memory.confirm.delete_title' : 'memory.confirm.decline_title')}

@@ -1,11 +1,14 @@
 import {
   agentRoleOf,
   DIRECT_ROLE,
+  OWN_ROLES,
   LEAD_ROLE,
+  MAX_AWAY_ITEMS,
   OrcError,
   type AccountRecord,
   type AccountState,
   type ApprovalRecord,
+  type AwayItem,
   type BrainStatus,
   type DeviceRecord,
   type EventMap,
@@ -16,7 +19,9 @@ import {
   type Id,
   type MachineAccountRecord,
   type MachineRecord,
+  type MergeYes,
   type MessageRecord,
+  type Ms,
   type ProcessRecord,
   type ProjectRecord,
   type PushChoice,
@@ -71,6 +76,9 @@ import {
   releasesTable,
   remoteJobsTable,
   seenPicturesTable,
+  videosTable,
+  TASK_PICTURES,
+  decodePictures,
   SESSION_SELECT,
   sessionRecordOf,
   sessionViewOf,
@@ -112,13 +120,14 @@ const COMMAND_RULES = `SELECT ${commandRulesTable.select('r')} FROM command_rule
 const NOTES = `SELECT ${notesTable.select('n')} FROM notes n`;
 const DEVICES = `SELECT ${devicesTable.select('d')} FROM devices d`;
 const PICTURES = `SELECT ${picturesTable.select('p')} FROM pictures p`;
+const VIDEOS = `SELECT ${videosTable.select('v')} FROM videos v`;
 const MACHINES = `SELECT ${machinesTable.select('m')} FROM machines m`;
 const REMOTE_JOBS = `SELECT ${remoteJobsTable.select('j')} FROM remote_jobs j`;
 const HANDOVERS = `SELECT ${handoversTable.select('h')} FROM handovers h`;
 
 /** For a subquery on the project `p`. A task of a role that reports to the owner is none of the Manager's goal. */
 export const OPEN_TASKS_OF_LEAD = `SELECT 1 FROM tasks t LEFT JOIN roles r ON r.project_id = t.project_id AND r.name = t.role
-  WHERE t.project_id = p.id AND t.state NOT IN ('merged','accepted','closed','cancelled') AND coalesce(r.reports_to, 'lead') = 'lead'`;
+  WHERE t.project_id = p.id AND t.state NOT IN ('merged','accepted','closed','cancelled') AND t.backlog = 0 AND coalesce(r.reports_to, 'lead') = 'lead'`;
 
 const NOT_INDEXED: BrainStatus = { state: 'never', sha: null, indexedAt: null, error: null, problems: [] };
 
@@ -206,7 +215,7 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
       .map(role => ({ ...role, active: role.active === 1, contacts: JSON.parse(role.contacts) as string[], bindings: (bindings.get(role.name) ?? []).map(({ accountId, rank, model, effort }) => ({ accountId, rank, model, ...(effort !== null && { effort }) })) }));
   };
 
-  const roles = (projectId: Id): Role[] => allRoles(projectId).filter(({ name }) => name !== DIRECT_ROLE);
+  const roles = (projectId: Id): Role[] => allRoles(projectId).filter(({ name }) => !OWN_ROLES.includes(name));
   const role = (projectId: Id, name: string): Role | null => allRoles(projectId).find(each => each.name === name) ?? null;
 
   const questionViews = (list: QuestionRecord[]): QuestionView[] => {
@@ -235,6 +244,8 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
       )} ORDER BY h.created_at, h.rowid`,
       { projectId, taskId, questionId, now },
     );
+
+  const titleOf = (taskId: Id): string => sql.value<string>('SELECT title FROM tasks WHERE id = @taskId', { taskId }) ?? '';
 
   const pendingApprovals = ({ projectId, turnId, taskId }: Parameters<Reader['pendingApprovals']>[0]): ApprovalRecord[] =>
     many(
@@ -348,10 +359,10 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
         const task = taskRow(id);
         if (!task) return null;
         const params = { id, address: `task:${id}` };
-        const pictures = many(picturesTable.decode, `${PICTURES} WHERE p.task_id = @id ORDER BY p.rowid`, params);
+        const pictures = one(row => decodePictures((row as { pictures: unknown }).pictures), TASK_PICTURES, { id });
         const requests = many(approvalsTable.decode, `${APPROVALS} WHERE a.task_id = @id AND (a.lead IS NOT NULL OR a.owner_until IS NOT NULL) ORDER BY a.created_at DESC, a.rowid DESC LIMIT ${MAX_REQUESTS}`, params).reverse();
         return {
-          ...(pictures.length > 0 && { pictures: pictures.map(picture => ({ id: picture.id, type: picture.type, bytes: picture.bytes })) }),
+          ...(pictures && { pictures }),
           task: taskViewOf(task),
           brief: task.brief,
           acceptance: task.acceptance,
@@ -382,6 +393,10 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
       }),
 
     session: id => sessionRecord('s.id = @id', { id }),
+    toolOutput: (turnId, callId) => {
+      const row = sql.get<{ text: string; isCut: number }>('SELECT text, is_cut AS isCut FROM tool_outputs WHERE turn_id = @turnId AND call_id = @callId', { turnId, callId });
+      return row ? { text: row.text, isCut: row.isCut === 1 } : null;
+    },
     openLeadSession: projectId => openRoleSession(projectId, LEAD_ROLE),
     openRoleSession,
     lastLeadSession: projectId => lastRoleSession(projectId, LEAD_ROLE),
@@ -441,6 +456,7 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
 
     message: id => one(decodeMessage, `${MESSAGES} WHERE m.id = @id`, { id }),
     messageByKey: key => one(decodeMessage, `${MESSAGES} WHERE m.idempotency_key = @key`, { key }),
+    turnMessages: turnId => many(decodeMessage, `${MESSAGES} WHERE m.delivered_turn = @turnId ORDER BY m.rowid`, { turnId }),
     pendingMessages: (projectId, recipient): MessageRecord[] =>
       many(
         decodeMessage,
@@ -458,6 +474,24 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
             `${PICTURES} WHERE p.message_id IN (SELECT value FROM json_each(@ids)) OR p.task_id IN (SELECT value FROM json_each(@ids)) ORDER BY p.rowid`,
             { ids: jsonList(ownerIds) },
           ),
+    video: id => one(videosTable.decode, `${VIDEOS} WHERE v.id = @id AND ${inUse('v.project_id')}`, { id }),
+    videoSheets: id =>
+      many(
+        picturesTable.decode,
+        `${PICTURES} JOIN (SELECT message_id, task_id FROM pictures WHERE video_id = @id ORDER BY rowid LIMIT 1) f
+          ON p.message_id IS f.message_id AND p.task_id IS f.task_id WHERE p.video_id = @id ORDER BY p.rowid`,
+        { id },
+      ),
+    sessionVideos: sessionId =>
+      many(
+        videosTable.decode,
+        `${VIDEOS} JOIN sessions s ON s.id = @sessionId WHERE v.project_id = s.project_id AND EXISTS (
+          SELECT 1 FROM pictures p LEFT JOIN messages m ON m.id = p.message_id WHERE p.video_id = v.id
+            AND (p.task_id = s.task_id OR m.delivered_turn IN (SELECT id FROM turns WHERE session_id = s.id) OR (m.recipient = 'task:' || s.task_id AND m.delivered_turn IS NOT NULL)))
+          ORDER BY v.rowid`,
+        { sessionId },
+      ),
+    videoIds: () => sql.all<{ id: Id }>('SELECT id FROM videos').map(({ id }) => id),
     seenPicture: id => one(seenPicturesTable.decode, `SELECT ${seenPicturesTable.select('p')} FROM seen_pictures p WHERE p.id = @id AND ${inUse('p.project_id')}`, { id }),
     pictureIds: () => sql.all<{ id: Id }>('SELECT id FROM pictures UNION ALL SELECT id FROM seen_pictures').map(({ id }) => id),
 
@@ -477,6 +511,29 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
 
     approval: id => one(approvalsTable.decode, `${APPROVALS} WHERE a.id = @id`, { id }),
     pendingApprovals,
+    away: (projectId, since) => {
+      const items = [
+        ...many(
+          approvalsTable.decode,
+          `${APPROVALS} WHERE a.project_id = @projectId AND a.decided_at >= @since AND (a.lead IS NOT NULL OR a.unanswered = 1)
+             AND a.task_id IS NOT NULL AND (a.unanswered = 1 OR a.lead ->> '$.did' IN ('allowed','denied')) ORDER BY a.decided_at DESC, a.rowid DESC`,
+          { projectId, since },
+        ).map(({ id, taskId, title, status, decidedAt, lead, unanswered }): AwayItem => ({
+          kind: 'request', id, at: decidedAt as Ms, projectId, taskId: taskId as Id, taskTitle: titleOf(taskId as Id), title,
+          did: status === 'allowed' ? 'allowed' : 'declined', by: unanswered ? 'nobody' : 'lead', reason: unanswered ? null : (lead?.reason ?? null),
+        })),
+        ...sql
+          .all<{ id: Id; title: string; at: Ms; yes: string | null }>(
+            `SELECT id, title, state_since AS at, merge_yes AS yes FROM tasks WHERE project_id = @projectId AND state = 'merged' AND state_since >= @since`,
+            { projectId, since },
+          )
+          .map(({ id, title, at, yes }): AwayItem => {
+            const { by, reason } = yes === null ? { by: null, reason: null } : (JSON.parse(yes) as MergeYes);
+            return { kind: 'merged', id, at, projectId, taskId: id, taskTitle: title, by, reason };
+          }),
+      ].sort((a, b) => b.at - a.at);
+      return { items: items.slice(0, MAX_AWAY_ITEMS), count: items.length };
+    },
     mergeApproval,
     pushWish: (taskId, headSha) => {
       // The last decision counts here too.
@@ -681,6 +738,10 @@ export const createReader = (sql: Sql, epoch: string): Reader => {
         holds: activeHolds({}, now).map(holdViewOf),
         approvals: pendingApprovals({}),
         questions: questionViews(openQuestions({ audience: 'owner' })),
+        gateRuns: many(
+          gateRunsTable.decode,
+          `${GATE_RUNS} JOIN tasks t ON t.id = g.task_id WHERE g.status = 'running' AND ${inUse('t.project_id')} ORDER BY g.started_at, g.rowid`,
+        ).map(gateRunViewOf),
       })),
 
     snapshot: (projectId, now) =>

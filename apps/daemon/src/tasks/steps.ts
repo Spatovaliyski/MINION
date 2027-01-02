@@ -140,6 +140,13 @@ export const freedBy = (w: Writer, id: Id): Id[] => {
 export const hasUnread = (read: Reader, { id, projectId }: Pick<TaskRecord, 'id' | 'projectId'>): boolean =>
   read.pendingMessages(projectId, taskAddress(id)).some(({ sender }) => sender === 'owner');
 
+const BRIEF_KEY = 'brief:';
+export const newBriefKey = (id: Id): string => `${BRIEF_KEY}${id}`;
+
+/** The same for a change of the task itself, whoever made it: what was handed in answers the old text, so checking it is wasted. */
+export const isOutdated = (read: Reader, task: Pick<TaskRecord, 'id' | 'projectId'>): boolean =>
+  hasUnread(read, task) || read.pendingMessages(task.projectId, taskAddress(task.id)).some(({ idempotencyKey }) => idempotencyKey.startsWith(BRIEF_KEY));
+
 /**
  * A report of the app to the Manager about one task. About a task of the owner's it goes to the owner,
  * who sees it in the history of the task. `always`: it concerns tasks of the Manager as well.

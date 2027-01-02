@@ -1,6 +1,6 @@
 import { isAbsolute, relative } from 'node:path';
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
-import { skillOfPath, type AgentEvent, type CommandShell, type DoneEvent, type Ms, type QuotaWindow, type SeenPicture, type TodoStep, type TurnApprovalDetail, type TurnRequest } from '@orc/contracts';
+import { MCP_SERVER_NAME, skillOfPath, type AgentEvent, type CommandShell, type DoneEvent, type Ms, type QuotaWindow, type SeenPicture, type TodoStep, type TurnActivity, type TurnApprovalDetail, type TurnRequest } from '@orc/contracts';
 import type { Redactor } from './redact.ts';
 import type { ContextReading } from './context.ts';
 import { modelNameOf } from './models.ts';
@@ -25,6 +25,13 @@ export interface TranslatorOptions {
   /** For tests. */
   now?: () => Ms;
 }
+
+const WRITES = new Set(['Write', 'Edit', 'NotebookEdit']);
+/** The path comes first in such a call. Without one by then it stays unknown. */
+const MAX_PATH_SEARCH = 2000;
+const PATH_INPUT = /"(?:file_path|notebook_path)"\s*:\s*("(?:[^"\\]|\\.)*")/;
+
+const WHY_RETRY: Partial<Record<string, Extract<TurnActivity, { kind: 'retrying' }>['why']>> = { overloaded: 'overloaded', rate_limit: 'limit', server_error: 'server' };
 
 /** Turns the SDK's messages into events. Knows nothing about processes, so it can be tested with plain objects. */
 export class Translator {
@@ -57,6 +64,10 @@ export class Translator {
   #compactedAt: Ms | null = null;
   /** What the agent wrote down last in this turn. */
   #todo: TodoStep[] | null = null;
+  /** What was last said about it, as JSON. Empty once it has written or used a tool since. */
+  #activity = '';
+  /** The file change that it is writing now: what of its input has come so far. Null once the file is known. */
+  #writing: string | null = null;
 
   constructor(options: TranslatorOptions) {
     this.#options = options;
@@ -75,6 +86,7 @@ export class Translator {
     let isSilent = message.type !== 'result';
     for (const event of this.#translate(message)) {
       isSilent = false;
+      if (event.type === 'text_delta' || event.type === 'text' || event.type === 'tool') this.#activity = '';
       yield event;
     }
     if (isSilent) yield* this.#alive();
@@ -86,6 +98,13 @@ export class Translator {
     if (this.#aliveAt !== null && Math.abs(now - this.#aliveAt) < ALIVE_EVERY_MS) return;
     this.#aliveAt = now;
     yield { type: 'alive' };
+  }
+
+  *#does(activity: TurnActivity): Generator<AgentEvent> {
+    const text = JSON.stringify(activity);
+    if (text === this.#activity) return;
+    this.#activity = text;
+    yield { type: 'activity', activity };
   }
 
   *#translate(message: SDKMessage): Generator<AgentEvent> {
@@ -101,6 +120,11 @@ export class Translator {
           this.#usedUp.set(message.usage_limit.rate_limit_type ?? '', { resetsAt: fromUnix(message.usage_limit.resets_at), stops: true });
           this.waitsForLimit = true;
         }
+        if (message.subtype === 'api_retry') {
+          const now = (this.#options.now ?? Date.now)();
+          yield* this.#does({ kind: 'retrying', why: WHY_RETRY[message.error] ?? (message.error_status === null ? 'network' : 'other'), until: now + message.retry_delay_ms });
+        }
+        if (message.subtype === 'status' && message.status === 'compacting') yield* this.#does({ kind: 'compacting' });
         // What the last request read is gone. The next one says what is there now.
         if (message.subtype === 'compact_boundary') {
           this.#tokens.context = message.compact_metadata.post_tokens || null;
@@ -143,6 +167,8 @@ export class Translator {
       }
 
       case 'user': {
+        // A message that came late: the agent goes on after its answer. How that ends is what counts.
+        if ('isReplay' in message) this.#result = null;
         const content: unknown = message.message.content;
         if (message.parent_tool_use_id !== null || !Array.isArray(content)) return;
         for (const block of content) {
@@ -150,7 +176,8 @@ export class Translator {
             const call = this.#calls.get(block.tool_use_id);
             this.#calls.delete(block.tool_use_id);
             const ok = block.is_error !== true;
-            yield { type: 'tool', callId: block.tool_use_id, name: call?.name ?? 'unknown', summary: '', phase: 'end', ok, ...(ok && call?.name === 'Read' && whatWasRead(call.input, message.tool_use_result)) };
+            const output = !ok || SHELLS.has(call?.name ?? '') ? this.#options.redact(resultText(block.content)) : '';
+            yield { type: 'tool', callId: block.tool_use_id, name: call?.name ?? 'unknown', summary: '', phase: 'end', ok, ...(ok && call?.name === 'Read' && whatWasRead(call.input, message.tool_use_result)), ...(ok && (call?.name === LOOK_TOOL || call?.name === VIDEO_TOOL) && pictureIn(block.content)), ...(output !== '' && { output }) };
             if (ok && call?.name === TODO_TOOL) {
               this.#todo = readTodos(message.tool_use_result, this.#options.redact) ?? this.#todo;
               yield* this.#todos();
@@ -284,6 +311,21 @@ export class Translator {
       this.#tokens.request(this.#messageId, event.message.usage);
       this.#answerModel = event.message.model ?? this.#answerModel;
       yield* this.#reportModel();
+    } else if (event.type === 'content_block_start') {
+      const { content_block: block } = event;
+      this.#writing = null;
+      if (block.type === 'thinking' || block.type === 'redacted_thinking') yield* this.#does({ kind: 'thinking' });
+      if (block.type === 'tool_use' && WRITES.has(block.name)) {
+        this.#writing = '';
+        yield* this.#does({ kind: 'writing', file: null });
+      }
+    } else if (event.type === 'content_block_delta' && event.delta.type === 'thinking_delta') {
+      yield* this.#does({ kind: 'thinking' });
+    } else if (event.type === 'content_block_delta' && event.delta.type === 'input_json_delta' && this.#writing !== null) {
+      this.#writing += event.delta.partial_json;
+      const path = PATH_INPUT.exec(this.#writing)?.[1];
+      if (path) yield* this.#does({ kind: 'writing', file: this.#options.redact(shorten(JSON.parse(path) as string, this.#options.request.cwd)) });
+      if (path || this.#writing.length > MAX_PATH_SEARCH) this.#writing = null;
     } else if (event.type === 'message_delta') {
       this.#tokens.request(this.#messageId, event.usage);
       yield* this.#todos();
@@ -318,6 +360,9 @@ export class Translator {
 const textOf = (content: readonly { type: string }[]): string =>
   content.map(block => ('text' in block && typeof block.text === 'string' ? block.text : '')).join('');
 
+/** What the model was given back for a call. */
+const resultText = (content: unknown): string => (typeof content === 'string' ? content : Array.isArray(content) ? textOf(content) : '');
+
 const record = (input: unknown): Record<string, unknown> => (typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {});
 const string = (value: unknown): string => (typeof value === 'string' ? value : '');
 
@@ -332,6 +377,16 @@ const whatWasRead = (input: unknown, output: unknown): { picture?: SeenPicture; 
   return { ...(data !== '' && { picture: { data } }), ...(skill !== null && { skills: [skill] }) };
 };
 
+/** The tools of MINION that answer with pictures, of which the chat shows the first. */
+const LOOK_TOOL = `mcp__${MCP_SERVER_NAME}__look_at_page`;
+const VIDEO_TOOL = `mcp__${MCP_SERVER_NAME}__see_video`;
+
+const pictureIn = (content: unknown): { picture?: SeenPicture } => {
+  const image = Array.isArray(content) ? content.map(record).find(({ type }) => type === 'image') : undefined;
+  const data = string(record(image?.source).data);
+  return data === '' ? {} : { picture: { data } };
+};
+
 const shorten = (path: string, cwd: string): string => {
   const inside = isAbsolute(path) ? relative(cwd, path) : path;
   return inside === '' ? '.' : inside.startsWith('..') || isAbsolute(inside) ? path : inside.replaceAll('\\', '/');
@@ -341,7 +396,7 @@ const shorten = (path: string, cwd: string): string => {
 export const summarize = (tool: string, input: unknown, cwd: string): string => {
   const args = record(input);
   const path = string(args.file_path) || string(args.notebook_path);
-  const line = (string(args.command) || (path && shorten(path, cwd)) || string(args.pattern)).trim().split(/\r?\n/, 1)[0] ?? '';
+  const line = (string(args.command) || (path && shorten(path, cwd)) || string(args.pattern) || string(args.query) || string(args.url) || (tool === LOOK_TOOL && string(args.address)) || (tool === VIDEO_TOOL && [string(args.from), string(args.to)].filter(Boolean).join(' – ')) || '').trim().split(/\r?\n/, 1)[0] ?? '';
   return line.length > SUMMARY_LENGTH ? `${line.slice(0, SUMMARY_LENGTH - 1)}…` : line;
 };
 
@@ -363,7 +418,8 @@ export const approvalDetail = (tool: string, input: unknown, cwd: string | null)
   const shell = SHELLS.get(tool);
   if (shell && typeof args.command === 'string') {
     const isPlain = cwd !== null && Object.keys(args).every(name => PLAIN_COMMAND.has(name));
-    return { kind: 'command', command: args.command, cwd, ...(isPlain ? { shell } : {}) };
+    const says = string(args.description);
+    return { kind: 'command', command: args.command, cwd, ...(isPlain ? { shell } : {}), ...(says ? { says } : {}) };
   }
   const path = string(args.file_path) || string(args.notebook_path);
   if (['Edit', 'Write', 'NotebookEdit'].includes(tool) && path) {

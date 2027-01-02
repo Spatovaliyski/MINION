@@ -4,7 +4,7 @@ import type { Core } from '../core.ts';
 import { describeError } from '../log.ts';
 
 /** Many events per second that change nothing about who may start. */
-const IRRELEVANT: ReadonlySet<EventType> = new Set(['turn.text', 'turn.tool', 'lead.wait', 'task.wait', 'task.progress']);
+const IRRELEVANT: ReadonlySet<EventType> = new Set(['turn.text', 'turn.tool', 'turn.activity', 'lead.wait', 'task.wait', 'task.progress']);
 const MAX_TIMER_MS = 2 ** 31 - 1;
 /** After a failed start, so that a lasting fault doesn't become a tight loop. */
 const RETRY_MS = 5000;

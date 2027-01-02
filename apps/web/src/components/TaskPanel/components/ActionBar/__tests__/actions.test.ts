@@ -22,4 +22,15 @@ describe('actionsFor', () => {
     expect(actionsFor(merging, null, true)).toEqual(['merge_again']);
     expect(actionsFor(merging, { kind: 'blocked', hold: hold() }, true)).toEqual(['merge_again']);
   });
+
+  it('should move only what has not begun into the backlog, and out of it', () => {
+    expect(actionsFor(task({ state: 'ready' }), null)).toEqual(['cancel', 'to_backlog']);
+    expect(actionsFor(task({ state: 'ready', backlog: true }), null)).toEqual(['cancel', 'from_backlog']);
+    expect(actionsFor(task({ state: 'running' }), null)).toEqual(['cancel']);
+  });
+
+  it('should take back a merge once', () => {
+    expect(actionsFor(task({ state: 'merged' }), null)).toEqual(['take_back']);
+    expect(actionsFor(task({ state: 'merged' }), null, false, true)).toEqual([]);
+  });
 });

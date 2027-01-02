@@ -21,6 +21,11 @@ export class DecisionsService extends HttpClient {
     await this.call('answerQuestion', { params: { id: questionId }, body: answer });
   }
 
+  /** Several at once, for one project. Resolves with the questions that took their answer: others had one already. */
+  async answerAll(projectId: Id, answers: { questionId: Id; given: DecisionsService.Answer }[]): Promise<Id[]> {
+    return (await this.call('answerQuestions', { params: { id: projectId }, body: { answers } })).answered;
+  }
+
   async releaseHold(holdId: Id): Promise<void> {
     await this.call('releaseHold', { params: { id: holdId } });
   }

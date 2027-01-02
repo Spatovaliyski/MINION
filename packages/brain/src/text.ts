@@ -46,6 +46,35 @@ export const splitWords = (text: string): string[] =>
     .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2')
     .match(/[\p{L}\p{N}]+/gu) ?? [];
 
+const IRREGULAR = new Map(
+  ('sent send,built build,left leave,kept keep,found find,made make,ran run,chosen choose,chose choose,gone go,got get,written write,wrote write,begun begin,began begin,' +
+    'taken take,took take,given give,gave give,broken break,broke break,lost lose,held hold,shown show,known know,thrown throw,told tell,caught catch').split(',').map(pair => pair.split(' ') as [string, string]),
+);
+const ENDINGS = ['ations', 'ation', 'ating', 'ated', 'ates', 'ate', 'ings', 'ing', 'ions', 'ion', 'ers', 'er', 'ors', 'or', 'ed', 'es', 'ous', 'als', 'al', 's', 'e'];
+
+/**
+ * The part that `merged`, `merging` and `merge` share. Rough, and only good for comparing: some
+ * results aren't words, and now and then two words with nothing in common meet.
+ */
+export function stem(word: string): string {
+  const text = word.toLowerCase();
+  const once = shorten(IRREGULAR.get(text) ?? text);
+  // `dangerous` first becomes `danger`, which by itself is shortened too.
+  return once === text ? once : shorten(once);
+}
+
+function shorten(text: string): string {
+  if (text.length < 4 || !/^[a-z]+$/.test(text)) return text;
+  if (text.endsWith('ies')) return `${text.slice(0, -3)}y`;
+  if (text.length > 6 && text.endsWith('nce')) return `${text.slice(0, -2)}t`;
+  const ending = ENDINGS.find(end => text.endsWith(end) && text.length - end.length >= (end.length > 2 || end === 'al' ? 4 : 3));
+  if (!ending || (ending === 's' && /(?:ss|us|is)$/.test(text))) return text;
+  const rest = text.slice(0, -ending.length);
+  if (!/[aeiouy]/.test(rest)) return text;
+  // `planned` and `plan`, but not `call`.
+  return ending.length > 1 && /([bdgmnprt])\1$/.test(rest) ? rest.slice(0, -1) : rest;
+}
+
 /**
  * A cautious guess without a tokenizer: English and code are near 3.5 characters a token,
  * other scripts can need a token for each character.

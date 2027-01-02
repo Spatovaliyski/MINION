@@ -42,7 +42,8 @@ export const serveParent = async (
   parent.onMessage(message => {
     if (message.type === 'stop') return end();
     if (!app) return;
-    parent.send(message.type === 'link' ? { type: 'link', url: app.newLink() } : { type: 'working', agents: app.workingAgents() });
+    if (message.type === 'link') parent.send({ type: 'link', url: app.newLink() });
+    else if (message.type === 'working') parent.send({ type: 'working', agents: app.workingAgents() });
   });
 
   try {

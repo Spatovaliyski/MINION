@@ -18,6 +18,8 @@ export const useDecisions: () => {
   /** Allows a command and always allows it from now on. */
   remember: (approval: ApprovalView) => Outcome;
   answer: (questionId: Id, answer: DecisionsService.Answer) => Outcome;
+  /** Several at once. Resolves with those that took their answer, or null when it failed. */
+  answerAll: (projectId: Id, answers: { questionId: Id; given: DecisionsService.Answer }[]) => Promise<Id[] | null>;
   releaseHold: (holdId: Id) => Outcome;
   startTesting: (projectId: Id) => Outcome;
   act: (taskId: Id, action: TaskAction) => Outcome;
@@ -35,6 +37,7 @@ export const useDecisions: () => {
     decide: (approval, decision, push) => attempt(() => service.decide(approval, decision, push)),
     remember: approval => attempt(() => service.remember(approval)),
     answer: (questionId, answer) => attempt(() => service.answer(questionId, answer), { conflict: 'needs.answered_elsewhere' }),
+    answerAll: async (projectId, answers) => (await run(() => service.answerAll(projectId, answers), { conflict: 'needs.answered_elsewhere' }))?.value ?? null,
     releaseHold: holdId => attempt(() => service.releaseHold(holdId)),
     startTesting: projectId => attempt(() => service.startTesting(projectId)),
     act: (taskId, action) => attempt(() => service.act(taskId, action)),

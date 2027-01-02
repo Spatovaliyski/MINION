@@ -20,6 +20,15 @@ describe('TaskProgress', () => {
     expect(container.textContent).not.toContain('%');
   });
 
+  it('should say what goes on, and what each colour means on hover and for a screen reader', () => {
+    const { container } = render(<TaskProgress statuses={['waiting', 'checking', 'checking', 'working']} />);
+
+    expect(container.querySelector('.more')!.textContent).toBe(', task.progress_more.checking {"number":2}');
+    const legend = container.firstElementChild!.getAttribute('title')!;
+    for (const [state, number] of [['working', 1], ['checking', 2], ['waiting', 1]]) expect(legend).toContain(`task.progress_parts.${state} ${JSON.stringify({ number }).replaceAll('"', '\\"')}`);
+    expect(container.querySelector('.legend')!.textContent).toContain(legend);
+  });
+
   it('should not count closed and cancelled tasks', () => {
     const { container } = render(<TaskProgress statuses={['done', 'closed', 'cancelled', 'waiting']} />);
 
@@ -58,7 +67,7 @@ describe('TaskProgress', () => {
     const { container } = render(<TaskProgress variant="wide" title="Add search" statuses={['done']} />);
 
     const [head, bar] = container.firstElementChild!.children;
-    expect(head!.textContent).toBe(`Add search${words(1, 1)}`);
+    expect(head!.textContent).toContain(`Add search${words(1, 1)}`);
     expect(bar!.className).toBe('bar');
   });
 
@@ -66,6 +75,6 @@ describe('TaskProgress', () => {
     const { container } = render(<TaskProgress variant="wide" statuses={['done', 'working']} />);
 
     expect(container.querySelector('.title')).toBeNull();
-    expect(container.querySelector('.head')!.textContent).toBe(words(1, 2));
+    expect(container.querySelector('.head')!.textContent).toContain(words(1, 2));
   });
 });

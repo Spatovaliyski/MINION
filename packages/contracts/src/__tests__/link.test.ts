@@ -175,10 +175,10 @@ describe('what a helper says', () => {
     expect(valid({ type: 'done', text: '', outcome: 'limit', resetsAt: null, model: null })).toBe(true);
   });
 
-  it('covers every event of an agent', () => {
-    expectTypeOf<LinkAgentEvent['type']>().toEqualTypeOf<AgentEvent['type']>();
+  it('covers every event of an agent but what stays on its computer', () => {
+    expectTypeOf<LinkAgentEvent['type']>().toEqualTypeOf<Exclude<AgentEvent['type'], 'output' | 'activity'>>();
     expectTypeOf<Exclude<LinkAgentEvent, { type: 'session' | 'tool' }>>().toExtend<AgentEvent>();
-    expectTypeOf<Exclude<AgentEvent, { type: 'session' | 'tool' }>>().toExtend<LinkAgentEvent>();
+    expectTypeOf<Exclude<AgentEvent, { type: 'session' | 'tool' | 'output' | 'activity' }>>().toExtend<LinkAgentEvent>();
   });
 });
 

@@ -4,6 +4,8 @@
  * list and a read function, and keeps the entries in the database.
  */
 export { buildContextPack, PACK_TOKENS, type ContextPack, type ContextPackInput } from './context-pack.ts';
+export type { ReadText } from './current.ts';
+export { explore, EXPLORE_TOKENS, findUsers, type Explored, type ExploreInput } from './explore.ts';
 export { FEATURES_FILE, parseFeaturesFile, type FeatureDef } from './features-file.ts';
 export { compileGlob, type Glob } from './glob.ts';
 export { buildGraph, ROOT_NODE, type GraphData, type GraphEdge, type GraphEdgeKind, type GraphNode, type GraphNodeKind } from './graph.ts';
@@ -16,3 +18,4 @@ export { BM25, buildQuery, rankHits, SEARCH_CANDIDATES, searchRow, type RankedHi
 export { isRulePath } from './skill-file.ts';
 export { estimateTokens } from './text.ts';
 export type * from './types.ts';
+export type { Usage } from './usage.ts';

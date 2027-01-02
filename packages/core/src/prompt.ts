@@ -1,7 +1,9 @@
 import {
   GATE_TAIL_LINES,
+  REVIEWER_ROLE,
   roleOf,
   taskIdOf,
+  videoTime,
   type AgentRole,
   type GateDef,
   type GateStatus,
@@ -14,7 +16,7 @@ import {
   type TurnOutcome,
 } from '@orc/contracts';
 import { renderHandoff } from './handoff.ts';
-import type { PictureCounts } from './pictures.ts';
+import type { PictureCounts, VideoFacts } from './pictures.ts';
 import { oneLine, quote, quoteList } from './quote.ts';
 
 /** How the last turn ended when it didn't end ok. */
@@ -59,6 +61,10 @@ export interface PromptInput {
   messages: readonly (Pick<MessageRecord, 'sender' | 'body' | 'attempts'> & { shown?: PictureCounts })[];
   /** Those of the task itself. See `takePictures`. */
   taskPictures?: PictureCounts;
+  /** Of the videos among the pictures, by their id. */
+  videos?: VideoFacts | undefined;
+  /** Whether it has `see_video` in this turn. */
+  canSeeVideos?: boolean;
   /** To name the senders. A missing title only makes the label shorter. */
   taskTitles?: ReadonlyMap<Id, string>;
 }
@@ -125,6 +131,7 @@ const label = (sender: Sender, titles: ReadonlyMap<Id, string> | undefined): str
   if (sender === 'lead') return 'The Manager wrote';
   if (sender === 'system') return 'The app reports, possibly with output of programs';
   const role = roleOf(sender);
+  if (role === REVIEWER_ROLE) return 'The reviewer of your change wrote';
   if (role !== null) return `The role "${role}" wrote`;
   const taskId = taskIdOf(sender) ?? '';
   const title = titles?.get(taskId);
@@ -136,6 +143,19 @@ const label = (sender: Sender, titles: ReadonlyMap<Id, string> | undefined): str
 const numbered = (first: number, count: number): string =>
   count === 1 ? `picture ${first}` : `pictures ${first} ${count === 2 ? 'and' : 'to'} ${first + count - 1}`;
 
+/** What the sheets of a video are. Without it, an agent takes them for all there is. */
+const videoText = ({ id, first, sheets, moments }: NonNullable<PictureCounts['videos']>[number], from: number, facts: VideoFacts | undefined, canSee: boolean): string => {
+  const about = facts?.get(id);
+  const which = numbered(from + first, sheets);
+  return [
+    `${which.charAt(0).toUpperCase()}${which.slice(1)} ${sheets === 1 ? 'is' : 'are'} the overview of a video${about ? `, ${videoTime(about.durationMs)} long, ${about.width} x ${about.height}` : ''}: ${moments === 1 ? 'one moment' : `${moments} moments`}, in reading order, with the time above each. You don't get its sound.`,
+    about && `The app looked at a picture about every ${Math.max(0.1, about.everyMs / 1000).toFixed(1)} s and chose where it changes, so something shorter can be missing.`,
+    canSee ? `see_video with the video ${id} shows any stretch of it closely.` : 'You can\'t look closer at it here. If you need to, say which seconds, and ask for pictures of them.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+};
+
 /** The pictures of one message as words, and the number that the next picture gets. */
 const picturesOf = ({ attached, seen, lost }: PictureCounts, first: number): { words: string[]; next: number } => ({
   words: [
@@ -145,6 +165,21 @@ const picturesOf = ({ attached, seen, lost }: PictureCounts, first: number): { w
   ],
   next: first + attached,
 });
+
+/** A video goes by its own id, with all of its sheets. */
+const idsToPassOn = (messages: PromptInput['messages']): string[] => {
+  let first = 1;
+  return messages.flatMap(({ shown }) => {
+    const { ids = [], videos = [] } = shown ?? {};
+    const from = first;
+    first += ids.length;
+    return ids.flatMap((id, i) => {
+      const video = videos.find(one => i >= one.first && i < one.first + one.sheets);
+      if (!video) return [`picture ${from + i} is ${id}`];
+      return i === video.first ? [`the video is ${video.id}`] : [];
+    });
+  });
+};
 
 /**
  * The prompt of one turn. Everything that others wrote is quoted and carries its sender. Never empty.
@@ -159,11 +194,14 @@ export const buildPrompt = (input: PromptInput): string => {
   const { attached = 0, lost = 0 } = input.taskPictures ?? {};
   if (attached > 0) parts.push(`The owner attached ${numbered(picture, attached)} to this task.`);
   if (lost > 0) parts.push('A picture that the owner attached to this task could not be passed to you. Ask about it if you need it.');
+  const videos = (shown: PictureCounts | undefined, first: number) => (shown?.videos ?? []).map(video => videoText(video, first, input.videos, input.canSeeVideos === true));
+  parts.push(...videos(input.taskPictures, picture));
   picture += attached;
   if (input.recovery) parts.push(recoveryText(input.recovery, role === 'direct' ? 'project' : role === 'worker' && kind === 'change' ? 'worktree' : 'none', input.start === null));
   for (const message of input.messages) {
     const repeat = message.attempts > 0 ? ' (may be a repeat: a turn that read it before did not finish)' : '';
     const { words, next } = message.shown ? picturesOf(message.shown, picture) : { words: [], next: picture };
+    const about = videos(message.shown, picture);
     picture = next;
     const pictures = words.join(' and ');
     const isPlain = role === 'direct' && message.sender === 'owner';
@@ -174,11 +212,11 @@ export const buildPrompt = (input: PromptInput): string => {
     // Only the owner can attach pictures, and only they can send one without a text.
     if (pictures && message.body.trim() === '') parts.push(`The owner sent ${pictures} without a text${repeat}.`);
     else parts.push(`${label(message.sender, input.taskTitles)}${pictures && `, with ${pictures}`}${repeat}:\n${isPlain ? message.body : quote(message.body)}`);
+    parts.push(...about);
   }
-  // The Manager can't pass a picture on, and would otherwise write "as in the screenshot" into a task.
-  if (role === 'lead' && input.messages.some(({ shown }) => shown && shown.attached > 0)) {
-    parts.push('Your workers do not get these pictures. In a task, say in words what they need to see in them.');
-  }
+  // Otherwise the Manager writes "as in the screenshot" into a task, and nobody there has seen it.
+  const ids = role === 'lead' ? idsToPassOn(input.messages) : [];
+  if (ids.length > 0) parts.push(`A worker sees a picture only when you give its id to create_task, in \`pictures\`: ${ids.join(', ')}.`);
   if (parts.length === 0) parts.push(role === 'worker' ? 'Continue with your task.' : 'Continue.');
   return parts.join('\n\n');
 };
@@ -205,11 +243,13 @@ export const gatesFailedMessage = (input: {
   return [`${what} Fix the cause, run what failed again (only that part when the gate is long), then submit again. ${passes(input.passesLeft)}`, ...gates].join('\n\n');
 };
 
-export const mergeConflictMessage = (input: { baseBranch: string; files: readonly string[]; passesLeft: number }): string =>
+/** `landed`: one line for each merged task that changed the same files. Others wrote them. */
+export const mergeConflictMessage = (input: { baseBranch: string; files: readonly string[]; landed: readonly string[] }): string =>
   [
     `Your work conflicts with the latest ${oneLine(input.baseBranch)}. The merge is open in your working folder, with conflict markers in the files below.`,
-    `Edit them so that both sides keep working, remove the markers, then submit again. Don't abort the merge: the app completes it when your turn ends. ${passes(input.passesLeft)}`,
+    `Edit them so that both sides keep working, remove the markers, then submit again. Don't abort the merge: the app completes it when your turn ends. Do nothing else in this turn, and run only the tests of these files: the app runs all checks.`,
     input.files.map(file => `- ${oneLine(file)}`).join('\n'),
+    ...(input.landed.length === 0 ? [] : [`The other side comes from:\n${quoteList(input.landed)}`]),
   ].join('\n');
 
 /** For a conversation that has begun: it contains the old text, and nothing else would tell its worker. */

@@ -95,3 +95,13 @@
 .more {
   align-self: center;
 }
+
+// Work that nobody has handed in, so that it is never taken for a result.
+.draft {
+  padding: $space-sm $space-md;
+  border-radius: $radius-lg;
+  background: $color-accent-soft;
+  color: $color-accent-ink;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}

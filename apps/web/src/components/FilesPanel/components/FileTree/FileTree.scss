@@ -1,0 +1,105 @@
+@use 'styles/variables' as *;
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: $space-md;
+  overflow: auto;
+  overflow-anchor: none;
+}
+
+.sizer {
+  position: relative;
+  width: 100%;
+}
+
+.row {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: $tree-row-height;
+  padding: 0 $space-sm 0 $space-2xs;
+  color: $color-ink-body;
+  font-size: $font-sm;
+  cursor: pointer;
+  user-select: none;
+
+  > svg {
+    flex: none;
+    color: $color-ink-subtle;
+  }
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.shown {
+  background: $color-selected;
+  color: $color-ink;
+}
+
+// Where the keys are matters only while they come here.
+.scroller:focus-visible {
+  outline: none;
+
+  .at {
+    outline: $focus-width solid $color-accent;
+    outline-offset: -$focus-width;
+  }
+}
+
+// A line below each folder that the row is in.
+.guide {
+  flex: none;
+  align-self: stretch;
+  width: $tree-indent;
+  background: linear-gradient($color-border, $color-border) center / $border-width 100% no-repeat;
+}
+
+.fold {
+  display: flex;
+  flex: none;
+  width: $tree-indent;
+
+  > svg {
+    color: $color-ink-subtle;
+    transition: transform $duration-fast $ease-out;
+  }
+}
+
+.open {
+  transform: rotate(90deg);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  margin: 0 $space-2xs;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changed .name {
+  color: $color-warn-ink;
+}
+
+.mark {
+  position: relative;
+  flex: none;
+  width: $space-xs;
+  height: $space-xs;
+  border-radius: $radius-pill;
+  background: $color-warn-bar;
+}
+
+.unseen {
+  @include visually-hidden;
+}

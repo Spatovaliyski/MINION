@@ -128,6 +128,10 @@ export const newNote = (id: string, more: Partial<Note> = {}): Note => ({
   author: { by: 'owner' },
   pinned: false,
   approved: true,
+  files: [],
+  isOutdated: false,
+  usedAt: NOW,
+  retiredAt: null,
   createdAt: NOW,
   updatedAt: NOW,
   ...more,
@@ -150,6 +154,7 @@ export const seeded = (): Store => {
 export const core = (state: TaskState, more: Partial<TaskCore> = {}): TaskCore => ({
   state,
   correctivePasses: 0,
+  conflicts: 0,
   errorCount: 0,
   nudges: 0,
   interruptions: 0,

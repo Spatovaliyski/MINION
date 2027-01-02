@@ -1,4 +1,4 @@
-import { DIRECT_ROLE, LEAD_ROLE, type RoleAccess } from './common.ts';
+import { LEAD_ROLE, OWN_ROLES, type RoleAccess } from './common.ts';
 import { TEAM_TEMPLATE, type RoleTemplate } from './roles.ts';
 
 export const ROLE_GROUPS = [
@@ -35,7 +35,7 @@ export const roleNameFor = (title: string, taken: readonly string[]): string => 
     .replace(/-+$/, '');
   const base = slug || 'role';
   let name = base;
-  for (let n = 2; name === DIRECT_ROLE || taken.includes(name); n++) name = `${base}-${n}`;
+  for (let n = 2; OWN_ROLES.includes(name) || taken.includes(name); n++) name = `${base}-${n}`;
   return name;
 };
 

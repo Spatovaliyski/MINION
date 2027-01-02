@@ -51,6 +51,7 @@ export function NoteItem({ note, task, busy, picking, onChange, onDelete }: Note
     wasEditing.current = isEditing;
   }, [isEditing]);
 
+  const isRetired = note.retiredAt !== null;
   const isEdited = note.updatedAt > note.createdAt;
   const described = { 'aria-describedby': textId };
   // What is being edited isn't saved yet, so it can't be passed on.
@@ -93,12 +94,18 @@ export function NoteItem({ note, task, busy, picking, onChange, onDelete }: Note
           <span>{formatDateTime(note.createdAt)}</span>
           {isEdited && <span>{t('memory.edited', { at: formatDateTime(note.updatedAt) })}</span>}
           {note.pinned && <Badge>{t('memory.pinned')}</Badge>}
+          {note.isOutdated && <span>{t('memory.outdated')}</span>}
         </p>
         {!note.approved && <p className={cssClasses.waiting}>{t('memory.proposal_hint')}</p>}
       </div>
       {!isEditing && !isPicking && (
-        <div className={note.approved ? cssClasses.icons : cssClasses.decide}>
-          {note.approved && (
+        <div className={note.approved && !isRetired ? cssClasses.icons : cssClasses.decide}>
+          {isRetired && (
+            <Button {...described} size="sm" kind="ghost" disabled={busy} onClick={() => void onChange({ retired: false })}>
+              {t('memory.bring_back')}
+            </Button>
+          )}
+          {note.approved && !isRetired && (
             <IconButton
               {...described}
               className={note.pinned ? cssClasses.on : undefined}
@@ -108,7 +115,7 @@ export function NoteItem({ note, task, busy, picking, onChange, onDelete }: Note
               onClick={() => void onChange({ pinned: !note.pinned })}
             />
           )}
-          <IconButton {...described} ref={editButton} label={t('memory.edit')} icon={<Pencil {...ICON} />} onClick={() => setDraft(note.text)} />
+          {!isRetired && <IconButton {...described} ref={editButton} label={t('memory.edit')} icon={<Pencil {...ICON} />} onClick={() => setDraft(note.text)} />}
           {note.approved ? (
             <IconButton {...described} label={t('memory.delete')} icon={<Trash2 {...ICON} />} disabled={busy} onClick={onDelete} />
           ) : (

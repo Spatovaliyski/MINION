@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CONFIG_FILE, type GatePhase, type Id, type MergePolicy } from '@orc/contracts';
+import { CONFIG_FILE, saysChecksFailed, type GatePhase, type Id, type MergePolicy } from '@orc/contracts';
 import { configOf, FILES, GATE, startMergeBench, type MergeBench } from './testing/merge-bench.ts';
 import { good } from './testing/round-bench.ts';
 
@@ -37,7 +37,7 @@ describe('a gate that runs only before the merge', () => {
     await start('manual');
     const [id] = (await submitAll(['one'])) as [Id];
     expect(ran(id, 'verify')).toEqual(['quick']);
-    const [message] = bench.messages('lead') as [string];
+    const [message] = bench.asked() as [string];
     expect(message).toMatch(/Gates passed on this commit: quick \(\d+ s\)\. Not run on it yet: test\. All gates run before the merge/);
 
     const { headSha } = bench.task(id);
@@ -55,13 +55,15 @@ describe('a gate that runs only before the merge', () => {
     recommend(id);
     const reason = 'The check "test" failed in the last run before the merge, together with the latest main. Nothing was merged';
     expect(await bench.inState(id, 'ready')).toMatchObject({ correctivePasses: 1, lastError: reason });
+    // The board knows it by these words.
+    expect(saysChecksFailed(reason)).toBe(true);
     expect(await bench.base()).toBe(before);
     expect(bench.messages(`task:${id}`)).toEqual([expect.stringContaining('broken.txt must not exist')]);
 
     // The same commit again is not new, and the review says what is known about it.
     await bench.resubmit(id);
     await bench.inState(id, 'review');
-    expect(bench.messages('lead').at(-1)).toMatch(/passed on this commit: quick .*Failed on it earlier: test\./);
+    expect(bench.asked().at(-1)).toMatch(/passed on this commit: quick .*Failed on it earlier: test\./);
     recommend(id);
     expect(await bench.inState(id, 'ready')).toMatchObject({ correctivePasses: 2 });
     expect(await bench.base()).toBe(before);
@@ -115,7 +117,7 @@ describe('a project in which no gate runs before the review', () => {
     await start('lead', [LATE]);
     const [id] = (await submitAll(['one'])) as [Id];
     expect(bench.store.read.gateRuns({ taskId: id })).toEqual([]);
-    expect(bench.messages('lead')).toEqual([expect.stringContaining('No gate has passed on this commit. Not run on it yet: test.')]);
+    expect(bench.asked()).toEqual([expect.stringContaining('No gate has passed on this commit. Not run on it yet: test.')]);
     // The Manager may approve: unlike in a project without gates, something is going to check it.
     expect(recommend(id)).toBe('merging');
     await bench.inState(id, 'merged');

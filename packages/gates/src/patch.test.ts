@@ -59,7 +59,7 @@ describe('flags on real Git output', () => {
 
     expect(findFlags(files, patch, parseConfig(null))).toEqual([
       { kind: 'protected', path: '.env' },
-      { kind: 'gate_script_changed', path: 'package.json' },
+      { kind: 'check_settings_changed', path: 'package.json' },
       { kind: 'tests_removed', path: 'gone_test.go' },
       { kind: 'tests_removed', path: 'old.test.ts' },
       { kind: 'tests_removed', path: 'čšž 猫/sum test.test.ts' },

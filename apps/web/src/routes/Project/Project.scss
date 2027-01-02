@@ -44,7 +44,6 @@
 // Putting it away brings that back.
 .asking {
   > .setup,
-  > .todo,
   > .under {
     @media (max-height: $question-low-window) {
       display: none;
@@ -78,9 +77,10 @@
   color: $color-ink-muted;
 }
 
-// Who merges. Its text wraps, so that an open keyboard, which leaves little height, doesn't get a second row.
+// Who merges, in one line. The approvals menu in the message box says all of it.
 .line {
   flex: 1 1 10rem;
+  min-width: 0;
   display: flex;
   align-items: center;
 }
@@ -90,31 +90,14 @@
   flex: 0 1 auto;
 }
 
-.facts {
-  flex: 1 1 0;
-  justify-content: flex-end;
-  min-width: min(100%, #{$facts-width});
+.model {
+  flex: none;
+  font-size: $font-sm;
 
-  &[aria-expanded='true'] {
-    flex-basis: 100%;
-  }
-
-  // An open keyboard leaves little height, and nobody looks these up while writing.
+  // The meter and who merges come first there, and the side panel says it too.
   @include compact {
-    // Below the meter, which then shares the row of the policy in place of taking a third one.
-    order: 1;
-    justify-content: flex-start;
-
-    .dock:has(textarea:focus) & {
-      display: none;
-    }
+    display: none;
   }
-}
-
-// Beside the meter, as wide as what it says. Where that has no room, it takes a row and shortens there.
-.beside {
-  flex: 0 1 auto;
-  min-width: 0;
 }
 
 // Takes no gap of the dock while nothing waits.

@@ -1,15 +1,20 @@
 @use 'styles/variables' as *;
 
+// Narrow: the choices go below the name, and the switch stays at the end of the first line.
 .member {
   display: grid;
-  gap: $space-xs $space-sm;
-}
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 $space-md;
+  padding: $space-xs $space-md;
+  transition: background-color $duration-fast $ease-out;
 
-// One line where there is room for it.
-@container (min-width: #{$editor-row}) {
-  .member {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 5fr);
-    align-items: center;
+  & + & {
+    border-top: $border-width solid $color-border;
+  }
+
+  &:hover {
+    background: $color-hover;
   }
 }
 
@@ -20,14 +25,11 @@
   min-width: 0;
 }
 
-// As wide without a switch, so that the names start below each other.
-.switch {
+// As wide without an account, so that the names start below each other.
+.face {
   flex: none;
-  width: $switch-width;
-
-  @include touch {
-    width: $touch-target;
-  }
+  width: $tile-size;
+  transition: opacity $duration-medium $ease-out;
 }
 
 .title {
@@ -39,6 +41,52 @@
   white-space: nowrap;
 }
 
-.off .title {
+.choices {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  min-width: 0;
+  // Their words begin below the name.
+  margin-inline-start: $tile-size;
+  transition: opacity $duration-medium $ease-out;
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: $control-height-sm;
+}
+
+.always {
   color: $color-ink-muted;
+  font-size: $font-sm;
+  white-space: nowrap;
+}
+
+// Still to be set up, only quieter than those at work.
+.off {
+  .title {
+    color: $color-ink-muted;
+  }
+
+  .face,
+  .choices:not(:hover, :focus-within) {
+    opacity: 0.5;
+  }
+}
+
+// One line where there is room for it, with the columns of the whole team below each other.
+@container (min-width: #{$editor-row}) {
+  .member {
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+  }
+
+  .choices {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-row: auto;
+    grid-column: span 3;
+    margin-inline-start: 0;
+  }
 }

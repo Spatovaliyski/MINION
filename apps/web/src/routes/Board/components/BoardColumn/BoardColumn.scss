@@ -27,16 +27,13 @@
   }
 }
 
-.title {
+.head {
   display: flex;
   flex: none;
   align-items: center;
   gap: $space-sm;
   padding: $space-2xs $space-md 0;
   min-height: $lane-title-height;
-  color: $color-ink;
-  font-size: $font-md;
-  font-weight: $weight-semibold;
 
   // The list scrolls with the page there, and the group in view keeps its name.
   @include compact {
@@ -48,13 +45,47 @@
   }
 }
 
-.icon {
+.title {
   display: flex;
+  flex: 1;
+  align-items: center;
+  gap: $space-sm;
+  min-width: 0;
+  color: $color-ink;
+  font-size: $font-md;
+  font-weight: $weight-semibold;
+}
+
+// Whose move it is, in the colours of the states. The name beside it says it in words.
+.dot {
   flex: none;
+  width: $space-sm;
+  height: $space-sm;
+  border-radius: $radius-pill;
+  background: currentColor;
+}
+
+.agent {
+  color: $color-accent-bar;
+}
+
+.pipe {
+  color: $color-pipe-bar;
+}
+
+.you {
+  color: $color-warn-bar;
+}
+
+.done {
+  color: $color-ok-ink;
+}
+
+.nobody {
+  color: $color-ink-subtle;
 }
 
 .name {
-  flex: 1;
   min-width: 0;
 }
 
@@ -83,6 +114,20 @@
     padding: $space-2xs $space-lg $space-lg;
     overflow: visible;
   }
+}
+
+// Takes the card that is being dragged.
+.target {
+  background: $color-hover;
+}
+
+.drop {
+  padding: $space-md;
+  border: $border-width dashed $color-border-control;
+  border-radius: $radius-xl;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  text-align: center;
 }
 
 .note {

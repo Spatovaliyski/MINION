@@ -1,4 +1,4 @@
-import { needsOwnerApproval, type Id, type GateDef, type GatePhase, type GateRunView, type MergePolicy, type ProjectConfig, type ReviewFlag, type Sha, type TaskState } from '@orc/contracts';
+import { needsFreshReview, needsOwnerApproval, type Id, type GateDef, type GatePhase, type GateRunView, type MergePolicy, type ProjectConfig, type ReviewFlag, type Sha, type TaskState } from '@orc/contracts';
 
 /**
  * The gates of one phase. The review may come before the slow ones, a merge never does. All of them run
@@ -50,9 +50,10 @@ export const gateEvidence = (
 };
 
 /**
- * Whose approval takes a task from review to merging. `lead` can always be replaced by the
- * owner. `nobody`: passing gates are enough, but never for what another computer made. Its programs run here with
- * the last check, so somebody here has to agree first.
+ * Whose approval takes a task from review to merging. `lead`: a fresh review in place of the Manager, or the Manager when that one
+ * can't say. It can always be replaced by the owner. `nobody`: passing gates are enough, but never for what another computer made. Its programs run here with
+ * the last check, so somebody here has to agree first. `reviewer`: a fresh review, see REVIEWER_ROLE. With its yes the gates are enough,
+ * whatever the policy, because it has read more closely than the Manager would.
  */
 export const mergeApprover = (project: {
   policy: MergePolicy;
@@ -62,8 +63,13 @@ export const mergeApprover = (project: {
   isOwners: boolean;
   /** Every other computer that made commits of it. Not `fromHelper`: that ends when the owner lets it go on here, and the commits stay. */
   makers: readonly Id[];
-}): 'owner' | 'lead' | 'nobody' => {
-  if (project.isOwners || project.policy === 'manual' || project.gates.length === 0 || needsOwnerApproval(project.flags)) return 'owner';
+  /** As `ProjectRecord.freshReview`. */
+  freshReview: boolean;
+  /** A fresh review has said yes to this very commit. */
+  isReviewed: boolean;
+}): 'owner' | 'lead' | 'reviewer' | 'nobody' => {
+  if (project.isOwners || project.policy === 'manual' || project.gates.length === 0 || needsOwnerApproval(project.flags, project.freshReview)) return 'owner';
+  if (needsFreshReview(project.flags, project.freshReview)) return project.makers.length > 0 ? 'owner' : project.isReviewed ? 'nobody' : 'reviewer';
   if (project.policy === 'lead') return 'lead';
   return project.makers.length > 0 ? 'owner' : 'nobody';
 };
@@ -87,6 +93,8 @@ export const canMerge = (input: {
   flags: readonly ReviewFlag[];
   isOwners: boolean;
   makers: readonly Id[];
+  freshReview: boolean;
+  isReviewed: boolean;
   config: Pick<ProjectConfig, 'hash'> & { gates: readonly { name: string }[] };
   headSha: Sha;
   /** What was checked, and what the base branch moves to. For a task in a stack, that is a merge of all of them. */
@@ -97,8 +105,9 @@ export const canMerge = (input: {
 }): { ok: true } | { ok: false; blockers: MergeBlocker[] } => {
   const blockers: MergeBlocker[] = [];
   if (input.state !== 'merging') blockers.push({ code: 'not_merging' });
-  const approver = mergeApprover({ policy: input.policy, gates: input.config.gates, flags: input.flags, isOwners: input.isOwners, makers: input.makers });
-  if (approver === 'owner' && input.ownerApprovedSha !== input.headSha) blockers.push({ code: 'owner_approval' });
+  const approver = mergeApprover({ policy: input.policy, gates: input.config.gates, flags: input.flags, isOwners: input.isOwners, makers: input.makers, freshReview: input.freshReview, isReviewed: input.isReviewed });
+  // Flags can be new since the review. There is no way back to it from here, so the owner looks at them.
+  if ((approver === 'owner' || approver === 'reviewer') && input.ownerApprovedSha !== input.headSha) blockers.push({ code: 'owner_approval' });
   const evidence = gateEvidence(input.config, input.mergeSha, input.runs, 'here');
   if (!evidence.passed) blockers.push({ code: 'gates', evidence });
   return blockers.length === 0 ? { ok: true } : { ok: false, blockers };

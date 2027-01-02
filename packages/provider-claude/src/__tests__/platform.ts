@@ -87,6 +87,7 @@ export const createTestPlatform = (env: () => Record<string, string>) => {
     resources: unused,
     removeDir: unused,
     openUrl: unused,
+    openShell: unused,
     keepAwake: unused,
   };
   /** Not only by their ids: Windows soon gives the id of a program that has ended to another one. */

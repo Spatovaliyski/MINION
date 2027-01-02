@@ -1,9 +1,9 @@
 import { lstat, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { APP_NAME, APP_SLUG, OrcError, type FfResult, type GitPort, type Platform, type PushChoice, type Sha } from '@orc/contracts';
+import { APP_NAME, APP_SLUG, OrcError, type DiffPage, type FfResult, type GitPort, type Platform, type PushChoice, type Sha } from '@orc/contracts';
 import { clone, type CloneOptions, type CloneResult } from './clone.ts';
-import { DEFAULT_PAGE_CHARS, diffPage, listFiles } from './diff.ts';
-import { dirtyFiles, dropMerge, isHeldOpen, putBack, refuseLinksOut, settleFolders, statusOf } from './files.ts';
+import { DEFAULT_PAGE_CHARS, diffPage, listFiles, type DiffOptions } from './diff.ts';
+import { dirtyFiles, dropMerge, isHeldOpen, putBack, refuseLinksOut, revealHiddenFiles, settleFolders, statusOf } from './files.ts';
 import { firstCommit, isUnborn, looseFiles, type FirstCommit, type LooseFiles } from './first.ts';
 import { copyIgnored, listCopyCandidates } from './ignored.ts';
 import { createSerializer } from './lock.ts';
@@ -12,7 +12,9 @@ import { pagePlace, type PagePlace } from './page.ts';
 import { push, pushPlace, type PushOptions, type PushPlace, type PushResult } from './push.ts';
 import { folderKey } from './paths.ts';
 import { createRunner, failure, WRITE_TIMEOUT_MS, type SafeSession, type Session, SHA } from './runner.ts';
+import { takeSnapshot, type Snapshot } from './snapshot.ts';
 import { createTransfer, type Transfer } from './transfer.ts';
+import { changedPaths, listFolder, listPaths, type FolderEntry } from './treeFiles.ts';
 import { CHECK_LOCK, createWorktrees, UNFINISHED } from './worktrees.ts';
 
 export interface GitOptions {
@@ -45,11 +47,25 @@ export interface Git extends GitPort, Transfer {
    * Never once a worker has begun to resolve conflicts, because it drops what the worker did.
    */
   undoMerge(cwd: string, base: Sha): Promise<void>;
+  /** Whether a merge is open in this folder, for example with conflicts that a worker resolves. */
+  isMerging(cwd: string): Promise<boolean>;
   /**
    * Merges the commit `onto` into the commit `sha`, as `mergeBaseInto` does, but touches no branch and no
    * folder. `sha` itself when it has all of `onto` already.
    */
   mergeCommits(repo: string, sha: Sha, onto: Sha, message: string): Promise<{ ok: true; sha: Sha } | { ok: false }>;
+  /**
+   * What merging `onto` into `sha` would give, without a commit. With conflicts, the files that have them, and a tree that holds
+   * both sides with markers, as a worker would get it.
+   */
+  joinTree(repo: string, sha: Sha, onto: Sha): Promise<{ tree: Sha; conflicts: string[] }>;
+  /** How many commits each side has that the other lacks. */
+  distance(repo: string, sha: Sha, base: Sha): Promise<{ ahead: number; behind: number }>;
+  /**
+   * A new branch on `onto` with one commit that takes a merge out again: the difference between `before` and `merge`. Touches no folder.
+   * `nothing`: that isn't in there any more. `conflict`: later commits changed the same places. Then there is no branch.
+   */
+  takeOut(repo: string, what: { merge: Sha; before: Sha; onto: Sha; branch: string; message: string }): Promise<{ ok: true; sha: Sha } | { ok: false; why: 'nothing' | 'conflict'; files: string[] }>;
   /** Into an empty folder, from an address that `cloneAddressProblem` allows. Never asks for anything. */
   clone(address: string, folder: string, options: CloneOptions): Promise<CloneResult>;
   /** Where this branch would be pushed to. Asks no remote, so it says what this computer knows. */
@@ -67,6 +83,19 @@ export interface Git extends GitPort, Transfer {
    * made and checked out. Otherwise it only moves forward, as with `fastForward`.
    */
   settleBase(repo: string, branch: string, to: Sha): Promise<FfResult>;
+  /**
+   * What the worktree `dir`, or `repo` itself, holds now, for looking only. Null when it is no worktree of `repo`, or not ready yet. Files over 5 MB and what
+   * can't be read are as in the last commit. Waits for nobody, and nobody has to wait for it, so it may run while an agent works there.
+   */
+  snapshot(repo: string, dir: string): Promise<Snapshot | null>;
+  /** What one folder of a commit or tree holds. `folder`: from the top, with "/", and '' for the top. Null when it isn't there. */
+  listFolder(repo: string, sha: Sha, folder: string): Promise<FolderEntry[] | null>;
+  /** The paths of all files of a commit or tree, links included, in Git's order. */
+  listPaths(repo: string, sha: Sha): Promise<string[]>;
+  /** Paths that differ between two commits or trees, both names of a rename. */
+  changedPaths(repo: string, from: Sha, to: Sha): Promise<string[]>;
+  /** As in the port. `hides`: files whose content may not be shown. They are in `files`, and the patch leaves them out. */
+  diff(repo: string, from: Sha, to: Sha, options?: DiffOptions): Promise<DiffPage>;
   /** Whether the repository whose top folder this is has no commit at all. */
   isUnborn(folder: string): Promise<boolean>;
   /** Of a folder without a repository or without a commit, which stays as it is. Null when there is too much to list. */
@@ -172,18 +201,6 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
     if ((await currentBranch(session)) !== null) return false;
     const refs = await session.run(['for-each-ref', '--count=1', '--contains', await headSha(session), '--format=%(refname)']);
     return refs.stdout.trim() === '';
-  };
-
-  /** An index entry can be marked so that Git no longer reports changes to its file. */
-  const revealHiddenFiles = async (session: SafeSession) => {
-    const sparse = session.config.some(({ scope, key, value }) => scope !== 'command' && key === 'core.sparsecheckout' && value === 'true');
-    const lines = (await session.run(['ls-files', '-v', '-z'])).stdout.split('\0');
-    const reveal = async (option: string, isHidden: (tag: string) => boolean) => {
-      const files = lines.filter(line => line !== '' && isHidden(line[0]!)).map(line => `${line.slice(2)}\0`);
-      if (files.length > 0) await session.run(['update-index', option, '-z', '--stdin'], { input: files.join('') });
-    };
-    await reveal('--no-assume-unchanged', tag => tag >= 'a' && tag <= 'z');
-    if (!sparse) await reveal('--no-skip-worktree', tag => tag.toUpperCase() === 'S');
   };
 
   /** A commit never changes, so neither does a file in it, nor that it has none of that name. */
@@ -297,6 +314,19 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
       });
       const count = commits.length < limit ? commits.length : Number((await runner.run(repo, ['rev-list', '--count', ...range, '--'])).stdout.trim());
       return { commits, count };
+    },
+    snapshot: (repo, dir) => takeSnapshot(runner, repo, dir),
+    listFolder: async (repo, sha, folder) => {
+      requireSha(sha);
+      return listFolder(runner, repo, sha, folder);
+    },
+    listPaths: async (repo, sha) => {
+      requireSha(sha);
+      return listPaths(runner, repo, sha);
+    },
+    changedPaths: async (repo, from, to) => {
+      requireSha(from, to);
+      return changedPaths(runner, repo, from, to);
     },
     isUnborn: folder => isUnborn(runner, folder),
     looseFiles: (folder, exclude) => looseFiles(runner, folder, exclude),
@@ -535,6 +565,40 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
         return { ok: true, sha: commit.stdout.trim() };
       }),
 
+    joinTree: (repo, sha, onto) =>
+      write(repo, async session => {
+        requireSha(sha, onto);
+        const merge = await session.run(['merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', sha, onto], { ...WRITE, allow: [1] });
+        const [tree = '', ...conflicts] = merge.stdout.split('\0').filter(part => part !== '');
+        return { tree, conflicts: merge.code === 0 ? [] : conflicts.toSorted() };
+      }),
+
+    distance: async (repo, sha, base) => {
+      requireSha(sha, base);
+      const { stdout } = await runner.run(repo, ['rev-list', '--left-right', '--count', `${sha}...${base}`]);
+      const [ahead = 0, behind = 0] = stdout.trim().split(/\s+/).map(Number);
+      return { ahead, behind };
+    },
+
+    takeOut: (repo, { merge, before, onto, branch, message }) =>
+      write(repo, async session => {
+        requireSha(merge, before, onto);
+        requireBranch(branch);
+        const ref = `refs/heads/${branch}`;
+        await session.run(['check-ref-format', ref]);
+        if (!(await isAncestor(session, merge, onto))) return { ok: false, why: 'nothing', files: [] };
+        const treeOf = async (sha: Sha) => (await session.run(['rev-parse', '--verify', `${sha}^{tree}`])).stdout.trim();
+        // As if somebody had gone back to the files before the merge, right after it: then the merge is what both sides share.
+        const back = await session.run(['commit-tree', await treeOf(before), '-p', merge], { input: message });
+        const result = await session.run(['merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', onto, back.stdout.trim()], { ...WRITE, allow: [1] });
+        const [tree = '', ...files] = result.stdout.split('\0').filter(part => part !== '');
+        if (result.code !== 0) return { ok: false, why: 'conflict', files };
+        if (tree === (await treeOf(onto))) return { ok: false, why: 'nothing', files: [] };
+        const sha = (await session.run(['commit-tree', tree, '-p', onto], { input: message })).stdout.trim();
+        await session.run(['update-ref', '-m', `${APP_SLUG}: take back`, ref, sha, '0'.repeat(sha.length)]);
+        return { ok: true, sha };
+      }),
+
     undoMerge: (cwd, base) =>
       write(cwd, async session => {
         requireSha(base);
@@ -543,6 +607,8 @@ export const createGit = ({ platform, gitPath, identity = IDENTITY, pageChars = 
         await refuseLinksOut(session, differ.stdout.split('\0'));
         await dropMerge(session, await headSha(session), base);
       }),
+
+    isMerging: cwd => write(cwd, async session => (await refSha(session, 'MERGE_HEAD')) !== null),
 
     fastForward,
 

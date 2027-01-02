@@ -54,9 +54,13 @@
   height: $switch-height;
   margin: 0;
   border-radius: $radius-pill;
-  background: $color-switch-off;
+  background: $color-switch-off-track;
+  // The ring is what can be seen of it in the dark theme, where a bright track would shine.
+  box-shadow: inset 0 0 0 $border-width $color-switch-off;
   cursor: pointer;
-  transition: background-color $duration-medium $ease-out;
+  transition:
+    background-color $duration-medium $ease-out,
+    box-shadow $duration-medium $ease-out;
 
   &::after {
     content: '';
@@ -66,18 +70,21 @@
     width: $switch-height - 2 * $focus-width;
     height: $switch-height - 2 * $focus-width;
     border-radius: $radius-pill;
-    background: $color-knob;
+    background: $color-switch-off-knob;
     box-shadow: $shadow-knob;
     transition:
       translate $duration-medium $ease-out,
+      background-color $duration-medium $ease-out,
       width $duration-fast $ease-out;
   }
 
   // On is what you chose, so violet and not the colour of the main button.
   &:checked {
-    background: $color-accent-bar;
+    background: $color-switch-on;
+    box-shadow: inset 0 0 0 $border-width $color-switch-on;
 
     &::after {
+      background: $color-switch-on-knob;
       translate: ($switch-width - $switch-height) 0;
     }
   }

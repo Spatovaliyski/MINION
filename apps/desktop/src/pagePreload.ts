@@ -12,6 +12,7 @@ ipcRenderer.on('page:check', (_event, check: DesktopCheck) => {
 
 const bridge: DesktopBridge = {
   openPreview: (projectId, to) => ipcRenderer.invoke('page:preview', projectId, to),
+  placePreview: place => ipcRenderer.invoke('page:place-preview', place),
   onMark: take => {
     const listener = (_event: IpcRendererEvent, id: number, mark: PreviewMark) => {
       const answer = (taken: boolean) => ipcRenderer.send('page:mark-taken', id, taken);

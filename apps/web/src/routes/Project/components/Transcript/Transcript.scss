@@ -202,16 +202,6 @@
   }
 }
 
-// One size for both, so the text stays where it is when the step is done.
-.step-icon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: $icon-size-sm;
-  height: 1.5em;
-}
-
 .step {
   min-width: 0;
   overflow: hidden;
@@ -219,9 +209,17 @@
   white-space: nowrap;
 }
 
-// Below the text of its step, past the icon.
-.seen {
-  padding: $space-2xs 0 $space-sm ($icon-size-sm + $space-sm);
+.state {
+  @include arrive($y: 0);
+}
+
+.unsure {
+  color: $color-warn-ink;
+}
+
+// Each paragraph, list or piece of code comes in once, when the agent begins it.
+.streaming > * > * {
+  @include arrive($y: 0);
 }
 
 .notice {
@@ -250,6 +248,8 @@
   margin: $space-2xs 0 0;
   padding-left: $space-md;
   border-left: $border-width solid $color-border;
+
+  @include unfold;
 }
 
 .failed {

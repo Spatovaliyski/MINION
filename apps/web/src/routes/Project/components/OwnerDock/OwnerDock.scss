@@ -29,6 +29,18 @@
   white-space: nowrap;
 }
 
+// Below the card, for all questions of the dock.
+.bundle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-xs $space-md;
+  padding: $space-xs $space-2xs 0;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
 .away > svg {
   color: $color-warn-ink;
 }

@@ -131,6 +131,12 @@ describe('items', () => {
     expect(toolEvent(view, cwd, 'end')).toMatchObject({ name: 'view_image', ok: true, picture: { path: '/tmp/a.png' } });
   });
 
+  it('names the picture of a page that Codex looked at, and of no other tool', () => {
+    const call = (tool: string) => item({ type: 'mcpToolCall', server: 'orc', tool, status: 'completed', arguments: { address: 'localhost:5173' }, result: { content: [{ type: 'text', text: '{}' }, { type: 'image', data: 'BBBB', mimeType: 'image/jpeg' }] } });
+    expect(toolEvent(call('look_at_page'), cwd, 'end')).toMatchObject({ summary: 'localhost:5173', picture: { data: 'BBBB' } });
+    expect(toolEvent(call('get_task'), cwd, 'end')).not.toHaveProperty('picture');
+  });
+
   it('names the skills whose instructions a command read, as Codex reports it', () => {
     const run = (status: string, ...commandActions: object[]) => item({ type: 'commandExecution', command: 'x', commandActions, status });
     const skill = (name: string) => ({ type: 'read', command: 'cat', name: 'SKILL.md', path: `/work/.agents/skills/${name}/SKILL.md` });
@@ -151,7 +157,7 @@ describe('approvals', () => {
     const command = `pwsh -Command '${'x'.repeat(500)}'`;
     expect(commandApproval({ kind: 'command', command, cwd: '/w', reason: 'network' })).toEqual({
       title: 'Codex asks to run a command: network',
-      detail: { kind: 'command', command, cwd: '/w', shell: 'codex' },
+      detail: { kind: 'command', command, cwd: '/w', shell: 'codex', says: 'network' },
     });
   });
 

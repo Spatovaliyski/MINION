@@ -1,7 +1,7 @@
 import { query, type EffortLevel, type HookCallback, type Options, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { APP_SLUG, DANGER_REASONS, MCP_SERVER_NAME, type Approve, type CheckCommand, type Danger, type ProviderAccount, type TurnRequest } from '@orc/contracts';
+import { APP_SLUG, DANGER_REASONS, MCP_SERVER_NAME, type Approve, type CheckCommand, type Danger, type IsHarmless, type ProviderAccount, type TurnRequest } from '@orc/contracts';
 import { checkToolCall, dangerOf, isInside, TEAM_TOOLS, toolsFor } from './guard.ts';
 import type { Child } from './spawn.ts';
 import { approvalDetail } from './translate.ts';
@@ -39,6 +39,7 @@ export interface TurnLaunch extends Launch {
   dataDir: string;
   tempDir: string;
   checkCommand: CheckCommand;
+  isHarmless: IsHarmless;
   abort: AbortController;
 }
 
@@ -86,6 +87,8 @@ export const turnOptions = (launch: TurnLaunch): Options => {
           },
         }
       : {},
+    // Tells when the agent has read a message that came during the turn.
+    ...(request.onOpen ? { extraArgs: { 'replay-user-messages': null } } : {}),
     // The other way of sending them puts the token on the command line.
     mcpServersDelivery: 'initialize',
     ...(launch.commandSandbox && access === 'write'
@@ -140,6 +143,8 @@ export const turnOptions = (launch: TurnLaunch): Options => {
       if (access === 'full' && !danger) return { behavior: 'allow', decisionClassification: 'config' };
       const ended = AbortSignal.any([signal, abort.signal]);
       const detail = approvalDetail(tool, input, folder);
+      // `suppressAlwaysAllowRule`: Claude Code itself is not sure what the command says.
+      if (!danger && !suppressAlwaysAllowRule && detail.kind === 'command' && detail.shell !== undefined && launch.isHarmless({ ...guarded, shell: detail.shell, command: detail.command, cwd: detail.cwd })) return { behavior: 'allow', decisionClassification: 'config' };
       if (suppressAlwaysAllowRule && detail.kind === 'command') delete detail.shell;
       if (danger && detail.kind === 'command') detail.danger = danger;
       const answer = await approve({

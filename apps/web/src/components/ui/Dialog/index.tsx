@@ -138,8 +138,8 @@ export namespace Dialog {
     onExited?: () => void;
     children?: React.ReactNode;
     actions?: React.ReactNode;
-    /** `left` and `right` are full-height drawers; `right-wide` is for task details; `large` is wide, for a form in columns. */
-    placement?: 'center' | 'left' | 'right' | 'right-wide' | 'large';
+    /** `left` and `right` are full-height drawers; `right-wide` is for task details; `large` is wide, for a form in columns; `full` is the whole window without a frame, for what stands alone on a dark ground. */
+    placement?: 'center' | 'left' | 'right' | 'right-wide' | 'large' | 'full';
     className?: string;
   }
 }

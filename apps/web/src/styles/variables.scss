@@ -33,7 +33,11 @@ $light: (
   on-accent-disabled: #6a6a74,
   bubble: #e9e5fb,
   track: #e4e4e8,
+  switch-on: #7a63e0,
+  switch-on-knob: #ffffff,
   switch-off: #82828d,
+  switch-off-track: #82828d,
+  switch-off-knob: #ffffff,
   pipe-ink: #1a5aa8,
   pipe-soft: #e1edfb,
   pipe-bar: #3f82d0,
@@ -90,7 +94,11 @@ $dark: (
   on-accent-disabled: #b0b0ba,
   bubble: #2a2540,
   track: #323236,
+  switch-on: #705ecf,
+  switch-on-knob: #e4dfff,
   switch-off: #7a7a85,
+  switch-off-track: #232327,
+  switch-off-knob: #a6a6b0,
   pipe-ink: #7ab6ff,
   pipe-soft: #232f40,
   pipe-bar: #7ab6ff,
@@ -161,7 +169,11 @@ $color-on-accent-disabled: var(--color-on-accent-disabled);
 $color-on-accent: var(--color-on-accent);
 $color-bubble: var(--color-bubble);
 $color-track: var(--color-track);
+$color-switch-on: var(--color-switch-on);
+$color-switch-on-knob: var(--color-switch-on-knob);
 $color-switch-off: var(--color-switch-off);
+$color-switch-off-track: var(--color-switch-off-track);
+$color-switch-off-knob: var(--color-switch-off-knob);
 // pipe: what MINION itself does, such as checking and merging.
 $color-pipe-ink: var(--color-pipe-ink);
 $color-pipe-soft: var(--color-pipe-soft);
@@ -191,7 +203,6 @@ $color-chart-green: var(--color-chart-green);
 $color-chart-pink: var(--color-chart-pink);
 $color-chart-brown: var(--color-chart-brown);
 // The knob of a switch is white in both themes, on and off.
-$color-knob: #ffffff;
 // A code is read by a camera, so black on white whatever the theme.
 $qr-paper: #ffffff;
 $qr-ink: #000000;
@@ -254,7 +265,13 @@ $sidebar-width: 248px;
 // The side bar as a strip of icons, each as large as this.
 $sidebar-width-small: 60px;
 $sidebar-icon: 36px;
-$rail-width: 288px;
+// The side panel, and how wide it gets to read changes in. Below `$tabs-width` only its chosen tab has a name.
+$side-width: clamp(340px, 30vw, 600px);
+$side-width-big: 60vw;
+// The browser in a side panel that lies over the page.
+$browser-min-height: 60vh;
+$tabs-width: 620px;
+$fact-name-width: 72px;
 // The title row. Keep in sync with TITLE_HEIGHT in apps/desktop/src/titleBar.ts.
 $header-height: 48px;
 // The top bar of a phone, which has the title, and its bottom bar.
@@ -265,6 +282,8 @@ $panel-gap: 8px;
 // its title and some room in the tabs, then the blocks of the progress, then its words, and at last
 // the project's name.
 $header-tight-width: 900px;
+// Before that, what goes on beside the number of finished tasks.
+$header-more-width: 1000px;
 $header-progress-width: 860px;
 $header-words-width: 760px;
 $header-place-width: 580px;
@@ -319,14 +338,21 @@ $role-row-height: 64px;
 $role-title-width: 128px;
 $role-report-width: 150px;
 $role-actions-width: 148px;
-// The narrowest a lane of the board gets, the height of its title, and the room above and below a card's text.
-$board-column-width: 168px;
-$lane-title-height: 36px;
+// The narrowest a lane of the board gets, the height of its title, and that of a card's foot.
+$board-column-width: 208px;
+$lane-title-height: 40px;
+$card-foot-height: 36px;
+// The room above and below the text of a role's card.
 $card-inset: 10px;
 // Narrower than that, for example beside the workstation at 1440px, board lanes share their place.
-$board-width-all: 1032px;
+$board-width-all: 1064px;
 // Narrower than that, a chat says how full it is with a bar and a number, without a word.
 $chat-meter-full: 640px;
+// The plan above the message box, beyond which it scrolls. The conversation keeps most of the height.
+$plan-height: 26dvh;
+$plan-height-compact: 20dvh;
+// The tasks' names in it line up, and what happens to each stands beside them.
+$plan-title-width: 46%;
 // How full a chat is: the bar in its line, the panel that opens above it with its columns of numbers, and what
 // of the window's height that panel leaves to the page's title and the lines below it.
 $context-meter-width: 32px;
@@ -369,6 +395,12 @@ $chevron-inset: 8px;
 $chevron-room: 30px;
 $tooltip-width: 240px;
 $row-height: 36px;
+// A line of the file tree, and what each folder it is in moves it to the right. The editor and the tree stand side by side from
+// this width of the panel on, the tree as wide as the last one.
+$tree-row-height: 24px;
+$tree-indent: 14px;
+$files-split: 640px;
+$files-tree-width: 240px;
 // A line of the side bar, the small buttons on it, and the room between two lines.
 $nav-row-height: 30px;
 $nav-button: 24px;
@@ -445,8 +477,11 @@ $map-aside-width: 280px;
 $card-pad: 14px;
 // An attached picture, the button that takes it off, and the widest view of one.
 $thumbnail-size: 64px;
+$picture-width: 360px;
+$picture-height: 225px;
 $remove-size: 22px;
-$viewer-width: 960px;
+// Free around a picture that is shown alone. The button that closes it fits there.
+$viewer-edge: 56px;
 // The composer grows with its text up to this, so the conversation stays visible.
 $composer-max-height: 240px;
 $composer-min-height: 64px;
@@ -459,6 +494,7 @@ $facts-width: 340px;
 $duration-fast: 120ms;
 $duration-medium: 180ms;
 $duration-slow: 240ms;
+$duration-draw: 360ms;
 $duration-spin: 800ms;
 $duration-pulse: 1600ms;
 // What arrives or moves slows down into place, what leaves speeds away.
@@ -466,6 +502,8 @@ $ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 $ease-in: cubic-bezier(0.4, 0, 1, 1);
 // How far something comes from while it appears, and how small a surface in the middle starts.
 $motion-shift: 8px;
+// A little more than the tick of an icon is long, in the units of its drawing.
+$tick-length: 12;
 $appear-scale: 0.96;
 
 $z-menu: 20;
@@ -479,11 +517,17 @@ $title-end: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 10
 // Below this, the window controls leave the desktop app's header too little room beside them.
 $breakpoint-title: 560px;
 
-// Below this, the choice of approvals in the message box is only its icon.
-$breakpoint-approvals: 560px;
+// Where the chat is narrower, on a phone or beside the side panel, the choices in the message box are only their icons.
+$chat-words: 440px;
 
 // Keep in sync with layouts/Workspace, which picks columns or overlays at the same widths.
 $breakpoint-compact: 960px;
+
+// What is behind a picture that is shown alone is dark in both themes.
+$viewer-bg: rgba(0, 0, 0, 0.88);
+$viewer-ink: #f4f4f6;
+$viewer-button: rgba(0, 0, 0, 0.6);
+$viewer-button-hover: rgba(70, 70, 78, 0.9);
 
 // The brain graph is dark in both themes.
 $brain-bg: #02050b;
@@ -525,6 +569,17 @@ $brain-label-dim: #a3b0cb;
 }
 
 /// Read by screen readers, not shown.
+// On its own ground, because a picture of any colour can be under it.
+@mixin over-picture {
+  background: $viewer-button;
+  color: $viewer-ink;
+
+  &:hover:enabled {
+    background: $viewer-button-hover;
+    color: $viewer-ink;
+  }
+}
+
 @mixin visually-hidden {
   position: absolute;
   width: 1px;
@@ -546,6 +601,35 @@ $brain-label-dim: #a3b0cb;
     from {
       opacity: 0;
       translate: var(--arrive-x) var(--arrive-y);
+    }
+  }
+}
+
+/// Opens to its height instead of being there at once. Where a browser can't do that, it simply appears.
+@mixin unfold {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  height: auto;
+  transition:
+    height $duration-slow $ease-out,
+    opacity $duration-slow $ease-out;
+
+  @starting-style {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+/// A tick is drawn instead of being there at once. For the icon of a finished step.
+@mixin draw-tick {
+  path {
+    stroke-dasharray: $tick-length;
+    animation: draw-tick $duration-draw $ease-out backwards;
+  }
+
+  @keyframes draw-tick {
+    from {
+      stroke-dashoffset: $tick-length;
     }
   }
 }

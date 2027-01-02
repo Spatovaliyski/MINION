@@ -16,6 +16,8 @@ const command = z.object({
    * as `LeadPart` says for the Manager. Left out: nothing.
    */
   danger: dangerSchema.optional(),
+  /** What the agent says it is for. Nobody has checked it. */
+  says: z.string().optional(),
 });
 
 /** Everything in here can be written by an agent. Show it as plain text, never as markup. */
@@ -56,8 +58,8 @@ export type ApprovalDetail = z.infer<typeof approvalDetailSchema>;
 export type ApprovalKind = ApprovalDetail['kind'];
 
 /**
- * The Manager's part in a request that came to it first: a command of a turn with full access that the check could neither
- * clear nor call dangerous. The owner can answer it all the time.
+ * The Manager's part in a request that came to it first: a command of a worker, unless the project says that the owner is asked, and
+ * never one that is dangerous for certain. The owner can answer it all the time.
  */
 export const leadPartSchema = z.object({
   /**
@@ -83,7 +85,7 @@ export const approvalViewSchema = z
     decidedAt: msSchema.nullable(),
     /** Left out: the Manager has no part in it. Unless it says `allowed` or `denied`, or nobody answered, the owner decided what is decided. */
     lead: leadPartSchema.optional(),
-    /** Only of a worker with full access, once the owner has the request: when it is declined by itself. Left out: it waits for ever. */
+    /** Only in a task, once the owner has the request: when it is declined by itself. Left out: it waits for ever, as in a chat with the owner. */
     ownerUntil: msSchema.optional(),
     /** It was declined because that time was over. */
     unanswered: z.literal(true).optional(),

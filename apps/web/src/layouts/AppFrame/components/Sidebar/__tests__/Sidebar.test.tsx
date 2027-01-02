@@ -88,7 +88,7 @@ describe('Sidebar', () => {
     await setup({ 'GET /api/overview': { ...data, ...change } });
     const second = nav().getByRole('button', { name: /second/ });
 
-    expect(within(second).getByTitle('sidebar.working')).toBeTruthy();
+    expect(within(second).getByTitle('plan.going.agents')).toBeTruthy();
     expect(second.textContent).not.toContain('sidebar.manager.idle');
   });
 
@@ -117,6 +117,36 @@ describe('Sidebar', () => {
     act(() => daemon.sendEvents(event(11, 'project.removed', { projectId: 'p2' }, { projectId: 'p2' })));
     await settle();
     expect(nav().queryByRole('button', { name: /second/ })).toBeNull();
+  });
+
+  it('should rename a project where its name stands, and keep the old name on Escape', async () => {
+    const { daemon } = await setup({ 'PATCH /api/projects/p2': { ok: true } });
+    const field = () => nav().getByRole<HTMLInputElement>('textbox', { name: 'sidebar.rename_field' });
+    const rename = (name: string, key: string) => {
+      fireEvent.contextMenu(nav().getByRole('button', { name: /second/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'sidebar.rename' }));
+      expect(document.activeElement).toBe(field());
+      fireEvent.change(field(), { target: { value: name } });
+      fireEvent.keyDown(field(), { key });
+    };
+
+    rename('Other', 'Escape');
+    rename('  ', 'Enter');
+    await settle();
+    expect(daemon.changes()).toEqual([]);
+
+    rename(' Shop ', 'Enter');
+    await settle();
+    expect(daemon.changes()).toEqual([{ call: 'PATCH /api/projects/p2', body: { name: 'Shop' } }]);
+    expect(nav().queryByRole('textbox')).toBeNull();
+  });
+
+  it('should lead to the settings of a project', async () => {
+    const { router } = await setup();
+    fireEvent.contextMenu(nav().getByRole('button', { name: /second/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'sidebar.settings' }));
+    await settle();
+    expect(router.state.location.pathname).toBe('/projects/p2/settings');
   });
 
   it('should go to another project when the one on screen is removed', async () => {
@@ -165,15 +195,16 @@ describe('Sidebar', () => {
     expect(daemon.changes()).toEqual([{ call: 'PATCH /api/sessions/s9', body: { archived: false } }]);
   });
 
-  it('should sum up the computer while the workstation column is closed', async () => {
+  it('should sum up the computer while the side panel does not show the workstation', async () => {
     await setup({ 'GET /api/projects/p1/snapshot': snapshot() });
     const side = () => within(screen.getByRole('complementary', { name: 'workspace.sidebar' }));
-    // Beside the chat the column is open, and says all of it.
-    expect(side().queryByTitle('workspace.open_workstation')).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'workspace.toggle_rail' }));
-
     expect(side().getByTitle('workspace.open_workstation').textContent).toContain('LYCCE');
+
+    fireEvent.click(side().getByTitle('workspace.open_workstation'));
+
+    // The panel says all of it.
+    expect(side().queryByTitle('workspace.open_workstation')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'sidePanel.workstation' })).toHaveProperty('checked', true);
   });
 
   describe('small', () => {

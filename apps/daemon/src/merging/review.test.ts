@@ -25,12 +25,14 @@ const codeOf = (job: () => unknown): string | null => {
 };
 
 describe('approvals', () => {
-  it('asks the Manager, then the owner, for exactly the commit that was checked', async () => {
+  it('asks a reviewer, then the owner, for exactly the commit that was checked', async () => {
     bench = await startMergeBench(FILES, { policy: 'manual' });
     const id = await bench.submit({ title: 'Add a page', files: { 'page.txt': 'x' } });
     const headSha = (await bench.inState(id, 'review')).headSha!;
-    const [message] = bench.messages('lead') as [string];
-    for (const part of [id, 'Add a page', headSha, 'Gates passed on this commit: test (', 'I tested everything', 'get_diff', 'Your approval is a recommendation']) expect(message).toContain(part);
+    const [message] = bench.asked() as [string];
+    for (const part of [id, 'Add a page', headSha, 'Gates passed on this commit: test (', 'get_diff', 'give_verdict']) expect(message).toContain(part);
+    expect(message).not.toContain('I tested everything');
+    expect(bench.messages('lead')).toEqual([]);
     expect(message.length).toBeLessThan(1000);
 
     expect(codeOf(() => recommend(id, 'a'.repeat(40)))).toBe('stale');
@@ -112,7 +114,7 @@ describe('a project whose gates can say nothing', () => {
     bench = await startMergeBench({ 'README.md': 'x' }, { policy: 'auto' });
     const id = await bench.submit({ files: { 'page.txt': 'x' } });
     const { headSha } = await bench.inState(id, 'review');
-    expect(bench.messages('lead')).toEqual([expect.stringContaining('Nothing was checked automatically: this project has no gates.')]);
+    expect(bench.asked()).toEqual([expect.stringContaining('Nothing was checked automatically: this project has no gates.')]);
     expect(recommend(id)).toBe('owner');
     decide(pending(id)[0]!.id, 'allow', headSha!);
     await bench.inState(id, 'merged');

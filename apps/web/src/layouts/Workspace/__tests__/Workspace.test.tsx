@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { act } from 'react';
 import { useSidebar } from 'hooks/useSidebar';
-import { useWorkstation } from 'hooks/useWorkstation';
+import { useSidePanel, type Place } from 'hooks/useSidePanel';
 import { setViewport } from '../../../testing/viewport.ts';
 import { Workspace } from '..';
 
@@ -12,10 +12,15 @@ const navItems = [
   { to: '/board', label: 'Board', icon: <svg />, badge: '3' },
 ];
 
+const places: Place[] = [
+  { id: 'workstation', label: 'Computer', icon: <svg />, content: <p>accounts</p> },
+  { id: 'agents', label: 'Agents', icon: <svg />, content: <p>who works</p> },
+];
+
 const setup = (width = 1440, props: Partial<Workspace.Props> = {}) => {
   setViewport(width);
   const element = (
-    <Workspace title="Lead" subtitle="demo - Idle" sidebar={<p>projects</p>} rail={<p>accounts</p>} navItems={navItems} {...props}>
+    <Workspace title="Lead" subtitle="demo - Idle" sidebar={<p>projects</p>} places={places} navItems={navItems} {...props}>
       <p>content</p>
     </Workspace>
   );
@@ -29,10 +34,10 @@ const setup = (width = 1440, props: Partial<Workspace.Props> = {}) => {
 
 const button = (name: string) => screen.getByRole('button', { name });
 
-/** As the foot of the side bar does: it opens the column and then is not needed. */
+/** As the foot of the side bar does: it opens the panel and then is not needed. */
 function Opener() {
-  const workstation = useWorkstation()!;
-  return workstation.isOpen ? null : <button onClick={workstation.open}>open it</button>;
+  const panel = useSidePanel()!;
+  return panel.shown === 'agents' ? null : <button onClick={() => panel.open('agents')}>open it</button>;
 }
 
 function Size() {
@@ -87,7 +92,7 @@ describe('Workspace', () => {
 
   it('should remember what was chosen for the chat and for other pages, each by itself', () => {
     setup(1440, { isStream: true });
-    fireEvent.click(button('workspace.toggle_rail'));
+    fireEvent.click(button('workspace.toggle_panel'));
     expect(screen.queryByText('accounts')).toBeNull();
     expect(window.localStorage.getItem('minion.rail-collapsed')).toBe('true');
     expect(window.localStorage.getItem('minion.rail-collapsed.pages')).toBeNull();
@@ -96,7 +101,7 @@ describe('Workspace', () => {
   it('should open the column of another page on request', () => {
     setup();
 
-    fireEvent.click(button('workspace.toggle_rail'));
+    fireEvent.click(button('workspace.toggle_panel'));
 
     expect(screen.getByText('accounts')).toBeTruthy();
     expect(window.localStorage.getItem('minion.rail-collapsed.pages')).toBe('false');
@@ -109,17 +114,17 @@ describe('Workspace', () => {
     fireEvent.click(button('open it'));
 
     expect(screen.queryByRole('button', { name: 'open it' })).toBeNull();
-    expect(document.activeElement).toBe(button('workspace.toggle_rail'));
+    expect(document.activeElement).toBe(button('workspace.toggle_panel'));
   });
 
-  it('should give the focus to the workstation button after a drawer that something else opened', () => {
+  it('should give the focus to the button of the panel after a sheet that something else opened', () => {
     setup(1100, { sidebar: <Opener /> });
     button('open it').focus();
     fireEvent.click(button('open it'));
 
     fireEvent.click(button('common.close'));
 
-    expect(document.activeElement).toBe(button('workspace.toggle_rail'));
+    expect(document.activeElement).toBe(button('workspace.toggle_panel'));
   });
 
   it('should bring the tab you are on into sight where not all of them fit', async () => {
@@ -172,7 +177,7 @@ describe('Workspace', () => {
       row.getByText('demo'),
       row.getByRole('navigation', { name: 'workspace.sections' }),
       row.getByText('3 done'),
-      row.getByRole('button', { name: 'workspace.toggle_rail' }),
+      row.getByRole('button', { name: 'workspace.toggle_panel' }),
     ];
 
     parts.slice(1).forEach((part, index) => expect(parts[index]!.compareDocumentPosition(part)).toBe(Node.DOCUMENT_POSITION_FOLLOWING));
@@ -199,7 +204,7 @@ describe('Workspace', () => {
     setup(1100);
     expect(screen.queryByText('accounts')).toBeNull();
 
-    fireEvent.click(button('workspace.toggle_rail'));
+    fireEvent.click(button('workspace.toggle_panel'));
 
     expect(within(screen.getByRole('dialog')).getByText('accounts')).toBeTruthy();
     expect(window.localStorage.getItem('minion.rail-collapsed')).toBeNull();
@@ -217,15 +222,24 @@ describe('Workspace', () => {
     expect(within(screen.getByRole('dialog')).getByText('accounts')).toBeTruthy();
   });
 
-  it.each([
-    [1440, 'workspace.toggle_rail'],
-    [1100, 'workspace.toggle_rail'],
-    [375, 'workspace.status'],
-  ])('should name the workstation once at %i px', (width, opener) => {
-    setup(width);
-    if (opener) fireEvent.click(button(opener));
+  it('should show what was chosen last, also after a reload, and take most of the width on request', () => {
+    setup(1440, { isStream: true });
+    fireEvent.click(screen.getByRole('radio', { name: 'Agents' }));
+    expect(screen.getByText('who works')).toBeTruthy();
+    expect(screen.queryByText('accounts')).toBeNull();
 
-    expect(screen.getAllByRole('heading', { name: 'workspace.workstation' })).toHaveLength(1);
+    fireEvent.click(button('sidePanel.bigger'));
+    expect(screen.getByRole('complementary', { name: 'workspace.panel' }).className).toContain('big');
+    cleanup();
+    setup(1440, { isStream: true });
+    expect(screen.getByText('who works')).toBeTruthy();
+    expect(button('sidePanel.smaller')).toBeTruthy();
+  });
+
+  it('should keep a place that is gone from being chosen', () => {
+    window.localStorage.setItem('minion.side-panel', 'terminal');
+    setup(1440, { isStream: true });
+    expect(screen.getByText('accounts')).toBeTruthy();
   });
 
   it.each([

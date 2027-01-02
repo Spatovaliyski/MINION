@@ -6,6 +6,8 @@ import type { QuotaReading } from './quota.ts';
 
 export const waitCodeSchema = z.enum([
   'held',
+  /** Parked until somebody takes it out, see `TaskRecord.backlog`. */
+  'backlog',
   'dependency',
   /** A dependency was cancelled, so this never resolves by itself. */
   'dependency_cancelled',
@@ -129,7 +131,9 @@ export interface Candidate {
   bindings: { accountId: Id; rank: number; model: string | null }[];
   /** Active ones for this task plus project-wide ones. Project-wide holds never stop the lead. */
   holds: { id: Id; kind: HoldKind; reason: string; expiresAt: Ms | null }[];
-  unmergedDeps: { id: Id; title: string; state: TaskState }[];
+  unmergedDeps: { id: Id; title: string; state: TaskState; backlog?: boolean }[];
+  /** See `TaskRecord.backlog`. Left out: it isn't. */
+  backlog?: boolean;
   /** Of a task. Left out: nothing of it can go to a helper. */
   kind?: TaskKind;
   /** The role of a task, which a helper may lend for or not. */

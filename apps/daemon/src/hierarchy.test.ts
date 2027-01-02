@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CONFIG_FILE, type Id, type Role, type RoleInput } from '@orc/contracts';
+import { CONFIG_FILE, DECIDES_MS, type Id, type Role, type RoleInput } from '@orc/contracts';
 import type { FakeScript, FakeStep } from '@orc/provider-fake';
 import { configOf, FILES } from './merging/testing/merge-bench.ts';
 import { newKey } from './testing/bench.ts';
@@ -41,6 +41,7 @@ const lead = async () => {
 const question = () => bench.until('the question', () => read().openQuestions({ projectId: bench.projectId })[0]);
 const holds = () => read().activeHolds({ projectId: bench.projectId }, Date.now());
 const toLead = () => read().pendingMessages(bench.projectId, 'lead');
+const reviewOf = (id: string) => bench.until('the review', () => bench.prompts(/Judge the change of task/).some(prompt => prompt.includes(id)));
 
 describe('a task that the owner reviews', () => {
   it("is still the Manager's, which only can't decide about its result", async () => {
@@ -68,7 +69,7 @@ describe('a task that the owner reviews', () => {
 
     // In the middle of its turn, the owner hands the review over.
     await bench.browser.call('updateTask', { params: { id }, body: { leadReviews: true } });
-    expect(toLead()).toMatchObject([{ taskId: id, badge: 'needs_review', wakes: true }]);
+    await reviewOf(id);
     expect(await bench.call(session, 'approve_task', { taskId: id, headSha, note: 'Good' })).toMatchObject({ ok: true });
   });
 });
@@ -224,7 +225,9 @@ describe('a role that reports to the owner', () => {
 
     await save('backend', { reportsTo: 'lead' });
     expect(read().pendingApprovals({ projectId: bench.projectId })).toEqual([]);
-    expect(toLead().map(({ taskId, badge }) => [taskId, badge]).toSorted()).toEqual([[changed, 'needs_review'], [unchanged, 'needs_review']].toSorted());
+    // A reviewer reads the change. The Manager has nothing to read, and closes what changed nothing.
+    expect(toLead().map(({ taskId, badge }) => [taskId, badge])).toEqual([[unchanged, 'needs_review']]);
+    await reviewOf(changed);
     expect(read().taskView(unchanged)?.reportsToOwner).toBe(false);
   });
 
@@ -337,6 +340,20 @@ describe('asking another role', () => {
     // It isn't the Manager's question either.
     const [open] = read().openQuestions({ projectId: bench.projectId });
     expect(await bench.call(session, 'answer_worker', { questionId: open!.id, answer: 'A' })).toMatchObject({ ok: false });
+  });
+
+  it('ends after a while when the asked role is stopped, but not while it works on its answer', async () => {
+    await start([manager(...idle), adviser(...idle), askingWorker(asks('ask_role', { role: 'frontend' }))]);
+    await save('backend', { contacts: ['frontend'] });
+    const id = await bench.addTask();
+    const asked = await question();
+    const session = await running('the asked role', () => read().openRoleSession(bench.projectId, 'frontend'));
+    bench.pass(DECIDES_MS + 1);
+    expect(read().question(asked.id)?.answer).toBeNull();
+    await bench.browser.call('interruptSession', { params: { id: session } });
+    await bench.until('its end', () => read().question(asked.id)?.answeredAt);
+    expect(read().question(asked.id)?.answer).toMatch(/did not answer in time/);
+    await bench.inState(id, 'review');
   });
 
   it('is refused for a role without an account, and ends when the asked one loses its last', async () => {

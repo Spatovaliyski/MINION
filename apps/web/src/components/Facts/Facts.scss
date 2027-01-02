@@ -1,0 +1,48 @@
+@use 'styles/variables' as *;
+
+.facts {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin: 0;
+  font-size: $font-sm;
+}
+
+.fact {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $control-height-sm;
+
+  & + & {
+    border-top: $border-width solid $color-border;
+  }
+}
+
+.name {
+  flex: none;
+  width: $fact-name-width;
+  color: $color-ink-subtle;
+}
+
+.value,
+.copy {
+  margin: 0;
+}
+
+.value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: $color-ink;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.warning {
+  color: $color-warn-ink;
+}
+
+.copy {
+  flex: none;
+}

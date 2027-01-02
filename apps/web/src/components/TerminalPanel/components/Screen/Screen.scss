@@ -1,0 +1,220 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-xs;
+  min-height: 0;
+}
+
+.scroller {
+  flex: 1;
+  min-height: $line-sm * 3;
+  padding: $space-sm;
+  border: $border-width solid $color-border;
+  border-radius: $radius-lg;
+  background: $color-surface-field;
+  color: $color-ink;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+  font-variant-ligatures: none;
+  line-height: $line-sm;
+  cursor: text;
+  // Always there, so that its coming and going doesn't change how many columns fit.
+  overflow-x: hidden;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  // The drawing keeps the place itself, where not every browser does.
+  overflow-anchor: none;
+
+  &:focus {
+    outline: none;
+  }
+
+  &:focus-within {
+    border-color: $color-accent;
+  }
+}
+
+.canvas {
+  position: relative;
+}
+
+// Each character stands in its cell, whatever direction the text says it has.
+.row {
+  height: $line-sm;
+  white-space: pre;
+  direction: ltr;
+  unicode-bidi: bidi-override;
+}
+
+// What another font draws would be a little wider or narrower than a cell, and move everything after it.
+.cell,
+.wide {
+  display: inline-block;
+  height: $line-sm;
+  vertical-align: top;
+}
+
+.cell {
+  width: 1ch;
+}
+
+.wide {
+  width: 2ch;
+}
+
+.bold {
+  font-weight: $weight-semibold;
+}
+
+.dim {
+  opacity: 0.7;
+}
+
+.italic {
+  font-style: italic;
+}
+
+.underline {
+  text-decoration: underline;
+}
+
+.struck {
+  text-decoration: line-through;
+}
+
+.underline.struck {
+  text-decoration: underline line-through;
+}
+
+// The 16 colours that programs know by name. Black and white are only ink here: in the other theme one of them
+// would be gone.
+$inks: (
+  0: $color-ink-muted,
+  1: $color-danger-ink,
+  2: $color-ok-ink,
+  3: $color-chart-amber,
+  4: $color-pipe-ink,
+  5: $color-chart-pink,
+  6: $color-chart-teal,
+  7: $color-ink-body,
+  8: $color-ink-subtle,
+  9: $color-danger-ink,
+  10: $color-ok-ink,
+  11: $color-warn-ink,
+  12: $color-pipe-ink,
+  13: $color-accent-ink,
+  14: $color-chart-teal,
+  15: $color-ink,
+);
+
+// Soft ones, on which every one of those inks can be read, whatever a program puts together.
+$backs: (
+  0: $color-surface-card,
+  1: $color-danger-soft,
+  2: $color-ok-soft,
+  3: $color-warn-soft,
+  4: $color-pipe-soft,
+  5: $color-accent-soft,
+  6: $color-pipe-soft,
+  7: $color-surface-card,
+  8: $color-surface-card,
+  9: $color-danger-soft,
+  10: $color-ok-soft,
+  11: $color-warn-soft,
+  12: $color-pipe-soft,
+  13: $color-accent-soft,
+  14: $color-pipe-soft,
+  15: $color-surface-card,
+);
+
+@each $index, $color in $inks {
+  .ink-#{$index} {
+    color: $color;
+  }
+}
+
+@each $index, $color in $backs {
+  .back-#{$index} {
+    background: $color;
+  }
+}
+
+.inverse {
+  background: $color-ink;
+  color: $color-surface-field;
+}
+
+.cursor {
+  outline: $border-width solid $color-ink-subtle;
+  outline-offset: -$border-width;
+
+  .scroller:focus-within:not(.ended) & {
+    outline: none;
+    background: $color-ink;
+    color: $color-surface-field;
+  }
+
+  .ended & {
+    outline: none;
+  }
+}
+
+// Takes what is typed. It shows only what is still being put together, in place of the cursor.
+.field {
+  position: absolute;
+  width: 1ch;
+  height: $line-sm;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font: inherit;
+  line-height: inherit;
+  white-space: pre;
+  overflow: hidden;
+  resize: none;
+  pointer-events: none;
+
+  &:focus {
+    outline: none;
+  }
+
+  &[data-composing] {
+    width: 20ch;
+    background: $color-accent-soft;
+    color: $color-ink;
+  }
+}
+
+.measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-sm;
+  min-height: $control-height-sm;
+}
+
+.state,
+.hint {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.hint {
+  margin-left: auto;
+}

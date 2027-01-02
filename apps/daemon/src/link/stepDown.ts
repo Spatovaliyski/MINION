@@ -1,4 +1,4 @@
-import { DIRECT_ROLE, type Handoff, type Id, type Ms, type Reader, type Writer } from '@orc/contracts';
+import { OWN_ROLES, type Handoff, type Id, type Ms, type Reader, type Writer } from '@orc/contracts';
 import { emitProject, emitSession, needProject } from '../emit.ts';
 import { endTaskSession } from '../tasks/steps.ts';
 
@@ -12,7 +12,7 @@ export type HandoffsOf = (read: Reader, projectId: Id, at: Ms) => ReadonlyMap<Id
 export const stepDown = (w: Writer, projectId: Id, { machineId, epoch }: { machineId: Id; epoch: number }, handoffsOf: HandoffsOf, at: Ms): void => {
   for (const job of w.openRemoteJobs({ direction: 'out', projectId })) w.endRemoteJob(job.machineId, job.id, 'cancelled', at);
   const handoffs = handoffsOf(w, projectId, at);
-  for (const name of new Set([...w.roles(projectId).map(role => role.name), DIRECT_ROLE])) {
+  for (const name of new Set([...w.roles(projectId).map(role => role.name), ...OWN_ROLES])) {
     const session = w.openRoleSession(projectId, name);
     // A chat that still runs ends by itself, and can do nothing here any more.
     if (!session || w.runningTurn(session.id)) continue;

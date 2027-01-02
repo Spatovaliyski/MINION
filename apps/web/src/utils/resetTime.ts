@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next';
 import { formatDateTime } from './dateFormat';
 
 /** How long `ms` still is, in whole minutes rounded down. From a day on the minutes don't matter. */
-const timeLeft = (ms: number, t: TFunction): string => {
+export const timeLeft = (ms: number, t: TFunction): string => {
   const total = Math.floor(ms / 60_000);
   if (total < 1) return t('usage.left.under_minute');
   const days = Math.floor(total / (24 * 60));

@@ -1,0 +1,140 @@
+@use 'styles/variables' as *;
+
+// The panel around it tells whether the tree and a file have room beside each other.
+.wrapper {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: files / inline-size;
+}
+
+.split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.side,
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.side {
+  padding-top: $space-xs;
+}
+
+.treeInFront > .main,
+.fileInFront > .side {
+  display: none;
+}
+
+@container files (min-width: #{$files-split}) {
+  .treeInFront > .main,
+  .fileInFront > .side {
+    display: flex;
+  }
+
+  .side {
+    flex: none;
+    width: $files-tree-width;
+    border-right: $border-width solid $color-border;
+  }
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-2xs;
+  padding: 0 $space-2xs $space-xs $space-md;
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+  padding: $space-sm $space-md;
+
+  > :nth-child(3n + 1) {
+    width: 46%;
+  }
+
+  > :nth-child(3n + 2) {
+    width: 64%;
+  }
+
+  > :nth-child(3n) {
+    width: 38%;
+  }
+}
+
+.about {
+  flex: 1;
+  min-width: 0;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow-wrap: anywhere;
+}
+
+.note,
+.hint {
+  padding: $space-xs $space-md;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.hint {
+  margin: auto;
+  text-align: center;
+}
+
+.places {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: $space-2xs $space-md;
+  max-height: $menu-width;
+  padding: $space-sm $space-md;
+  border-bottom: $border-width solid $color-border;
+  background: $color-surface-card;
+  color: $color-ink;
+  font-size: $font-sm;
+  line-height: $line-sm;
+  overflow: auto;
+
+  > ul {
+    flex: 1 1 100%;
+    order: 1;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.place {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: $color-accent-ink;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}

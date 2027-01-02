@@ -1,4 +1,4 @@
-import { OrcError, type Id, type MachineLimits, type Ms, type TaskRecord, type WaitReason, type Writer } from '@orc/contracts';
+import { CONFLICT_PLACE_MS, OrcError, type Id, type MachineLimits, type Ms, type ProjectRecord, type ReviewFlag, type Sha, type TaskConflict, type TaskRecord, type WaitReason, type Writer } from '@orc/contracts';
 import { clockTime } from '@orc/core';
 import type { Gates } from '@orc/gates';
 import type { CommittedFiles, Git } from '@orc/git';
@@ -8,6 +8,7 @@ import type { Handlers } from '../http/routes.ts';
 import type { ChecksThere } from '../link/checksThere.ts';
 import { describeError } from '../log.ts';
 import type { ConfigReader } from '../projects/projectConfig.ts';
+import { filesOf } from '../tasks/conflicts.ts';
 import { holdsOn, openHold, releaseHold } from '../tasks/holds.ts';
 import { needTask, setWait } from '../tasks/steps.ts';
 import { cut } from '../tasks/text.ts';
@@ -20,7 +21,7 @@ import { createFolders } from './folders.ts';
 import { createJobs, TIMING, type Ended, type Job, type Timing } from './jobs.ts';
 import { cleanLogs, createLogHandler } from './logs.ts';
 import { createMerge } from './merge.ts';
-import { createOutcomes } from './outcomes.ts';
+import { createOutcomes, type Outcomes } from './outcomes.ts';
 import { createReview, type Review } from './review.ts';
 import { closeRun } from './runs.ts';
 import { createSetbacks } from './setbacks.ts';
@@ -34,12 +35,18 @@ const CLEAN_LOGS_MS: Ms = 6 * 3_600_000;
 const REST_MS: Ms = 60_000;
 /** Of a title in the reason of another task. */
 const MAX_TITLE = 80;
+/** How long the facts of a branch may take to be counted. */
+const COUNT_MS = 30_000;
 
 /** Everything between "a worker has submitted" and "the base branch has moved". */
 export interface Merging {
   review: Review;
+  /** Sends work back that conflicts with the base branch. Its folder holds the open merge. */
+  conflict: Outcomes['conflict'];
   /** After a submission. Which tasks need a check is read from the database, so nothing can get lost. */
   check(taskId: Id): Promise<void>;
+  /** What needs a closer look between two commits, by the rules of the first. Null when its minion.json can't be read. */
+  flags(project: ProjectRecord, base: Sha, to: Sha): Promise<ReviewFlag[] | null>;
   /** After a cancel: ends what runs for this task. */
   halt(taskId: Id): void;
   /** The owner's Stop. False when nothing runs that could still be stopped. */
@@ -189,9 +196,11 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
 
   const approvalTime = ({ id, headSha, updatedAt }: TaskRecord): Ms =>
     approvedAt.get(id) ?? (headSha === null ? null : read.mergeApproval(id, headSha)?.decidedAt) ?? updatedAt;
-  /** One whose merge has begun goes on, whatever has been approved since. */
-  const inOrder = (a: TaskRecord, b: TaskRecord): number =>
-    progressOf(b) - progressOf(a) || b.priority - a.priority || approvalTime(a) - approvalTime(b) || a.createdAt - b.createdAt;
+  /** When its conflict came, for one that has kept its place since. */
+  const placeOf = ({ conflict }: TaskRecord, now: Ms): Ms => (conflict !== null && now >= conflict.at && now - conflict.at < CONFLICT_PLACE_MS ? conflict.at : Number.MAX_SAFE_INTEGER);
+  /** One whose merge has begun goes on, whatever has been approved since. Then those that have just resolved a conflict. */
+  const inOrder = (a: TaskRecord, b: TaskRecord, now: Ms): number =>
+    progressOf(b) - progressOf(a) || placeOf(a, now) - placeOf(b, now) || b.priority - a.priority || approvalTime(a) - approvalTime(b) || a.createdAt - b.createdAt;
 
   /**
    * Runs that nobody works on: the app was ended, or their end could not be stored. They would keep their slot for good,
@@ -224,6 +233,25 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
   const queued = (text: string, tasks: readonly TaskRecord[], until: Ms | null = null): WaitReason => ({ code: 'queue', text, until, taskIds: tasks.map(({ id }) => id) });
   const titles = (tasks: readonly TaskRecord[]): string => named(tasks.map(({ title }) => `"${cut(title, MAX_TITLE)}"`));
 
+  /**
+   * One of these that resolves a conflict in files that this task changes as well. It was there first, and this one landing now would
+   * give it the next conflict. Only for a while, and not while it waits for the owner.
+   */
+  const resolving = (task: TaskRecord, others: readonly TaskRecord[], now: Ms): TaskRecord | null => {
+    const mine = new Set(filesOf(task));
+    // Counted in a moment. A Git that can't say it keeps nobody for longer.
+    const isCounted = task.facts?.headSha === task.headSha || now - task.stateSince >= COUNT_MS;
+    return (
+      others.find(other => {
+        const { id, conflict } = other;
+        // Two of them: the older conflict goes first, so that they never wait for each other.
+        if (id === task.id || conflict === null || placeOf(other, now) >= placeOf(task, now)) return false;
+        if (isKept(other, now) || read.pendingApprovals({ taskId: id }).length > 0) return false;
+        return !isCounted || [...conflict.files, ...filesOf(other)].some(file => mine.has(file));
+      }) ?? null
+    );
+  };
+
   const planMerges = (projectId: Id, merging: readonly TaskRecord[], now: Ms): void => {
     const waits = new Map<TaskRecord, WaitReason[]>();
     const ready: TaskRecord[] = [];
@@ -245,8 +273,17 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
       reason = queued(`Merges after ${titles(first)}, where something went wrong and the next try is at ${clockTime(until, now)}`, first, until);
     }
     if (reason) for (const task of ready) waits.set(task, [reason]);
+    const atWork = ready.length === 0 || reason ? [] : read.tasks({ projectId, states: ['ready', 'running', 'verifying', 'review'] }).filter(({ backlog }) => !backlog);
+    const free = ready.filter(task => {
+      // Its merge has begun, so it is the one that was first.
+      const first = progressOf(task) > 0 ? null : resolving(task, atWork, now);
+      if (!first) return true;
+      const until = (first.conflict as TaskConflict).at + CONFLICT_PLACE_MS;
+      waits.set(task, [queued(`Merges after ${titles([first])}, which resolves a conflict in the same files. At ${clockTime(until, now)} at the latest`, [first], until)]);
+      return false;
+    });
     explain(waits);
-    if (!reason && ready.length > 0) begin(projectId, 'merging', ready.sort(inOrder));
+    if (!reason && free.length > 0) begin(projectId, 'merging', free.sort((a, b) => inOrder(a, b, now)));
   };
 
   const isResting = ({ id }: TaskRecord, now: Ms): boolean => {
@@ -352,6 +389,11 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
 
   return {
     review,
+    flags: async ({ id, rootPath }, base, to) => {
+      const { config } = await parts.readBase(id, base);
+      return config ? parts.readFlags({ rootPath, from: base, to, base, config }) : null;
+    },
+    conflict: outcomes.conflict,
     check: async () => kick(),
     halt,
     pause: taskId => {
@@ -415,7 +457,7 @@ export const createMerging = ({ core, git, committed, gates, readConfig, limits,
             for (const job of jobs.all()) if (job.projectId === event.payload.projectId) job.stop.abort(new OrcError('expired', 'The project was removed'));
           }
         }
-        if (events.some(({ type }) => type !== 'turn.text' && type !== 'turn.tool')) kick();
+        if (events.some(({ type }) => type !== 'turn.text' && type !== 'turn.tool' && type !== 'turn.activity')) kick();
       });
       tick();
     },

@@ -71,7 +71,7 @@ export const checkToolCall = async (turn: GuardedTurn, tool: string, input: unkn
     const danger = dangerOf(turn, tool, input, shellCwd);
     if (danger) return { decision: 'ask', reason: `MINION stopped this command: ${DANGER_REASONS[danger.why]}.`, danger };
     const mentionsGitData = typeof args.command === 'string' && namesGitFolder(args.command);
-    return turn.access === 'write' && mentionsGitData ? { decision: 'ask', reason: 'The command names the .git folder.' } : null;
+    return turn.access === 'write' && mentionsGitData ? { decision: 'ask', reason: 'The command names the .git folder.', danger: { isCertain: false, why: 'git_folder', target: null } } : null;
   }
 
   const writes = FILE_WRITERS.includes(tool);

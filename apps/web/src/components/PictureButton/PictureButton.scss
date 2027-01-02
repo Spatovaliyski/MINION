@@ -1,0 +1,23 @@
+@use 'styles/variables' as *;
+
+// Plain words until pointed at, like the other choices around the message box.
+// The element too, to be stronger than IconButton's square.
+button.plain {
+  gap: $space-xs;
+  width: auto;
+  padding: 0 $space-sm;
+  font-size: $font-md;
+
+  @include touch {
+    width: auto;
+    min-width: $touch-target;
+  }
+}
+
+.name {
+  white-space: nowrap;
+
+  @container (max-width: #{$chat-words}) {
+    display: none;
+  }
+}

@@ -1,8 +1,9 @@
 import type { ApprovalView, GateRunView, HoldView, Ms, ProjectView, SessionView, SystemView, TaskView, WaitReason } from '@orc/contracts';
 import type { TFunction } from 'i18next';
 import { formatAge } from './dateFormat';
-import { isYoursToReview } from './taskStatus';
+import { isParked, isYoursToReview } from './taskStatus';
 import type { OwnerNeed } from './ownerNeed';
+import { taskTodo } from './todoProgress';
 import { formatUntil, missingEnd } from './waitText';
 
 /** Words of the app are keys, words of an agent or the daemon come as they are. */
@@ -24,6 +25,8 @@ interface Views {
   gateRuns: readonly GateRunView[];
   holds: readonly HoldView[];
   approvals: readonly ApprovalView[];
+  /** For the step that an agent is at. */
+  sessions?: readonly SessionView[];
 }
 
 const isChecking = ({ id }: Pick<TaskView, 'id'>, gateRuns: readonly GateRunView[]) => gateRuns.find(run => run.taskId === id && run.status === 'running');
@@ -75,6 +78,8 @@ const mergesFirst = (task: TaskView, views: Views): TaskView[] => {
  * follows from what else is going on.
  */
 export const waitOf = (task: TaskView, views: Views, system: SystemView | null, now: Ms): Line[] => {
+  // Whatever else it would wait for doesn't matter yet.
+  if (isParked(task)) return [{ key: 'board.line.backlog' }];
   if (task.state === 'ready') return waitLines(task.wait, now);
   if (task.state === 'review') {
     if (task.lastError !== null) return [{ key: 'board.wait.declined' }];
@@ -141,8 +146,10 @@ export const taskLine = (task: TaskView, need: OwnerNeed | null, views: Views, s
   switch (task.state) {
     case 'ready':
       return [{ key: 'board.line.starting' }];
-    case 'running':
-      return [task.progressNote ? { text: task.progressNote } : { key: 'board.line.working' }];
+    case 'running': {
+      const todo = taskTodo(task, views.sessions ?? []);
+      return [todo?.current ? { key: 'todo.line', values: { place: `${todo.current.place}`, total: `${todo.total}`, step: todo.current.text } } : { key: 'board.line.working' }];
+    }
     case 'verifying': {
       const running = isChecking(task, views.gateRuns);
       return [running ? { key: 'board.line.checking_now', values: { name: running.gate } } : { key: 'board.line.checking' }];
@@ -167,11 +174,8 @@ export const taskLine = (task: TaskView, need: OwnerNeed | null, views: Views, s
 };
 
 /** What they would only repeat stands right above them on a card. */
-const REPEATS_STATE = ['board.line.working', 'board.line.cancelled'];
+const REPEATS_STATE = ['board.line.working', 'board.line.cancelled', 'board.line.backlog'];
 
 /** The lines for a card, which says the state itself: one that only says it again is left out. */
 export const cardLines = (lines: readonly Line[]): Line[] => lines.filter(line => !('key' in line && REPEATS_STATE.includes(line.key)));
 
-/** Since when somebody has been working on it. Null while nobody is. */
-export const workingSince = (task: Pick<TaskView, 'sessionId'>, sessions: readonly SessionView[]): Ms | null =>
-  sessions.find(session => session.id === task.sessionId)?.runningTurn?.startedAt ?? null;

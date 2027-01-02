@@ -2,6 +2,7 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { GitPort, Sha } from '@orc/contracts';
+import { isCursorOf } from '../index.ts';
 import { codeOf, createFixture, type Fixture } from './fixture.ts';
 
 let f: Fixture;
@@ -87,6 +88,28 @@ describe('diff', () => {
     expect(await codeOf(small.diff(f.repo, f.base, two, { cursor: nextCursor! }))).toBe('stale');
     expect(await codeOf(small.diff(f.repo, f.base, one, { cursor: 'x' }))).toBe('invalid');
     expect(await codeOf(small.diff(f.repo, f.base, one, { cursor: nextCursor!.replace(/\.\d+\./, '.99999999.') }))).toBe('invalid');
+  });
+
+  it('knows which diff a cursor belongs to', async () => {
+    const to = f.commit(f.repo, { 'x.txt': lines(500, 'x') });
+    const { nextCursor } = await git.diff(f.repo, f.base, to, { pageChars: 1000 });
+    const { nextCursor: ofFile } = await git.diff(f.repo, f.base, to, { pageChars: 1000, path: 'x.txt' });
+    expect([isCursorOf(nextCursor!, f.base, to), isCursorOf(nextCursor!, to, f.base), isCursorOf(nextCursor!, f.base, to, 'x.txt')]).toEqual([true, false, false]);
+    expect(isCursorOf(ofFile!, f.base, to, 'x.txt')).toBe(true);
+  });
+
+  it('names a hidden file and never shows a line of it, whatever it was called or lies in', async () => {
+    const port = f.git();
+    const from = f.commit(f.repo, { 'key.env': lines(20, 'KEY'), 'plain.txt': 'x\n', 'rest.txt': 'x\n' });
+    renameSync(path.join(f.repo, 'key.env'), path.join(f.repo, 'moved.txt'));
+    rmSync(path.join(f.repo, 'plain.txt'));
+    const to = f.commit(f.repo, { 'moved.txt': `${lines(20, 'KEY')}KEY more\n`, 'plain.txt/b.env': 'KEY new\n', 'rest.txt': 'seen\n' });
+    const hides = (name: string) => name.endsWith('.env');
+    const all = await port.diff(f.repo, from, to, { hides });
+    expect(all.files.map(file => file.path)).toEqual(['moved.txt', 'plain.txt', 'plain.txt/b.env', 'rest.txt']);
+    expect(all.patch).toContain('+seen');
+    expect(all.patch).not.toContain('KEY');
+    for (const name of ['moved.txt', 'plain.txt', 'plain.txt/b.env']) expect(await port.diff(f.repo, from, to, { hides, path: name })).toMatchObject({ patch: '', nextCursor: null });
   });
 
   it('shows source files that the change itself declares binary', async () => {

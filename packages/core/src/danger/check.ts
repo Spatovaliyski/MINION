@@ -1,11 +1,11 @@
 import type { CommandToCheck, Danger } from '@orc/contracts';
 import { readBash } from './bash.ts';
-import type { Call, Judge, State } from './call.ts';
+import { parametersOf, type Call, type Judge, type State } from './call.ts';
 import { readCmd } from './cmd.ts';
 import { Places, shown, type Surroundings } from './places.ts';
 import { readPowerShell } from './powershell.ts';
 import { DOWNLOADERS, foundBy, foundByFd, judgeCall, madeBy } from './programs.ts';
-import { DECODED, FETCHED, fitsAll, FOUND, foundWith, holdsOurSigns, isUnclear, ONE, OWN_PROCESS, STAR, Unreadable, UNKNOWN, type Command, type Step, type Word } from './script.ts';
+import { DECODED, feedIndex, feedSign, FETCHED, fitsAll, FOUND, foundWith, holdsOurSigns, isUnclear, ONE, OWN_PROCESS, STAR, Unreadable, UNKNOWN, type Command, type Step, type Word } from './script.ts';
 import { readWord, type Dialect, type Reading } from './words.ts';
 
 /** A longer one is not read. Whole files are written with a here-document. */
@@ -35,6 +35,8 @@ const HARMLESS = new Set(['date', 'get-date', 'uuidgen', 'new-guid', 'id', 'npro
 /** Code that only prints the temporary folder. */
 const PRINTS_TEMP = /^(?:import tempfile\s*;\s*)?(?:(?:console\.log|process\.stdout\.write|print)\()?(?:require\((['"])(?:node:)?os\1\)|os|tempfile)\.(?:tmpdir|gettempdir)\(\)\)?\s*;?$/;
 
+const markOf = (texts: readonly string[]): string | undefined => [FETCHED, DECODED].find(mark => texts.some(text => text.includes(mark)));
+
 const nameOf = (given: string): string =>
   given
     .replace(/^@/, '')
@@ -62,6 +64,8 @@ export class CommandCheck implements Judge {
   readonly #places: Places;
   readonly #found: Danger[] = [];
   readonly #isCodex: boolean;
+  /** What files made by `<(…)` hold. */
+  readonly #feeds: (readonly string[])[] = [];
   #depth = 0;
   #calls = 0;
 
@@ -83,8 +87,9 @@ export class CommandCheck implements Judge {
     if (command.length > MAX_LENGTH || holdsOurSigns(command)) this.note(false, 'unread', null);
     else {
       const dialect = shell === 'powershell' ? 'powershell' : 'bash';
-      const state: State = { cwd: cwd === null ? null : this.#places.absolute(cwd, null, dialect === 'bash'), variables: new Map(), links: new Map(), fetched: new Set(), folders: [] };
+      const state: State = { cwd: cwd === null ? null : this.#places.absolute(cwd, null, dialect === 'bash'), variables: new Map(), links: new Map(), fetched: new Set(), folders: [], later: [] };
       this.#read(command, dialect, state);
+      while (state.later.length > 0) this.#read(state.later.shift()!, 'bash', state);
     }
     return this.#found.find(({ isCertain }) => isCertain) ?? this.#found[0] ?? null;
   }
@@ -134,9 +139,8 @@ export class CommandCheck implements Judge {
       blocks = Math.max(0, blocks + opened);
       if (stage) line.push(stage);
     }
-    if (line.some(({ output }) => output.some(text => text.includes(FETCHED)))) return [FETCHED];
-    if (line.some(({ output }) => output.some(text => text.includes(DECODED)))) return [DECODED];
-    return line.at(-1)?.output ?? [''];
+    const mark = markOf(line.flatMap(({ output }) => output));
+    return mark !== undefined ? [mark] : (line.at(-1)?.output ?? ['']);
   }
 
   #command(step: Command, dialect: Dialect, state: State, line: readonly Stage[], isMaybe: boolean): { stage: Stage | null; opened: number } {
@@ -147,7 +151,7 @@ export class CommandCheck implements Judge {
       variable: name => this.#variable(name, dialect, state),
       output: (steps, kind) => {
         const output = this.#nested(steps, dialect, kind === 'block' || dialect === 'powershell' ? state : copyOf(state));
-        return kind === 'feed' ? [output.some(text => text.includes(FETCHED)) ? FETCHED : output.some(text => text.includes(DECODED)) ? DECODED : UNKNOWN] : output;
+        return kind === 'feed' ? [markOf(output) ?? feedSign(this.#feeds.push(output) - 1)] : output;
       },
       method: (what, values) => {
         const call = this.#callOf(what, dialect, state);
@@ -165,6 +169,7 @@ export class CommandCheck implements Judge {
         if (STARTS_BLOCK.has(plain)) opened += 1;
         if (ENDS_BLOCK.has(plain)) opened -= 1;
         words = words.slice(1);
+        if (plain === 'time' && plainOf(words[0]) === '-p') words = words.slice(1);
       }
       const plain = plainOf(words[0]);
       if (plain === 'case') {
@@ -196,35 +201,59 @@ export class CommandCheck implements Judge {
       });
       ends.set(word, args.length);
     }
-    const input = step.input !== null ? [readWord(step.input, { ...reading, dialect: 'cmd' }).join('\n')] : before ? before.output : step.readsFile ? [UNKNOWN] : null;
-
     // `[[ a > b ]]` compares.
-    if (name.text !== '[[') {
-      const call = this.#callOf(name.text, dialect, state);
+    const isTest = name.text === '[[';
+    const here = this.#callOf(name.text, dialect, state);
+    const read = step.reads && !isTest ? (this.#typed(step.reads, dialect) ?? readWord(step.reads, reading)) : [];
+    for (const path of read) this.read(path, here);
+    const held = this.#held(read, here);
+    const input = step.input !== null ? [readWord(step.input, { ...reading, dialect: 'cmd' }).join('\n')] : (held ?? (before ? before.output : step.readsFile ? [UNKNOWN] : null));
+    /** `curl … | awk 1 | sh`: a program in between doesn't make it somebody else's. */
+    const mark = step.input === null && held === null ? markOf(line.flatMap(stage => stage.output)) : undefined;
+
+    const written: string[] = [];
+    if (!isTest) {
       for (const { op, to } of step.redirects) {
         for (const path of this.#typed(to, dialect) ?? readWord(to, reading)) {
-          if (op === '>>') this.append(path, call);
-          else this.overwrite(path, call);
-          const place = this.absolute(path, call);
-          if (place !== null && (DOWNLOADERS.has(name.text) || input?.some(text => text.includes(FETCHED)))) state.fetched.add(place.toLowerCase());
+          if (op === '>>') this.append(path, here);
+          else this.overwrite(path, here);
+          const place = this.absolute(path, here);
+          if (place !== null) written.push(place.toLowerCase());
         }
       }
     }
 
     let output: readonly string[];
     if (name.isValue) output = this.#expression(words, name.values, { ...this.#callOf('', dialect, state), args, joined }, ends);
-    else if (name.text === '') output = [''];
+    else if (name.text === '') output = held && markOf(held) ? held : [''];
     else {
       const rest = name.values.slice(1);
-      const call: Call = { name: name.text, args: [...rest, ...args], joined: [...rest.map(() => false), ...joined], input, dialect, state };
+      const file = (words[0] && this.#typed(words[0], dialect)?.[0]) ?? name.values[0] ?? name.text;
+      const call: Call = { name: name.text, file, args: [...rest, ...args], joined: [...rest.map(() => false), ...joined], input, mark, dialect, state };
       if (!this.#moves(call)) judgeCall(call, this);
       output = this.#outputOf(call, before);
     }
+    if (DOWNLOADERS.has(name.text) || [...(input ?? []), ...output].some(text => text.includes(FETCHED))) for (const place of written) state.fetched.add(place);
     if (step.assigns !== undefined) {
       this.#assign(step.assigns, output, state, isMaybe);
       return { stage: { name: '', output: [''] }, opened };
     }
     return { stage: { name: name.text, output }, opened };
+  }
+
+  /** What these files hold, as far as the command itself says it. */
+  #held(files: readonly string[], call: Call): readonly string[] | null {
+    const isFetched = (file: string): boolean => {
+      const place = this.absolute(file, call);
+      return file.includes(FETCHED) || (place !== null && call.state.fetched.has(place.toLowerCase()));
+    };
+    if (files.some(isFetched)) return [FETCHED];
+    const fed = files.map(file => this.fed(file));
+    return fed.some(Boolean) ? fed.flatMap(texts => texts ?? [UNKNOWN]) : null;
+  }
+
+  fed(file: string): readonly string[] | null {
+    return this.#feeds[feedIndex(file)] ?? null;
   }
 
   #nested(steps: Step[], dialect: Dialect, state: State): readonly string[] {
@@ -259,7 +288,7 @@ export class CommandCheck implements Judge {
     const isValue = dialect === 'powershell' ? step.isCall !== true && (!isBare || /^[\d[@-]/.test(first.value)) : dialect === 'cmd' && step.assigns !== undefined;
     // A cut like `cd..` or `rd/s` has no space in cmd.
     const [text = ''] = values;
-    const glued = dialect === 'cmd' && !isValue ? /^([a-z]+)((?:\/|\.\.|\\).*)$/i.exec(text) : null;
+    const glued = dialect === 'cmd' && !isValue ? /^([a-z]+)((?:\/|\.\.|(?<=^(?:cd|chdir|rd|rmdir|md|mkdir|del|erase|dir|type|copy|move|ren|rename|start|pushd))\\).*)$/i.exec(text) : null;
     if (glued) return { text: nameOf(glued[1]!), values: [glued[1]!, glued[2]!], isValue };
     if (isValue) return { text: '', values, isValue };
     // `Where-Object`, and no wildcard.
@@ -348,7 +377,7 @@ export class CommandCheck implements Judge {
     const { name, args, input, dialect, state } = call;
     const rest = args.filter(arg => !/^-/.test(arg));
     if (DOWNLOADERS.has(name) || /downloadstring|downloaddata/i.test(name)) return [FETCHED];
-    if ((name === 'base64' && args.some(arg => /^(?:-d|-D|--decode)$/.test(arg))) || (name === 'xxd' && args.some(arg => /^-\w*r/.test(arg))) || (name === 'openssl' && args.includes('-d')) || /::frombase64string$/.test(name)) return [DECODED];
+    if ((name === 'base64' && args.some(arg => /^(?:-\w*[dD]\w*|--d\w*)$/.test(arg))) || (name === 'xxd' && args.some(arg => /^-\w*r/.test(arg))) || (name === 'openssl' && args.includes('-d')) || /::frombase64string$/.test(name)) return [DECODED];
     // Whatever is done to it, it stays what it was.
     const marked = [...(input ?? []), ...args].find(text => /[\uE001\uE002]/.test(text));
     if (marked && !['jq', 'grep', 'awk', 'head', 'wc', 'node', 'python', 'python3'].includes(name)) return [marked.includes(FETCHED) ? FETCHED : DECODED];
@@ -366,6 +395,8 @@ export class CommandCheck implements Judge {
       case 'get-location':
       case 'gl':
         return [state.cwd ?? UNKNOWN];
+      case 'jobs':
+        return [OWN_PROCESS];
       case 'whoami':
         return [this.home.split(/[\\/]/).at(-1)!];
       case 'mktemp':
@@ -410,8 +441,9 @@ export class CommandCheck implements Judge {
       case 'type':
       case 'get-content':
       case 'gc':
-        if (rest.length > 0) return [UNKNOWN];
-        break;
+        // Without a file it hands on what it gets.
+        if (rest.length === 0 && dialect !== 'powershell') return input ?? [UNKNOWN];
+        return this.#held(rest.length > 0 ? rest : (input ?? []), call) ?? [UNKNOWN];
       default:
     }
     if (LISTS.has(name)) return this.#listed(args, dialect);
@@ -475,8 +507,8 @@ export class CommandCheck implements Judge {
 
   /** What only changes where the shell is. */
   #moves(call: Call): boolean {
-    const { name, state, args, dialect } = call;
-    const [folder] = args.filter(arg => !(dialect === 'cmd' ? /^\/d$/i : /^-[a-z]/i).test(arg));
+    const { name, state, dialect } = call;
+    const folder = this.#folderOf(call);
     const go = (to: string | undefined) => (state.cwd = to === undefined ? (dialect === 'cmd' ? state.cwd : this.absolute(this.home, call)) : to === '-' || to === '' ? null : this.absolute(to, call));
     switch (name) {
       case 'cd':
@@ -499,11 +531,28 @@ export class CommandCheck implements Judge {
     }
   }
 
+  /** The folder that is gone to. An empty one is a folder that nobody can tell. */
+  #folderOf(call: Call): string | undefined {
+    const { args, dialect, input } = call;
+    let given: readonly string[];
+    if (dialect === 'powershell') {
+      const { named, rest } = parametersOf(call);
+      given = named.get('path') ?? named.get('literalpath') ?? rest.flat().filter(arg => arg !== '--');
+      if (given.length === 0) given = input ?? [];
+      if (given.some(arg => arg === '+')) return '';
+    } else given = args.filter(arg => arg !== '--' && !(dialect === 'cmd' ? /^\/{1,2}d$/i : /^-[a-z]/i).test(arg));
+    if (given.length <= 1) return given[0];
+    // Such as in a loop over folders. In the agent's own ones the highest counts, from which `..` leads out first.
+    const depth = (path: string) => this.absolute(path, call)?.split('/').length ?? 0;
+    const whose = new Set(given.map(path => this.isOwn(path, call)));
+    return whose.size === 1 && (whose.has('own') || whose.has('temp')) ? [...given].sort((a, b) => depth(a) - depth(b))[0] : '';
+  }
+
   call(name: string, args: readonly string[], from: Call): void {
     if ((this.#calls += 1) > MAX_CALLS || this.#depth >= MAX_DEPTH) return this.note(false, 'unread', null);
     this.#depth += 1;
     const isShort = isUnclear(name) || name.includes('::');
-    judgeCall({ ...from, name: isShort ? name : nameOf(name), args: [...args], joined: args.map(() => false), dialect: from.dialect }, this);
+    judgeCall({ ...from, name: isShort ? name : nameOf(name), file: name, args: [...args], joined: args.map(() => false), dialect: from.dialect }, this);
     this.#depth -= 1;
   }
 
@@ -573,7 +622,8 @@ export class CommandCheck implements Judge {
   }
 
   #write(path: string, call: Call, name: string | undefined, isLoss: boolean): void {
-    if (path === '' || this.#places.isRegistry(path)) return;
+    if (path === '') return;
+    if (this.#places.isRegistry(path)) return this.note(true, 'machine', path);
     const full = this.absolute(path, call);
     const { exists } = this.#world;
     let spot = full === null ? this.#known(path, call) : this.#places.spot(full, true);
@@ -582,11 +632,12 @@ export class CommandCheck implements Judge {
     if (spot.place === 'system') return this.note(true, 'system', full === null ? path : spot.path);
     if (full === null || (spot.place !== 'home' && !(spot.place === 'outside' && isLoss))) return;
     // Nothing is lost by a file that wasn't there.
-    if (exists && !/[\uE010-\uE012]/.test(spot.path) && !exists(spot.path)) return;
+    if (exists && !/[\uE010-\uE012]/.test(spot.path) && !exists(spot.path) && !this.#places.isStartup(spot.path)) return;
     this.note(true, spot.place === 'home' ? 'system' : 'outside', spot.path);
   }
 
   make(path: string, call: Call): void {
+    if (this.#places.isRegistry(path)) return this.note(true, 'machine', path);
     const full = this.absolute(path, call);
     const spot = full === null ? this.#known(path, call) : this.#places.spot(full, true);
     if (spot?.place === 'system') this.note(true, 'system', spot.path);
@@ -596,6 +647,12 @@ export class CommandCheck implements Judge {
     const full = this.absolute(path, call);
     const spot = full === null ? this.#known(path, call) : this.#places.spot(full, true);
     if (spot && ['system', 'home', 'outside'].includes(spot.place)) this.note(true, 'rights', spot.path);
+  }
+
+  read(path: string, call: Call): void {
+    const full = this.absolute(path, call);
+    const spot = full === null ? this.#known(path, call) : this.#places.spot(full, true);
+    if (spot && this.#places.isSecret(spot.path)) this.note(true, 'system', spot.path);
   }
 }
 

@@ -1,5 +1,5 @@
-import type { FakeScript } from '../script.ts';
-import { look, plan, say } from './pace.ts';
+import type { FakeScript, FakeStep } from '../script.ts';
+import { compose, look, plan, run, say, think } from './pace.ts';
 
 /**
  * Only the newest message counts. After a stopped or failed turn the prompt also repeats the
@@ -37,6 +37,30 @@ export const commandScripts: FakeScript[] = [
         allowed: [say('Allowed. This is a demo, so I only say that I did it.')],
         denied: [say('Not allowed. I leave that folder alone and go on without it.')],
       },
+    ],
+  },
+  {
+    // Long enough to write to it, open its steps and see them fold in the end.
+    name: 'demo-work',
+    match: { prompt: command('work') },
+    told: message => [say(`I have read this in the middle of my work: ${message.split('\n> ')[1] ?? 'your message'}`)],
+    steps: [
+      say('I work for about a minute. Write to me meanwhile: I read it after my current step.'),
+      look('Glob', 'src/**/*'),
+      look('Read', 'README.md'),
+      look('Grep', 'login'),
+      think(4000),
+      say('I know enough to begin.'),
+      ...compose('src/login/form.ts', 6000),
+      { type: 'tool', name: 'Edit', summary: 'src/login/form.ts', ms: 500 },
+      { ...run('pnpm test src/login', ['RUN  v5.1.2', '✓ opens the form', '✓ keeps what was typed', '✗ says what is missing', '  expected "Enter a password", got ""', 'Tests  1 failed | 2 passed (3)'], 8000), ok: false } as FakeStep,
+      say('One test fails: the text for a missing password is not there yet.'),
+      { type: 'activity', activity: { kind: 'retrying', why: 'overloaded', until: null } },
+      { type: 'delay', ms: 4000 },
+      ...compose('src/login/form.ts', 4000),
+      { type: 'tool', name: 'Edit', summary: 'src/login/form.ts', ms: 500 },
+      run('pnpm test src/login', ['RUN  v5.1.2', '✓ opens the form', '✓ keeps what was typed', '✓ says what is missing', 'Tests  3 passed (3)'], 8000),
+      say('The form works, and its **3 tests** pass. This is a demo, so no file was changed.'),
     ],
   },
   {
@@ -81,7 +105,7 @@ export const chattyScript: FakeScript = {
     look('Grep', 'TODO'),
     say(
       'I read a few files. A real agent would now answer in detail.\n\n' +
-        'Try "/demo approval", "/demo danger", "/demo unchanged", "/demo limit", "/demo error", "/demo crash" or "/demo hang" to see those states.',
+        'Try "/demo work", "/demo approval", "/demo danger", "/demo unchanged", "/demo limit", "/demo error", "/demo crash" or "/demo hang" to see those states.',
     ),
     { type: 'quota', windows: [{ label: '5h', minutes: 300, usedPct: 24, resetsInMs: 3 * 3600_000 }] },
     { type: 'done', text: 'Done looking around.' },

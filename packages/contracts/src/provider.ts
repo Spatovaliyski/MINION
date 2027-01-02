@@ -1,6 +1,7 @@
+import type { TurnActivity } from './activity.ts';
 import type { AuthKind, ContextUse, ErrorKind, Id, Ms, ProviderId, SandboxState, TokenUse } from './common.ts';
 import type { TurnApprovalDetail } from './approval.ts';
-import type { CheckCommand } from './danger.ts';
+import type { CheckCommand, IsHarmless } from './danger.ts';
 import type { ModelInfo, ReportedSetup } from './models.ts';
 import type { PictureType } from './pictures.ts';
 import type { Platform, ProgramInfo } from './platform.ts';
@@ -71,7 +72,17 @@ export interface TurnRequest {
   /** Already minimal. The adapter adds its own variables and never merges in process.env. */
   env: Record<string, string>;
   signal: AbortSignal;
+  /** Called once the agent can be told something while it works. Left out by who never does that, and never called where it can't be done. */
+  onOpen?: (passOn: PassOn) => void;
 }
+
+/**
+ * What became of a message that was passed on during a turn. `read`: the agent has it. `refused`: it surely never gets it,
+ * such as when the turn was about to end. `unknown`: nobody can say, so it must not be passed on a second time.
+ */
+export type Passed = 'read' | 'refused' | 'unknown';
+/** The agent reads it after its current step. Never rejects, and never ends the turn. */
+export type PassOn = (message: { text: string; images?: TurnImage[] }) => Promise<Passed>;
 
 export type DoneEvent = {
   type: 'done';
@@ -127,8 +138,15 @@ export type AgentEvent =
    * It replaces them, so it is the only text that has to be right.
    */
   | { type: 'text'; block: string; text: string }
-  /** `picture` and `skills` (their names) only with an `end` that went well, and only as the provider reported them. */
-  | { type: 'tool'; callId: string; name: string; summary: string; phase: 'start' | 'end'; ok?: boolean; picture?: SeenPicture; skills?: string[] }
+  /**
+   * `picture` and `skills` (their names) only with an `end` that went well, and only as the provider reported them.
+   * `output`, also only with an `end`: what a command printed, or why a tool failed.
+   */
+  | { type: 'tool'; callId: string; name: string; summary: string; phase: 'start' | 'end'; ok?: boolean; picture?: SeenPicture; skills?: string[]; output?: string }
+  /** A piece of what a running command prints, from a provider that says so. The `output` of its end has all of it. */
+  | { type: 'output'; callId: string; text: string }
+  /** Sent when it changes. Text or a tool ends it. */
+  | { type: 'activity'; activity: TurnActivity }
   /**
    * The agent's own to-do list, always whole, as its provider reports it. No steps: it has emptied it. `usage`: of this turn so far,
    * as in `done`, with the list sent again when it has changed. Without a list nobody needs that, so then it isn't sent.
@@ -243,6 +261,8 @@ export interface ProviderDeps {
    * beforehand. What it finds goes to `approve` as `danger`. When it throws, the command is refused.
    */
   checkCommand: CheckCommand;
+  /** To be asked before somebody is bothered with a command in which that found nothing. True: it may run. */
+  isHarmless: IsHarmless;
   log: Log;
 }
 export type CreateProvider = (deps: ProviderDeps) => ProviderAdapter;

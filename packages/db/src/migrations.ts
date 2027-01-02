@@ -1008,6 +1008,99 @@ ALTER TABLE sessions ADD COLUMN todo TEXT CHECK (todo IS NULL OR json_valid(todo
 ALTER TABLE projects ADD COLUMN agent_todos INTEGER NOT NULL DEFAULT 1 CHECK (agent_todos IN (0,1));
 `;
 
+/** How long a task has been checked or merged. For those from before, the last change is the closest there is. */
+const STATE_SINCE = `
+ALTER TABLE tasks ADD COLUMN state_since INTEGER NOT NULL DEFAULT 0;
+UPDATE tasks SET state_since = updated_at;
+`;
+
+/** The Manager also answers about commands in which the check found nothing, so the rule for its part changes: only what is dangerous for certain is out. */
+const LEAD_MODES = `
+DROP INDEX ix_approvals_full;
+ALTER TABLE approvals RENAME COLUMN lead TO old_lead;
+ALTER TABLE approvals ADD COLUMN lead TEXT CHECK (lead IS NULL OR coalesce(
+  json_valid(lead) AND task_id IS NOT NULL AND turn_id IS NOT NULL
+  AND detail ->> '$.kind' = 'command' AND coalesce(detail ->> '$.danger.isCertain', 0) = 0
+  AND CASE lead ->> '$.did'
+    WHEN 'allowed' THEN status = 'allowed'
+    WHEN 'denied' THEN status = 'denied'
+    ELSE lead ->> '$.did' IN (${list('asked', 'passed_on', 'no_answer')}) END, 0));
+UPDATE approvals SET lead = old_lead WHERE old_lead IS NOT NULL;
+ALTER TABLE approvals DROP COLUMN old_lead;
+CREATE INDEX ix_approvals_full ON approvals(task_id) WHERE lead IS NOT NULL OR owner_until IS NOT NULL;
+`;
+
+/** What a turn costs beside its tokens: how long until its first output, and how much text each tool of MINION gave it, as JSON (`ToolUse`). */
+const TURN_COUNTS = `
+ALTER TABLE turns ADD COLUMN first_output_at INTEGER;
+ALTER TABLE turns ADD COLUMN tool_use TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(tool_use));
+`;
+
+/** Off for every project that exists: until now only the owner could let such a change land. */
+const FRESH_REVIEW = `
+ALTER TABLE projects ADD COLUMN fresh_review INTEGER NOT NULL DEFAULT 0 CHECK (fresh_review IN (0,1));
+`;
+
+/** Who agreed to a merge, as JSON (`MergeYes`), and the tasks that take one back. Two that do the same would undo each other. */
+const TAKEN_BACK = `
+ALTER TABLE tasks ADD COLUMN merge_yes TEXT CHECK (merge_yes IS NULL OR json_valid(merge_yes));
+ALTER TABLE tasks ADD COLUMN takes_back TEXT REFERENCES tasks(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX ux_tasks_take_back ON tasks(takes_back) WHERE takes_back IS NOT NULL AND state <> 'cancelled';
+CREATE INDEX ix_tasks_merged ON tasks(project_id, state_since) WHERE state = 'merged';
+CREATE INDEX ix_approvals_decided ON approvals(project_id, decided_at) WHERE lead IS NOT NULL OR unanswered = 1;
+`;
+
+const BRANCH_FACTS = `
+ALTER TABLE tasks ADD COLUMN conflicts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN facts TEXT CHECK (facts IS NULL OR json_valid(facts));
+ALTER TABLE tasks ADD COLUMN conflict TEXT CHECK (conflict IS NULL OR json_valid(conflict));
+ALTER TABLE tasks ADD COLUMN bringing TEXT;
+`;
+
+/** Nobody counted until now whether a note is used, so each starts as used today. */
+const NOTE_LIFE = `
+ALTER TABLE notes ADD COLUMN files TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(files));
+ALTER TABLE notes ADD COLUMN is_outdated INTEGER NOT NULL DEFAULT 0 CHECK (is_outdated IN (0,1));
+ALTER TABLE notes ADD COLUMN used_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE notes ADD COLUMN retired_at INTEGER;
+UPDATE notes SET used_at = unixepoch() * 1000;
+`;
+
+const DURING_A_TURN = `
+ALTER TABLE messages ADD COLUMN passed TEXT CHECK (passed IN ('sent','read'));
+CREATE TABLE tool_outputs (
+  turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+  call_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  is_cut INTEGER NOT NULL CHECK (is_cut IN (0,1)),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (turn_id, call_id)
+) STRICT;
+CREATE INDEX ix_tool_outputs_age ON tool_outputs(created_at);
+`;
+
+/** The sheets of its overview are pictures, so that they go wherever pictures go. The file stays while one of them is left. */
+const VIDEOS = `
+CREATE TABLE videos (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska')),
+  bytes INTEGER NOT NULL CHECK (bytes > 0),
+  created_at INTEGER NOT NULL,
+  facts TEXT CHECK (facts IS NULL OR json_valid(facts))
+) STRICT;
+CREATE INDEX videos_project ON videos (project_id);
+ALTER TABLE pictures ADD COLUMN video_id TEXT REFERENCES videos (id) ON DELETE SET NULL;
+ALTER TABLE pictures ADD COLUMN moments TEXT CHECK (moments IS NULL OR json_valid(moments));
+CREATE INDEX pictures_video ON pictures (video_id) WHERE video_id IS NOT NULL;
+`;
+
+/** The board: tasks that are parked, and ended ones the owner doesn't want to see any more. */
+const BOARD = `
+ALTER TABLE tasks ADD COLUMN backlog INTEGER NOT NULL DEFAULT 0 CHECK (backlog IN (0, 1));
+ALTER TABLE tasks ADD COLUMN cleared_at INTEGER;
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -1035,6 +1128,16 @@ export const migrations: readonly Migration[] = [
   { version: 24, name: 'setbacks', sql: SETBACKS },
   { version: 25, name: 'terms of jobs', sql: JOB_TERMS },
   { version: 26, name: 'to-do lists of agents', sql: AGENT_TODOS },
+  { version: 27, name: 'state since', sql: STATE_SINCE },
+  { version: 28, name: 'counts of turns', sql: TURN_COUNTS },
+  { version: 29, name: 'the Manager in every mode', sql: LEAD_MODES },
+  { version: 30, name: 'fresh review', sql: FRESH_REVIEW },
+  { version: 31, name: 'taking back a merge', sql: TAKEN_BACK },
+  { version: 32, name: 'facts of branches', sql: BRANCH_FACTS },
+  { version: 33, name: 'notes that retire', sql: NOTE_LIFE },
+  { version: 34, name: 'during a turn', sql: DURING_A_TURN },
+  { version: 35, name: 'videos', sql: VIDEOS },
+  { version: 36, name: 'backlog and cleared tasks', sql: BOARD },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

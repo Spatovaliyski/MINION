@@ -1,7 +1,28 @@
+/* The colours and sizes of apps/web/src/styles/variables.scss, so that the bar belongs to the page beside it. */
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  font-size: 14px;
+  --surface: light-dark(#ffffff, #131315);
+  --field: light-dark(#ffffff, #0f0f11);
+  --raised: light-dark(#f6f6f8, #232327);
+  --hover: light-dark(rgba(24, 24, 34, 0.04), rgba(255, 255, 255, 0.05));
+  --line: light-dark(rgba(24, 24, 34, 0.1), rgba(255, 255, 255, 0.08));
+  --line-strong: light-dark(rgba(24, 24, 34, 0.2), rgba(255, 255, 255, 0.16));
+  --ink: light-dark(#1a1a1f, #f1f1f3);
+  --muted: light-dark(#55555f, #a6a6b0);
+  --accent: light-dark(#5a3fc0, #ada1f9);
+  --fill: light-dark(#1f1f25, #f1f1f3);
+  --on-fill: light-dark(#ffffff, #131315);
+  --danger: light-dark(#ae322a, #ff938a);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: 'Geist', system-ui, sans-serif;
+  font-size: 13px;
+}
+
+@font-face {
+  font-family: 'Geist';
+  font-weight: 100 900;
+  src: url('geist.woff2') format('woff2');
 }
 
 body {
@@ -19,51 +40,129 @@ body {
 /* The previewed page covers everything below this. Keep the height in sync with BAR_HEIGHT in preview.ts. */
 header {
   box-sizing: border-box;
-  height: 84px;
   flex: none;
-  padding: 10px 12px 0;
-  border-bottom: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
+  height: 76px;
+  padding: 8px 8px 0;
+  border-bottom: 1px solid var(--line);
 }
 
 #go {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 4px;
 }
 
 input,
 textarea,
 button {
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: inherit;
   font: inherit;
+}
+
+input,
+textarea {
+  background: var(--field);
+  outline: none;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+}
+
+input:focus,
+textarea:focus {
+  border-color: var(--accent);
 }
 
 input {
   flex: 1;
   min-width: 0;
-  padding: 6px 8px;
+  height: 32px;
+  margin: 0 4px;
+  padding: 0 10px;
 }
 
 button {
-  padding: 6px 14px;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  background: var(--raised);
+  font-weight: 500;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease-out;
+}
+
+button:hover:enabled {
+  background: linear-gradient(var(--hover), var(--hover)) var(--raised);
+}
+
+button:focus-visible,
+canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+button.icon {
+  width: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+button.icon:hover:enabled {
+  background: var(--hover);
+  color: var(--ink);
 }
 
 .primary {
-  font-weight: 600;
+  border-color: transparent;
+  background: var(--fill);
+  color: var(--on-fill);
+}
+
+.primary:hover:enabled {
+  background: var(--fill);
+  opacity: 0.88;
+}
+
+svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
 }
 
 #status {
-  margin: 8px 0 0;
+  margin: 8px 6px 0;
   overflow: hidden;
+  color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
   text-overflow: ellipsis;
-  opacity: 0.8;
 }
 
 #status.problem,
 #problem {
-  color: #c62828;
-  opacity: 1;
+  color: var(--danger);
 }
 
 main {
@@ -85,8 +184,9 @@ main {
 canvas {
   max-width: 100%;
   max-height: 100%;
+  border-radius: 8px;
   cursor: crosshair;
-  box-shadow: 0 0 0 1px color-mix(in srgb, currentcolor 30%, transparent);
+  box-shadow: 0 0 0 1px var(--line-strong);
 }
 
 #note {
@@ -94,16 +194,22 @@ canvas {
   flex: none;
   flex-direction: column;
   gap: 8px;
-  padding: 0 12px 12px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
 }
 
 #note p {
   margin: 0;
+  color: var(--muted);
   font-size: 12px;
 }
 
+#note #problem {
+  color: var(--danger);
+}
+
 textarea {
-  padding: 6px 8px;
+  padding: 8px 10px;
   resize: none;
 }
 
@@ -112,9 +218,18 @@ textarea {
   gap: 8px;
 }
 
-@media (prefers-color-scheme: dark) {
-  #status.problem,
-  #problem {
-    color: #ef9a9a;
+/* Beside a chat in MINION's own window there is less room: the address needs it more than the word. */
+@media (max-width: 480px) {
+  #mark {
+    width: 32px;
+    padding: 0;
+  }
+
+  #mark span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }

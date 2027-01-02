@@ -82,6 +82,30 @@ export type PushPolicy = z.infer<typeof pushPolicySchema>;
 export const approvalModeSchema = z.enum(['ask', 'auto', 'full']);
 export type ApprovalMode = z.infer<typeof approvalModeSchema>;
 
+/**
+ * One choice for everything that could wait for the owner: what agents may do, who merges, and who reviews changes of the settings
+ * that checks use. ask: the owner. lead: the Manager and a fresh review. own: nobody, once the checks pass. In each of them the owner alone
+ * decides about protected files, what the checks start, and commands that can't be undone.
+ */
+export const autonomySchema = z.enum(['ask', 'lead', 'own']);
+export type Autonomy = z.infer<typeof autonomySchema>;
+interface Choices {
+  mode: ProjectMode;
+  approvalMode: ApprovalMode;
+  mergePolicy: MergePolicy;
+  leadReviews: boolean;
+  freshReview: boolean;
+}
+/** What each of them sets. With `ask` the Manager may still read results first, as the owner has chosen. */
+export const AUTONOMY = {
+  ask: { approvalMode: 'ask', mergePolicy: 'manual', freshReview: false },
+  lead: { approvalMode: 'auto', mergePolicy: 'lead', leadReviews: true, freshReview: true },
+  own: { approvalMode: 'full', mergePolicy: 'auto', leadReviews: true, freshReview: true },
+} as const satisfies Record<Autonomy, Partial<Choices>>;
+/** Null when the single settings fit none of them. */
+export const autonomyOf = (project: Choices): Autonomy | null =>
+  autonomySchema.options.find(level => Object.entries(AUTONOMY[level]).every(([name, value]) => project[name as keyof Choices] === value)) ?? null;
+
 export const gatePhaseSchema = z.enum(['verify', 'merge']);
 export type GatePhase = z.infer<typeof gatePhaseSchema>;
 
@@ -192,6 +216,16 @@ export const LEAD_ROLE = 'lead';
  */
 export const DIRECT_ROLE = 'direct-agent';
 
+/**
+ * Judges a finished change: in place of the owner when it touches what the checks run with, otherwise in place of the Manager, whose own
+ * conversation stays short that way. Each time in a new conversation that is given only
+ * the task and its commit, so that nobody it has worked with can talk it into anything. It uses the accounts of the Manager,
+ * and like DIRECT_ROLE it is no member of the team.
+ */
+export const REVIEWER_ROLE = 'fresh-review-agent';
+/** Names that no member of a team can have. */
+export const OWN_ROLES: readonly string[] = [DIRECT_ROLE, REVIEWER_ROLE];
+
 /** Who answers in the chat of a project: the Manager of its team, or one agent that does the work itself. */
 export const projectModeSchema = z.enum(['team', 'direct']);
 export type ProjectMode = z.infer<typeof projectModeSchema>;
@@ -244,11 +278,11 @@ export const REQUEST_KEY = 'request:';
 
 /**
  * lead: the Manager. worker: works on a task. adviser: the conversation with another role, without a task.
- * direct: works for the owner in the project's own folder, without a task and without a team.
+ * direct: works for the owner in the project's own folder, without a task and without a team. reviewer: see REVIEWER_ROLE.
  */
-export type AgentRole = 'lead' | 'worker' | 'adviser' | 'direct';
+export type AgentRole = 'lead' | 'worker' | 'adviser' | 'direct' | 'reviewer';
 /** The only way to tell them apart: a session without a task isn't always the Manager's. */
 export const agentRoleOf = ({ taskId, role }: { taskId: Id | null; role: string }): AgentRole =>
-  taskId !== null ? 'worker' : role === LEAD_ROLE ? 'lead' : role === DIRECT_ROLE ? 'direct' : 'adviser';
+  taskId !== null ? 'worker' : role === LEAD_ROLE ? 'lead' : role === DIRECT_ROLE ? 'direct' : role === REVIEWER_ROLE ? 'reviewer' : 'adviser';
 export const addressOf = ({ taskId, role }: { taskId: Id | null; role: string }): AgentAddress =>
   taskId !== null ? taskAddress(taskId) : roleAddress(role);

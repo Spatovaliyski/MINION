@@ -1,4 +1,4 @@
-import type { ErrorKind } from '@orc/contracts';
+import type { ErrorKind, TurnActivity } from '@orc/contracts';
 import type { TurnError } from './protocol.ts';
 import { RpcError } from './rpc.ts';
 
@@ -40,6 +40,14 @@ export const turnFailure = (error: TurnError | null): Failure => {
   if (!error) return { outcome: 'error', kind: 'other', text: 'Codex ended the turn with an error it did not explain.' };
   const text = error.message.trim() || `Codex ended the turn with an error (${error.info ?? 'no details'}).`;
   return error.info !== null && LIMITS.has(error.info) ? { outcome: 'limit', text } : { outcome: 'error', kind: kindOf(error), text };
+};
+
+/** Why it tries again by itself. */
+export const retryReason = (error: TurnError | null): Extract<TurnActivity, { kind: 'retrying' }>['why'] => {
+  if (!error || error.info === null) return 'other';
+  if (error.httpStatus === 429 || error.info === 'rateLimitExceeded') return 'limit';
+  if (CONNECTION.has(error.info)) return error.httpStatus === null ? 'network' : 'server';
+  return error.info === 'internalServerError' ? 'server' : KINDS[error.info] === 'overloaded' ? 'overloaded' : 'other';
 };
 
 /** Codex's own answer when it has more requests than it can take. */

@@ -188,6 +188,10 @@
   position: relative;
   display: flex;
   align-items: center;
+
+  &[hidden] {
+    display: none;
+  }
 }
 
 // Over the end of its row, and there for the eye only where the row is pointed at or has the focus.
@@ -417,5 +421,44 @@ a.icon:not(.goal) {
 button.keys {
   @media (pointer: coarse) {
     display: none;
+  }
+}
+
+// Where the name stood, with the same room around it.
+.rename {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $nav-row-height;
+  padding: 0 $space-sm;
+  border-radius: $radius-md;
+  background: $color-surface-field;
+  color: $color-ink;
+
+  > svg {
+    flex: none;
+  }
+
+  > input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: $color-ink;
+    font-weight: $weight-medium;
+
+    @include touch {
+      font-size: $font-touch-input;
+    }
+  }
+
+  &:focus-within {
+    outline: $focus-width solid $color-accent;
+  }
+
+  @include touch {
+    min-height: $touch-target;
   }
 }

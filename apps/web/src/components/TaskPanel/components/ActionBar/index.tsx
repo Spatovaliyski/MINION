@@ -18,7 +18,7 @@ import cssClasses from './ActionBar.scss';
 const MESSAGE_MAX = 20_000;
 
 /** Which question the bar asks before it does something. */
-type Step = 'approve' | 'approve_push' | 'changes' | 'retry' | 'cancel' | 'discard';
+type Step = 'approve' | 'approve_push' | 'changes' | 'retry' | 'cancel' | 'discard' | 'take_back';
 
 /** Only changes leave a branch behind. */
 const CANCEL_QUESTIONS: Record<TaskKind, string> = { change: 'taskPanel.action.cancel_question', report: 'taskPanel.action.cancel_report_question' };
@@ -51,7 +51,7 @@ function Comments({ comments, shownSha, onRemove }: { comments: readonly LineCom
 export function ActionBar({ task, actions, push, shownSha, isOutdated, reportId, dependents, comments, onRemoveComment, onCommentsDone, onStale }: ActionBar.Props) {
   const { t } = useTranslation();
   const { addToast } = useToast();
-  const { busy, act } = useTaskActions();
+  const { busy, act, setBacklog } = useTaskActions();
   const [step, setStep] = React.useState<Step | null>(null);
   const [text, setText] = React.useState('');
   // What the question about a push shows. It must not change while it is read.
@@ -163,6 +163,21 @@ export function ActionBar({ task, actions, push, shownSha, isOutdated, reportId,
     );
   }
 
+  if (asked === 'take_back') {
+    const question = t(`taskPanel.action.take_back_question${dependents.length > 0 ? '_dependents' : ''}`, { titles: dependents.join(', ') });
+    return (
+      <div className={cssClasses.ask} role="group" aria-label={question}>
+        <p>{question}</p>
+        <div className={cssClasses.buttons}>
+          {back('taskPanel.action.back', true)}
+          <Button kind="decision" loading={busy} onClick={() => void send({ action: 'take_back' }, 'taskPanel.action.take_back_sent')}>
+            {t('taskPanel.action.take_back')}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   if (asked === 'cancel' || asked === 'discard') {
     const isCancel = asked === 'cancel';
     const question = isCancel
@@ -236,6 +251,13 @@ export function ActionBar({ task, actions, push, shownSha, isOutdated, reportId,
             return (
               <Button key={action} kind="primary" loading={busy} onClick={() => void send({ action: 'retry_merge' }, 'taskPanel.action.merge_again_sent')}>
                 {t('taskPanel.action.merge_again')}
+              </Button>
+            );
+          case 'to_backlog':
+          case 'from_backlog':
+            return (
+              <Button key={action} kind={action === 'from_backlog' ? 'primary' : 'secondary'} loading={busy} onClick={() => void setBacklog(task.id, action === 'to_backlog')}>
+                {t(action === 'to_backlog' ? 'board.card.to_backlog' : 'board.start')}
               </Button>
             );
           default:

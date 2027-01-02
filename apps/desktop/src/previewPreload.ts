@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('preview', {
   state: () => ipcRenderer.invoke('preview:state'),
   onChange: (show: (state: unknown) => void) => ipcRenderer.on('preview:changed', (_event, state) => show(state)),
   go: (address: string) => ipcRenderer.invoke('preview:go', address),
+  back: () => ipcRenderer.invoke('preview:back'),
   reload: () => ipcRenderer.invoke('preview:reload'),
   capture: () => ipcRenderer.invoke('preview:capture'),
   cancel: () => ipcRenderer.invoke('preview:cancel'),

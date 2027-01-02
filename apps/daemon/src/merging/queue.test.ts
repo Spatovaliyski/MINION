@@ -143,7 +143,7 @@ it('gives a conflict back to the worker with the merge open', async () => {
   await bench.commit({ 'same.txt': 'theirs\n' });
   await bench.start();
   const task = await bench.inState(id, 'ready');
-  expect(task).toMatchObject({ correctivePasses: 1, lastError: 'The work conflicts with the latest main in same.txt' });
+  expect(task).toMatchObject({ correctivePasses: 0, conflicts: 1, lastError: 'The work conflicts with the latest main in same.txt' });
   expect(readIn(task.worktree!, 'same.txt')).toContain('<<<<<<<');
   expect(bench.messages(`task:${id}`)).toEqual([expect.stringContaining('same.txt')]);
   expect(await bench.repoGit('status', '--porcelain')).toBe('');

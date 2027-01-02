@@ -1,0 +1,98 @@
+@use 'styles/variables' as *;
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-sm;
+  min-height: $control-height;
+  padding: 0 $space-sm 0 $space-md;
+}
+
+.way {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 $space-2xs;
+  min-width: 0;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.step {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: $color-ink-muted;
+  cursor: pointer;
+
+  &:hover {
+    color: $color-ink;
+    text-decoration: underline;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.here {
+  color: $color-ink;
+  overflow-wrap: anywhere;
+}
+
+// The panel keeps no room at its edges.
+.loading {
+  padding: $space-sm $space-md;
+}
+
+.note {
+  flex: none;
+  padding: 0 $space-md $space-xs;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.failed {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-sm;
+  padding: $space-sm $space-md;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.ask {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-xs $space-md;
+  margin: 0 $space-sm $space-xs;
+  padding: $space-sm $space-md;
+  border-radius: $radius-lg;
+  background: $color-warn-soft;
+  color: $color-ink;
+  font-size: $font-sm;
+  line-height: $line-sm;
+
+  > p {
+    flex: 1 1 $row-about-width;
+  }
+}
+
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2xs;
+}

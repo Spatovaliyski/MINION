@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { CONFIG_FILE } from '@orc/contracts';
-import type { FakeStep } from '@orc/provider-fake';
+import { CONFIG_FILE, REVIEWER_ROLE } from '@orc/contracts';
+import type { FakeScript, FakeStep } from '@orc/provider-fake';
 import { idle, manager, say, startTeam, submit, worker, write, type TeamBench } from '../testing/team-bench.ts';
 import { configOf, FILES } from './testing/merge-bench.ts';
 
@@ -65,21 +65,30 @@ it('needs no more turns for a goal than there is something to do', async () => {
   });
   const idOf = (saved: unknown): string => (saved as { id: string }).id;
   const task = (title: string) => bench.tasks().find(other => other.title === title);
-  const seen = new Set<string>();
   const lead = manager({
     type: 'next',
     steps: () => {
       if (bench.tasks().length === 0) return [create('One', 'backend'), create('Two', 'frontend'), { type: 'next', steps: ({ saved }) => [create('Three', 'backend', [idOf(saved.get('One')), idOf(saved.get('Two'))])] }];
-      const next = bench.tasks().find(({ state, headSha }) => state === 'review' && !seen.has(headSha!));
-      if (!next) return [say('Nothing to do')];
-      seen.add(next.headSha!);
-      const input = { taskId: next.id };
-      return next.title === 'Two' && next.correctivePasses === 0
-        ? [{ type: 'mcp', tool: 'request_changes', input: { ...input, feedback: 'Not like this' }, required: true }]
-        : [{ type: 'mcp', tool: 'approve_task', input: { ...input, headSha: next.headSha }, required: true }];
+      return [say('Nothing to do')];
     },
   });
-  const turnsOf = (isLead: boolean) => bench.events('turn.started').filter(event => event.type === 'turn.started' && (event.payload.taskId === null) === isLead).length;
+  const reviewer: FakeScript = {
+    name: 'reviewer',
+    match: { role: 'reviewer' },
+    steps: [{
+      type: 'next',
+      steps: ({ request }) => {
+        const { id, title, correctivePasses } = bench.tasks().find(task => request.prompt.includes(`Judge the change of task ${task.id},`))!;
+        const isBad = title === 'Two' && correctivePasses === 0;
+        return [
+          { type: 'mcp', tool: 'get_diff', input: { taskId: id }, required: true },
+          { type: 'mcp', tool: 'give_verdict', input: { verdict: isBad ? 'fix' : 'good', reason: isBad ? 'Not like this' : 'Fine' }, required: true },
+        ];
+      },
+    }],
+  };
+  const turnsOf = (isOne: (role: string, taskId: string | null) => boolean) =>
+    bench.events('turn.started').filter(event => event.type === 'turn.started' && isOne(bench.app.store.read.session(event.sessionId!)!.role, event.payload.taskId)).length;
   /** The Manager has nothing more to do about what was merged. Otherwise a needless turn could hide in the next review. */
   const heardOf = (title: string) =>
     bench.until(`the end of ${title}`, () => {
@@ -88,6 +97,7 @@ it('needs no more turns for a goal than there is something to do', async () => {
     });
   bench = await startTeam([
     lead,
+    reviewer,
     worker({
       type: 'next',
       steps: async ({ request }) => {
@@ -107,8 +117,8 @@ it('needs no more turns for a goal than there is something to do', async () => {
     await heardOf(title);
   }
   expect(bench.prompts(/None of your tasks was open any more after that/)).toHaveLength(1);
-  // The Manager: the plan, four reviews and the last word. The workers: one for each task, and the correction.
-  expect({ manager: turnsOf(true), workers: turnsOf(false) }).toEqual({ manager: 6, workers: 4 });
+  // The Manager: the plan and the last word. The workers: one for each task, and the correction. A review for each of those.
+  expect({ manager: turnsOf(role => role === 'lead'), reviews: turnsOf(role => role === REVIEWER_ROLE), workers: turnsOf((_, taskId) => taskId !== null) }).toEqual({ manager: 2, reviews: 4, workers: 4 });
 
   // The owner is told of the goal once, and only after the Manager's last word about it.
   const goalDone = () => bench.events('project.updated').flatMap(event => (event.type === 'project.updated' && event.payload.project.doneGoalId !== null ? [{ seq: event.seq, goalId: event.payload.project.doneGoalId }] : []));
@@ -116,6 +126,15 @@ it('needs no more turns for a goal than there is something to do', async () => {
   expect(bench.app.store.read.message(done!.goalId)?.body).toBe('Build all of it');
   const lastWord = bench.events('turn.ended').findLast(event => event.sessionId === bench.sessionId())!;
   expect(done!.seq).toBeGreaterThan(lastWord.seq);
+
+  // The pages show the plan of the goal, and hear at once that another one has begun.
+  const goalOf = () => bench.app.store.read.projectView(bench.projectId)!.goalId;
+  const before = goalOf();
+  expect(bench.app.store.read.tasks({ projectId: bench.projectId }).map(({ id }) => bench.app.store.read.taskView(id)!.goalId)).toEqual([before, before, before]);
+  await bench.say('And now something else');
+  expect(goalOf()).not.toBe(before);
+  const update = bench.events('project.updated').at(-1)!;
+  expect(update.type === 'project.updated' && update.payload.project.goalId).toBe(goalOf());
 });
 
 it('tells the worker what broke, takes its correction, and lets the owner stop a check', async () => {

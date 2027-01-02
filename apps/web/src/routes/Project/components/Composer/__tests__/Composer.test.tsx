@@ -1,7 +1,9 @@
+import { AUTONOMY } from '@orc/contracts';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { openApp, settle } from '../../../../../testing/app';
 import { failWith, type Answers } from '../../../../../testing/daemon';
 import { event, message, project, session, snapshot, task } from '../../../../../testing/fixtures';
+import { installLayout } from '../../../../../testing/layout';
 import { pngFile } from '../../../../../testing/pictures';
 
 const SEND = 'POST /api/projects/p1/messages';
@@ -16,34 +18,46 @@ const setup = async (answers: Answers = {}) => {
 };
 const sendButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'composer.send' });
 
+beforeEach(installLayout);
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('Composer', () => {
-  it('should queue a message for the lead and clear the text', async () => {
+  it('should send a message to the lead and clear the text, without a choice while nothing runs', async () => {
     const { type, input, bodies } = await setup();
     expect(sendButton().disabled).toBe(true);
+    expect(screen.queryByRole('radio', { name: 'composer.interrupt' })).toBeNull();
 
     type('Build a login page');
     fireEvent.click(sendButton());
     await settle();
 
-    expect(bodies()).toMatchObject([{ to: 'lead', body: 'Build a login page', mode: 'queue' }]);
+    expect(bodies()).toMatchObject([{ to: 'lead', body: 'Build a login page', mode: 'now' }]);
     expect(input().value).toBe('');
   });
 
-  it('should warn that nothing is running, which only the owner can change', async () => {
+  it('should say that nothing is running, which is no warning', async () => {
     await setup({ 'GET /api/projects/p1/snapshot': snapshot({ tasks: [task({ state: 'merged' })] }) });
 
-    expect(screen.getByText('composer.hint.idle_lead').closest('p')!.className).toContain('warn');
+    expect(screen.getByText('composer.hint.idle_lead').closest('p')!.className).not.toContain('warn');
   });
 
-  it('should interrupt once and then go back to queueing', async () => {
+  it('should leave a message for after the turn when that is chosen', async () => {
     const { type, bodies } = await setup({ 'GET /api/projects/p1/snapshot': snapshot(running) });
-    expect(screen.getByText('composer.hint.queue_lead').closest('p')!.className).not.toContain('warn');
+    fireEvent.click(screen.getByRole('radio', { name: 'composer.queue' }));
+    expect(screen.getByText('composer.hint.queue_lead')).toBeTruthy();
+    type('Later');
+    fireEvent.click(sendButton());
+    await settle();
+    expect(bodies()).toMatchObject([{ mode: 'queue' }]);
+  });
+
+  it('should interrupt once and then go back to telling the agent at work', async () => {
+    const { type, bodies } = await setup({ 'GET /api/projects/p1/snapshot': snapshot(running) });
+    expect(screen.getByText('composer.hint.now_lead').closest('p')!.className).not.toContain('warn');
     // Not inside the box that is typed in.
-    expect(screen.getByText('composer.hint.queue_lead').closest('form')).toBeNull();
+    expect(screen.getByText('composer.hint.now_lead').closest('form')).toBeNull();
 
     fireEvent.click(screen.getByRole('radio', { name: 'composer.interrupt' }));
     expect(screen.getByText('composer.hint.interrupt')).toBeTruthy();
@@ -52,7 +66,7 @@ describe('Composer', () => {
     await settle();
 
     expect(bodies()).toMatchObject([{ mode: 'interrupt' }]);
-    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'composer.queue' }).checked).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'composer.now' }).checked).toBe(true);
   });
 
   it('should send with Enter, but not with Shift+Enter or while composing a word', async () => {
@@ -189,12 +203,14 @@ describe('Composer', () => {
 describe('what surrounds the composer', () => {
   it.each([
     [{}, 'ask', 'manual'],
-    [{ mergePolicy: 'lead', approvalMode: 'auto' }, 'auto', 'lead'],
-    [{ mergePolicy: 'auto', approvalMode: 'full' }, 'full', 'auto'],
-    [{ mergePolicy: 'auto', config: { found: false, gates: [], hash: null, error: null } }, 'ask', 'no_gates'],
-  ] as const)('should always say who may do what (%#)', async (change, approvals, merging) => {
+    [AUTONOMY.lead, 'lead', 'decides'],
+    [AUTONOMY.own, 'own', 'own'],
+    [{ mergePolicy: 'lead', approvalMode: 'auto' }, 'custom', 'lead'],
+    [{ mergePolicy: 'auto', approvalMode: 'full' }, 'custom', 'auto'],
+    [{ ...AUTONOMY.own, config: { found: false, gates: [], hash: null, error: null } }, 'own', 'no_gates'],
+  ] as const)('should always say who may do what (%#)', async (change, level, merging) => {
     await setup({ 'GET /api/projects/p1/snapshot': snapshot({ project: project(change as Parameters<typeof project>[0]) }) });
-    expect(screen.getByRole('button', { name: /^approvals.current/ }).textContent).toBe(`approvals.${approvals}.name`);
+    expect(screen.getByRole('button', { name: /^approvals.autonomy.current/ }).textContent).toBe(`approvals.autonomy.${level}.name`);
     expect(screen.getByText(`composer.policy.${merging}.`)).toBeTruthy();
   });
 

@@ -1,0 +1,25 @@
+export default {
+  title: 'While you were away',
+  close: 'Close this list',
+  waiting_one: '1 thing waits for you',
+  waiting_other: '{{count}} things wait for you',
+  merged: {
+    owner: 'Merged, as you approved:',
+    lead: 'The Manager merged',
+    reviewer: 'Merged after a separate review:',
+    nobody: 'Merged once the checks passed:',
+    unknown: 'Merged:',
+  },
+  request: {
+    lead_allowed: 'The Manager allowed a command once for',
+    lead_declined: 'The Manager declined a command of',
+    nobody_declined: 'Nobody answered in time, so this was declined for',
+    nobody_allowed: 'Allowed for',
+  },
+  take_back: 'Take back',
+  take_back_of: 'Take back "{{title}}"',
+  taking_back: 'Is being taken back',
+  taken_back: 'Taken back',
+  more_one: '1 earlier thing is not listed. The tasks on the board have their history.',
+  more_other: '{{count}} earlier things are not listed. The tasks on the board have their history.',
+};

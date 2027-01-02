@@ -1,9 +1,9 @@
 import { realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { agentTempName, DANGER_REASONS, effortSchema, MCP_SERVER_NAME, type AgentEvent, type Approve, type Danger, type DoneEvent, type Log, type ProviderDeps, type QuotaWindow, type ReportedSetup, type TodoStep, type TurnAccess, type TurnRequest } from '@orc/contracts';
+import { agentTempName, DANGER_REASONS, effortSchema, MCP_SERVER_NAME, type AgentEvent, type Approve, type Danger, type DoneEvent, type Log, type PassOn, type ProviderDeps, type QuotaWindow, type ReportedSetup, type TodoStep, type TurnActivity, type TurnAccess, type TurnRequest } from '@orc/contracts';
 import type { CodexAccount } from './account.ts';
 import { commandEnv } from './environment.ts';
-import { callFailure, turnFailure, type Failure } from './failure.ts';
+import { callFailure, retryReason, turnFailure, type Failure } from './failure.ts';
 import { anyTool, commandApproval, fileApproval, foreignTool, toolEvent } from './items.ts';
 import { askUsualModel } from './models.ts';
 import { readItem, readTurnError, record, text, type Json, type RequestId, type ThreadItem, type ThreadParams, type TurnError, type TurnStartParams } from './protocol.ts';
@@ -114,6 +114,9 @@ class Turn implements ThreadListener {
   /** To tell the agent something while it works. Set once the turn runs. */
   #tell: ((message: string) => void) | null = null;
   #turnId: string | null = null;
+  #isOver = false;
+  /** As in the adapter of Claude: what was last said, as JSON. */
+  #activity = '';
   #events = 0;
   #aliveAt = 0;
   #answer: string | null = null;
@@ -130,6 +133,7 @@ class Turn implements ThreadListener {
     this.#signal = options.signal;
     this.#emit = event => {
       this.#events += 1;
+      if (event.type === 'text_delta' || event.type === 'text' || event.type === 'tool') this.#activity = '';
       options.emit(event);
     };
     this.#deps = options.deps;
@@ -196,14 +200,24 @@ class Turn implements ThreadListener {
     }
 
     const detach = server.attach(thread.id, this);
+    const inputOf = (words: string, pictures: TurnRequest['images'] = []): TurnStartParams['input'] => [{ type: 'text', text: words, text_elements: [] }, ...pictures.map(({ type, data }) => ({ type: 'image' as const, url: `data:${type};base64,${data}` }))];
+    const steer = (words: string, pictures?: TurnRequest['images']) => server.rpc.call('turn/steer', { threadId: thread.id, expectedTurnId: this.#turnId, input: inputOf(words, pictures) });
     this.#tell = message => {
-      const steer = { threadId: thread.id, expectedTurnId: this.#turnId, input: [{ type: 'text', text: message, text_elements: [] }] };
       // Only a help: without it the agent knows no more than that the command was declined.
-      server.rpc.call('turn/steer', steer).catch((error: unknown) => this.#log('info', 'Codex did not pass on why a command was stopped', { error: String(error) }));
+      steer(message).catch((error: unknown) => this.#log('info', 'Codex did not pass on why a command was stopped', { error: String(error) }));
+    };
+    const passOn: PassOn = async message => {
+      if (this.#isOver || this.#signal.aborted) return 'refused';
+      try {
+        await steer(message.text, message.images);
+        return 'read';
+      } catch (error) {
+        // A number is an answer of Codex: the turn was over. Without an answer it may have taken the message.
+        return error instanceof RpcError && typeof error.code === 'number' ? 'refused' : 'unknown';
+      }
     };
     try {
-      const pictures = images.map(({ type, data }) => ({ type: 'image' as const, url: `data:${type};base64,${data}` }));
-      const params: TurnStartParams = { threadId: thread.id, input: [{ type: 'text', text: prompt, text_elements: [] }, ...pictures], ...(effort !== undefined && { effort }) };
+      const params: TurnStartParams = { threadId: thread.id, input: inputOf(prompt, images), ...(effort !== undefined && { effort }) };
       try {
         this.#turnStarted(thread.id, text(record(record(await server.rpc.call('turn/start', params)).turn).id));
       } catch (error) {
@@ -212,6 +226,7 @@ class Turn implements ThreadListener {
         throw error;
       }
       this.#report(thread.using);
+      this.#request.onOpen?.(passOn);
 
       const end = await unlessAborted(Promise.race([this.#ended.promise, this.#foreign.promise]), this.#signal);
       if (end === NOT_YET) {
@@ -233,6 +248,7 @@ class Turn implements ThreadListener {
       else await this.#unload(server, thread.id);
       return await this.#result(server, end);
     } finally {
+      this.#isOver = true;
       detach();
       for (const approval of this.#approvals.values()) approval.abort();
       for (const item of this.#open.values()) this.#emitTool(item, 'end', false);
@@ -380,11 +396,25 @@ class Turn implements ThreadListener {
     this.#emit({ type: 'alive' });
   }
 
+  #does(activity: TurnActivity): void {
+    const said = JSON.stringify(activity);
+    if (said === this.#activity) return;
+    this.#activity = said;
+    this.#emit({ type: 'activity', activity });
+  }
+
   #read(method: string, params: Json): void {
     switch (method) {
       case 'item/started': {
         const item = readItem(params.item);
         if (item) this.#start(item);
+        if (item?.type === 'reasoning') this.#does({ kind: 'thinking' });
+        if (item?.type === 'contextCompaction') this.#does({ kind: 'compacting' });
+        return;
+      }
+      case 'item/commandExecution/outputDelta': {
+        const [callId, delta] = [text(params.itemId), text(params.delta)];
+        if (callId !== null && delta) this.#emit({ type: 'output', callId, text: delta });
         return;
       }
       case 'item/completed': {
@@ -422,9 +452,11 @@ class Turn implements ThreadListener {
       case 'error':
         // Codex tries again by itself, so this isn't how the turn ends.
         if (params.willRetry !== true) this.#lastError = readTurnError(params.error);
+        else this.#does({ kind: 'retrying', why: retryReason(readTurnError(params.error)), until: null });
         return;
       case 'turn/completed': {
         const { status, error } = record(params.turn);
+        this.#isOver = true;
         this.#ended.resolve({ status: text(status) ?? 'failed', error: readTurnError(error) });
         return;
       }

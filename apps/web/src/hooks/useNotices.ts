@@ -1,5 +1,6 @@
 import { useNotes, useOverview } from 'hooks/useLive';
 import { useMachines } from 'hooks/useMachines';
+import { useNow } from 'hooks/useNow';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
@@ -11,6 +12,8 @@ import { paths } from 'utils/paths';
 
 /** A window can stay in front long after its owner has left. After this long without input they count as away. */
 export const AWAY_MS = 3 * 60_000;
+/** Nothing arrives while a project stands still, so that is looked for by the clock. */
+const TICK_MS = 60_000;
 /** What tells that somebody is at the page. */
 const INPUTS = ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const;
 /**
@@ -60,6 +63,7 @@ export function useNotices() {
   const { t } = useTranslation();
   const [service] = React.useState(() => new NoticesService());
   const inputAt = useInputAt();
+  const now = useNow(TICK_MS);
   // The queue lives as long as the page, and reads what is current when it decides.
   const latest = React.useRef({ overview, pathname, navigate, t });
   React.useEffect(() => {
@@ -83,7 +87,7 @@ export function useNotices() {
   const isComplete = overview !== null && (notes !== null || error !== null);
   React.useEffect(() => {
     if (isComplete) queue.update(noticesOf(overview, notes ?? [], Date.now(), handovers));
-  }, [queue, isComplete, overview, notes, handovers]);
+  }, [queue, isComplete, overview, notes, handovers, now]);
 
   React.useEffect(() => () => queue.stop(), [queue]);
 }

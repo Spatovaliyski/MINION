@@ -1,4 +1,5 @@
 import { isOwnersRole, isWithLead, LEAD_ROLE, letteredOptions, readingApplies, roleAddress, shownMachineNames, taskIdOf, type AccountState, type AccountView, type AgentRole, type DiffPage, type Id, type MachineLimits, type Ms, type Note, type ProjectSearchHit, type Reader, type ReviewFlag, type Role, type SchedulerInput, type Sha, type TaskView } from '@orc/contracts';
+import type { Explored } from '@orc/brain';
 import { clockTime } from '@orc/core';
 import { need, needProject } from '../emit.ts';
 import { choicesOf, effortsOf, latestOf, modelFacts } from '../tasks/models.ts';
@@ -13,6 +14,7 @@ const MAX_OPEN = 100;
 const MAX_FINISHED = 30;
 const MAX_LIST = 50;
 const MAX_FILES = 200;
+const MAX_CONFLICT_FILES = 10;
 const MAX_MESSAGES = 10;
 /** Of a patch. What a provider passes on of one tool answer is limited, and the end would be missing without a word. */
 export const DIFF_PAGE_CHARS = 24_000;
@@ -73,6 +75,16 @@ const computersOf = (read: Reader, projectId: Id, machines: SchedulerInput['mach
   });
 };
 
+/** What is known about its branch, so that nobody has to read a diff for it. */
+const branchLine = ({ facts }: TaskView): Record<string, unknown> =>
+  facts === undefined
+    ? {}
+    : {
+        changes: `${facts.fileCount} ${facts.fileCount === 1 ? 'file' : 'files'}, +${facts.added} -${facts.removed}`,
+        behindBase: facts.behind || null,
+        conflictsWithBase: facts.conflicts.slice(0, MAX_CONFLICT_FILES),
+      };
+
 const taskLine = (read: Reader, task: TaskView, now: Ms, reader: AgentRole): Record<string, unknown> => {
   const shown = (text: string): string => cut(reader === 'lead' ? text : withoutNames(read, text), SHORT);
   const { id, title, role, kind, state, priority, dependsOn, headSha, wait, progressNote, lastError, correctivePasses } = task;
@@ -92,10 +104,12 @@ const taskLine = (read: Reader, task: TaskView, now: Ms, reader: AgentRole): Rec
       ...(!isOver(task) && modelFacts(read, task)),
       dependsOn,
       computer: reader === 'lead' && task.machineId != null && !isOver(task) ? machineNames(read).get(task.machineId) : null,
-      waitsFor: wait.map(reason => shown(reason.text)),
+      inBacklog: (task.backlog && !isOver(task)) || null,
+      waitsFor: wait.filter(({ code }) => code !== 'backlog').map(reason => shown(reason.text)),
       ...checkLine(read, task, now),
       workerSays: progressNote,
       lastError: lastError && shown(lastError),
+      ...(!isOver(task) && branchLine(task)),
       correctivePassesUsed: correctivePasses === 0 ? null : correctivePasses,
     }),
   };
@@ -236,15 +250,22 @@ export const diffAnswer = ({ baseSha, headSha, files, patch, nextCursor, flags }
   }),
 });
 
-/** The line of each match comes first. A worker's own changes aren't in the index, and it has to know that. */
+const NOTHING_FITS = 'No path, symbol or heading has these words.';
+const NOT_INSIDE = 'It does not search inside the text of files.';
+
+/** From the folder the agent works in, with what it has changed there. The text itself says that it is no instruction. */
+export const codeAnswer = ({ text, files, mentioned }: Explored): Record<string, unknown> =>
+  files.length + mentioned.length === 0 ? { files: [], note: `${NOTHING_FITS} ${NOT_INSIDE}` } : { found: text };
+
+/** For an agent whose folder is on another computer. The line of each match comes first. A worker's own changes aren't in the index, and it has to know that. */
 export const searchAnswer = (hits: ProjectSearchHit[], isWorker: boolean): Record<string, unknown> => ({
   files: hits.map(({ path, matches }) => compact({ path, matches: matches.map(({ text, line }) => `${line}: ${cut(text, SHORT)}`) })),
-  ...(hits.length === 0 && { note: `No path, symbol or heading has these words.${isWorker ? ' Your own changes are not in this index.' : ''} It does not search inside the text of files.` }),
+  ...(hits.length === 0 && { note: `${NOTHING_FITS}${isWorker ? ' Your own changes are not in this index.' : ''} ${NOT_INSIDE}` }),
 });
 
 export const notesAnswer = ({ notes, total }: { notes: Note[]; total: number }): Record<string, unknown> => ({
-  notes: notes.map(({ id, projectId, text, author, pinned, updatedAt }) =>
-    compact({ id, text, by: author.by === 'owner' ? 'the owner' : author.role, taskId: author.by === 'agent' ? author.taskId : null, date: dateOf(updatedAt), pinned: pinned || null, forAllProjects: projectId === null || null }),
+  notes: notes.map(({ id, projectId, text, author, pinned, updatedAt, isOutdated }) =>
+    compact({ id, text, by: author.by === 'owner' ? 'the owner' : author.role, taskId: author.by === 'agent' ? author.taskId : null, date: dateOf(updatedAt), pinned: pinned || null, forAllProjects: projectId === null || null, itsFilesChangedSince: isOutdated || null }),
   ),
   ...(total > notes.length && { notesLeftOut: total - notes.length }),
   ...(total === 0 && { note: 'No note has any of these words.' }),

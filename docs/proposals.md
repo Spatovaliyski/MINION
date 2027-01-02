@@ -4,7 +4,9 @@ Not built, unless it says so. Each needs a decision by the owner.
 
 ## 1. An independent review before merging
 
-**Today.** After the checks pass, only the Manager reads the change, or you alone where you switched its review off. A task for the Tester that depends on it starts after the merge, because a dependent task begins when the one before it is merged. So the Manager is the only reviewer, and it reviews work it planned itself.
+**Built** (January 2027) as a variant of B: a separate short session with the Manager's account reads every change, and the Manager only gets the verdict. See "Who reviews" in `docs/PLAN.md`. Another provider than the author's, and C, are still open.
+
+**Before.** After the checks pass, only the Manager reads the change, or you alone where you switched its review off. A task for the Tester that depends on it starts after the merge, because a dependent task begins when the one before it is merged. So the Manager is the only reviewer, and it reviews work it planned itself.
 
 | Option | How it works | Cost | Weakness |
 | --- | --- | --- | --- |
@@ -41,14 +43,14 @@ Sources: [Windows Sandbox](https://learn.microsoft.com/en-us/windows/security/ap
 
 ## 3. A new Manager chat after an hour without open work
 
-**Today.** The Manager keeps one chat for days. Each new goal, and each question, sends all earlier goals along again. After a pause the provider no longer has them ready, so they count in full.
+**Built** (January 2027). A chat below 30,000 tokens goes on, because a new one would have to read nearly as much.
+
+**Before.** The Manager keeps one chat for days. Each new goal, and each question, sends all earlier goals along again. After a pause the provider no longer has them ready, so they count in full.
 
 **Proposal.** When no task and no question is open and the last turn ended more than an hour ago, the owner's next message starts a new chat. It begins with a summary, and the old chat stays readable.
 
 - **Saves** nothing within one goal. For each later one about a quarter of what one agent would use for a goal of three tasks, and for a single question about 70 percent.
 - **Price:** the new chat knows only the summary, the last messages and the notes, not the details of the old one.
-
-**What to decide:** whether to build it. I recommend it. Until then, "New Manager chat" in the menu does the same by hand.
 
 The numbers in 3 are estimates made before token use was stored. Compare them with the stored ones after the first real goals.
 

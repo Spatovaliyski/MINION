@@ -11,7 +11,7 @@ import { createFakeProvider, type FakeProvider, type FakeScript } from '@orc/pro
 import { startApp, type App } from '../../app.ts';
 import { makeCertificate } from '../../home/certificate.ts';
 import { pairLocal, testPlatform, waitFor, type Browser } from '../../testing/bench.ts';
-import { createDangerCheck } from '../../turns/danger.ts';
+import { createCommandChecks } from '../../turns/danger.ts';
 import { frameOf } from '../frames.ts';
 import { machineIdOf, pinOf } from '../identity.ts';
 import type { LinkOptions } from '../link.ts';
@@ -91,7 +91,7 @@ export const startComputer = async (name: string, link: LinkOptions = {}, { isOn
       return found && program === 'git' && git.version !== null ? { ...found, version: git.version } : found;
     };
     const platform = { ...real, keepAwake, findProgram };
-    const fake = (provider: 'claude' | 'codex') => createFakeProvider({ provider, scripts, signedInByDefault: true, checkCommand: createDangerCheck({ platform, dataDir }) });
+    const fake = (provider: 'claude' | 'codex') => createFakeProvider({ provider, scripts, signedInByDefault: true, ...createCommandChecks({ platform, dataDir }) });
     computer.fakes = { claude: fake('claude'), codex: fake('codex') };
     computer.app = await startApp(
       { port: 0, webPort: null, dataDir, demo: false, open: 'none', webDist: path.join(dir, 'dist') },

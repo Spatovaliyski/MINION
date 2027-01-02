@@ -27,7 +27,17 @@ export type GateDef = z.infer<typeof gateDefSchema>;
  * What agents are told about how to work in a project. Whoever can change it steers every agent after
  * them, so it takes the owner's yes in each project, whatever the merge policy.
  */
-export const MANUAL_PATHS = ['AGENTS.md', 'CLAUDE.md', '.ai/**', '.claude/**', '.agents/**', '**/SKILL.md'] as const;
+export const MANUAL_PATHS = ['**/AGENTS.md', '**/AGENTS.override.md', '**/CLAUDE.md', '**/CLAUDE.local.md', '.ai/**', '**/.claude/**', '**/.agents/**', '**/.codex/**', '**/.mcp.json', '**/SKILL.md'] as const;
+
+/** Programs that run with the rights of the owner or of the project's own servers, and sign-ins. In each project, too. */
+export const ALWAYS_PROTECTED = [
+  CONFIG_FILE, ...MANUAL_PATHS,
+  '.github/**', '.gitea/**', '.forgejo/**', '**/.gitlab-ci.yml', '.gitlab/**', '.circleci/**', '.buildkite/**', '.woodpecker/**',
+  '**/azure-pipelines*.{yml,yaml}', '**/bitbucket-pipelines.yml', '**/{.travis,.drone,.woodpecker,.appveyor,appveyor}.{yml,yaml}', '**/Jenkinsfile*',
+  '**/.husky/**', '**/.githooks/**', '**/{lefthook,.lefthook}.{yml,yaml,toml,json}', '**/.pre-commit-config.{yml,yaml}', '.gitmodules',
+  '**/.vscode/tasks.json', '**/.devcontainer/**', '**/.devcontainer.json',
+  '**/.env*', '**/*.pem', '**/*.key', '**/id_rsa*', '**/id_ed25519*',
+] as const;
 
 /**
  * minion.json, always read from the base branch. Strict, because a misspelled key
@@ -40,16 +50,16 @@ export const configFileSchema = z
     setup: commandLine.nullable().default(null),
     setupTimeoutSec: z.number().int().min(1).max(7200).default(900),
     gates: z.array(gateDefSchema).max(20).default([]),
-    protectedPaths: z.array(z.string().min(1)).default([CONFIG_FILE, '.github/**', '**/.env*']),
+    protectedPaths: z.array(z.string().min(1)).default([]),
   })
   .refine(config => new Set(config.gates.map(g => g.name.toLowerCase())).size === config.gates.length, {
     path: ['gates'],
     message: 'Every gate needs its own name',
   })
-  // A project may choose its protected paths, but not leave out the file that defines them or its manual.
+  // A project may add to its protected paths, but not leave out what is dangerous in every one.
   .transform(({ $schema: _, ...config }) => ({
     ...config,
-    protectedPaths: [...new Set([CONFIG_FILE, ...MANUAL_PATHS, ...config.protectedPaths])],
+    protectedPaths: [...new Set([...ALWAYS_PROTECTED, ...config.protectedPaths])],
   }));
 export type ConfigFile = z.infer<typeof configFileSchema>;
 
@@ -66,21 +76,25 @@ export const projectConfigSchema = z.object({
 export type ProjectConfig = z.infer<typeof projectConfigSchema>;
 
 /**
- * `protected` and `gate_script_changed` mean that the owner has to approve the merge. The others inform
- * the review. `rule_maybe_outdated` names a rule file that was not changed, although files it is about were.
+ * `protected` and `gate_script_changed` mean that the owner has to approve the merge. `check_settings_changed`: the owner too, unless they
+ * let a fresh review decide about it, see `ProjectRecord.freshReview`. The others inform the review. `rule_maybe_outdated` names a rule file that was not changed, although files it is about were.
  */
 export const reviewFlagSchema = z.object({
-  kind: z.enum(['protected', 'gate_script_changed', 'tests_removed', 'tests_skipped', 'rule_maybe_outdated']),
+  kind: z.enum(['protected', 'gate_script_changed', 'check_settings_changed', 'tests_removed', 'tests_skipped', 'rule_maybe_outdated']),
   path: z.string(),
 });
 export type ReviewFlag = z.infer<typeof reviewFlagSchema>;
+
+export const isCritical = ({ kind }: ReviewFlag): boolean => kind === 'protected' || kind === 'gate_script_changed';
+const isSensitive = ({ kind }: ReviewFlag): boolean => kind === 'check_settings_changed';
 
 /**
  * An agent could make `pnpm test` always pass: through a script or its configuration, or through a
  * lockfile, because the setup of a check worktree installs from it. So these outrank every merge policy.
  */
-export const needsOwnerApproval = (flags: readonly ReviewFlag[]): boolean =>
-  flags.some(flag => flag.kind === 'protected' || flag.kind === 'gate_script_changed');
+export const needsOwnerApproval = (flags: readonly ReviewFlag[], freshReview: boolean): boolean => flags.some(flag => isCritical(flag) || (!freshReview && isSensitive(flag)));
+/** Whether the passed gates alone prove too little, and a fresh review may decide in place of the owner. */
+export const needsFreshReview = (flags: readonly ReviewFlag[], freshReview: boolean): boolean => freshReview && !flags.some(isCritical) && flags.some(isSensitive);
 
 export interface GatesPort {
   /** Null (no file) gives a config without gates. Throws `invalid` with the reasons for a broken file. */

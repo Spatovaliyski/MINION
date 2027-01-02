@@ -8,7 +8,11 @@ import { installDesktop, installNotification } from '../../testing/notifications
 const ASKED = event(11, 'question.created', { question: question({ taskIds: [] }) });
 
 const look = (isLooking: boolean) => vi.spyOn(document, 'hasFocus').mockReturnValue(isLooking);
-const wait = () => settle(SETTLE_MS + 100);
+// The queue's time starts once the page has taken in the event, which on a busy PC can take longer than any margin.
+const wait = async () => {
+  await settle();
+  await settle(SETTLE_MS + 100);
+};
 
 beforeEach(() => {
   window.localStorage.setItem('minion.notices', 'on');

@@ -6,9 +6,9 @@ import { project, snapshot } from '../../../testing/fixtures';
 
 const PUT = 'PUT /api/projects/p1/approval-mode';
 
-/** In the message box, where it is used most. */
+/** In the message box of an agent without the team, where it stands alone. */
 const setup = async (approvalMode: ApprovalMode, answers: Answers = {}) => {
-  const app = await openApp('/projects/p1', { 'GET /api/projects/p1/snapshot': snapshot({ project: project({ approvalMode }) }), [PUT]: project(), ...answers });
+  const app = await openApp('/projects/p1', { 'GET /api/projects/p1/snapshot': snapshot({ project: project({ approvalMode, mode: 'direct' }) }), [PUT]: project(), ...answers });
   fireEvent.click(screen.getByRole('button', { name: /^approvals.current/ }));
   return app;
 };

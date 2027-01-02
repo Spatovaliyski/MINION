@@ -1,4 +1,6 @@
 import {
+  agentRoleOf,
+  isNeverNeeded,
   MAX_DANGEROUS_PER_TURN,
   mayUse,
   OrcError,
@@ -22,13 +24,15 @@ import { describeError } from '../log.ts';
 import { redact, redactDeep } from '../redact.ts';
 import { cut } from '../tasks/text.ts';
 import { ruleFor } from './commands.ts';
-import { createLeadRequests, ownerTime, refusedText, type LeadRequests } from './leadRequests.ts';
+import { createLeadRequests, neverNeededText, ownerTime, refusedText, type LeadRequests } from './leadRequests.ts';
 
 export interface AskingTurn {
   turnId: Id;
   taskId: Id | null;
   session: { id: Id; projectId: Id };
   access: TurnAccess;
+  /** As in `TurnRequest`: the owner doesn't want to be asked about every command. */
+  isAutoReviewed?: boolean;
   /** The working folder of the turn. */
   cwd: string;
   /** The helper it runs on. Left out: here. */
@@ -67,13 +71,18 @@ export interface Approvals {
   /** The Manager of this project answers a request of one of its workers. Call `after` once that is stored. */
   decideAsLead(w: Writer, projectId: Id, id: Id, answer: { decision: 'allow_once' | 'decline' | 'pass_to_owner'; reason: string }, at: Ms): { result: Record<string, unknown>; after?: () => void };
   unreadByLead: LeadRequests['unread'];
-  /** Ends what a worker with full access has waited for long enough. Returns what stops it. */
+  /** Ends what a worker has waited for long enough. Returns what stops it. */
   watch(): () => void;
   handlers: Handlers;
 }
 
+export interface ApprovalsDeps {
+  /** What the agent has changed in this folder and not handed in yet. */
+  changedFiles(cwd: string): Promise<string[]>;
+}
+
 /** Carries permission requests from a running turn to the owner or the Manager, and the answer back. */
-export const createApprovals = (core: Core): Approvals => {
+export const createApprovals = (core: Core, { changedFiles }: ApprovalsDeps = { changedFiles: async () => [] }): Approvals => {
   const { store, clock, newId, log } = core;
   const leads = createLeadRequests(core);
   const waiting = new Map<Id, Waiting>();
@@ -117,8 +126,11 @@ export const createApprovals = (core: Core): Approvals => {
       if (over.aborted) return 'deny';
       const id = newId();
       const { projectId } = turn.session;
+      // It stands in for an owner who is away, so there is nobody to ask. What is harmless runs without this.
+      if (turn.taskId === null && agentRoleOf(need(store.read.session(turn.session.id), 'session')) === 'reviewer') return { refused: 'You only read here, and nobody can allow more. Judge the change from its diff and the files' };
       // A rule was made for this computer. Which command it is that runs on the other one is only that one's word.
       const rule = turn.machineId === undefined ? ruleFor(turn, detail) : null;
+      if (turn.taskId !== null && detail.kind === 'command' && detail.danger && isNeverNeeded(detail.danger)) return { refused: neverNeededText(detail.danger) };
       const isDangerous = detail.kind === 'command' && detail.danger?.isCertain === true;
       if (isDangerous) {
         const tried = dangerous.get(turn.turnId) ?? new Set();
@@ -132,9 +144,13 @@ export const createApprovals = (core: Core): Approvals => {
         // Read each time, so that a deleted rule no longer counts.
         if (rule && store.read.isCommandAllowed(projectId, rule)) return 'allow';
         const shown: ApprovalDetail = detail.kind === 'command' ? { ...detail, canRemember: rule !== null } : detail;
+        // Its folder on another computer can't be looked into from here.
+        const isForLead = turn.machineId === undefined && leads.partFor(store.read, turn, detail) !== undefined;
+        const files = isForLead ? await changedFiles(turn.cwd).catch(() => null) : null;
+        if (over.aborted) return 'deny';
         const at = clock();
         store.tx(w => {
-          const lead = leads.partFor(w, { access: turn.access, taskId: turn.taskId, projectId }, detail);
+          const lead = leads.partFor(w, turn, detail);
           w.createApproval({
             id,
             projectId,
@@ -145,11 +161,11 @@ export const createApprovals = (core: Core): Approvals => {
             // The owner sees what will really run, except for a secret in it.
             detail: redactDeep(shown),
             createdAt: at,
-            ...(lead ? { lead } : ownerTime(turn.access, turn.taskId, at)),
+            ...(lead ? { lead } : ownerTime(turn.taskId, at)),
           });
           const approval = need(w.approval(id), 'approval');
           emitIn(w, turn.session, at, 'approval.created', { approval });
-          leads.created(w, turn.access, approval, at);
+          leads.created(w, turn, approval, files, at);
         });
       } catch (error) {
         log('error', 'Could not handle a permission request, so it was denied', describeError(error));

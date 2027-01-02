@@ -165,6 +165,13 @@ const runTurn = async (thread: Thread, prompt: string) => {
         start({ ...shell('pnpm test', 'inProgress'), id });
         complete({ ...shell('pnpm test', prompt.includes('failing') ? 'failed' : 'completed', prompt.includes('failing') ? 1 : 0), id });
       }
+      if (prompt.includes('chatty build')) {
+        const id = uid('command');
+        start({ ...shell('pnpm build', 'inProgress'), id });
+        for (const delta of ['one\n', 'two\n']) notify('item/commandExecution/outputDelta', { ...at, itemId: id, delta });
+        complete({ ...shell('pnpm build', 'completed', 0), aggregatedOutput: 'one\ntwo\n', id });
+        notify('error', { ...at, error: { message: 'Busy', codexErrorInfo: 'serverOverloaded', additionalDetails: null }, willRetry: true });
+      }
       if (prompt.includes('plan')) {
         // As recorded from Codex 0.162.1, see real.test.ts.
         const plan = (...statuses: string[]) => statuses.map((status, i) => ({ step: `Step ${i + 1}`, status }));

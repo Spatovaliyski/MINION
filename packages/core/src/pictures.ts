@@ -1,6 +1,15 @@
-import { MAX_PICTURE_FAILURES, MAX_TURN_PICTURE_BYTES, MAX_TURN_PICTURES, type Id, type PictureRecord } from '@orc/contracts';
+import { MAX_PICTURE_FAILURES, MAX_TURN_PICTURE_BYTES, MAX_TURN_PICTURES, type Id, type PictureRecord, type VideoRecord } from '@orc/contracts';
 
-type Picture = Pick<PictureRecord, 'bytes' | 'givenSession' | 'failures'>;
+type Picture = Pick<PictureRecord, 'id' | 'bytes' | 'givenSession' | 'failures'> & Partial<Pick<PictureRecord, 'videoId' | 'moments'>>;
+
+/** A video whose overview is among the attached pictures. */
+export interface ShownVideo {
+  id: Id;
+  /** The place of its first sheet among the attached ones, counted from 0. */
+  first: number;
+  sheets: number;
+  moments: number;
+}
 
 /** What the prompt says about the pictures of a task or of one message. */
 export interface PictureCounts {
@@ -10,7 +19,24 @@ export interface PictureCounts {
   seen: number;
   /** Left out, because turns with them kept failing, and the conversation hasn't heard of it. */
   lost: number;
+  /** Of those that are attached, in their order. */
+  ids: Id[];
+  /** Left out when there are none. */
+  videos?: ShownVideo[];
 }
+
+/** What the prompt says about a video beside that. */
+export type VideoFacts = ReadonlyMap<Id, NonNullable<VideoRecord['facts']>>;
+
+const videosIn = (attached: readonly Picture[]): ShownVideo[] => {
+  const found = new Map<Id, ShownVideo>();
+  attached.forEach(({ videoId, moments }, place) => {
+    if (!videoId) return;
+    const video = found.get(videoId) ?? { id: videoId, first: place, sheets: 0, moments: 0 };
+    found.set(videoId, { ...video, sheets: video.sheets + 1, moments: video.moments + (moments?.length ?? 0) });
+  });
+  return [...found.values()];
+};
 
 export interface TurnPictures<M, P> {
   /** In the order in which the prompt numbers them: those of the task, then those of each message. */
@@ -37,7 +63,8 @@ export const takePictures = <M, P extends Picture>(sessionId: Id, taskPictures: 
     const seen = sound.filter(picture => picture.givenSession === sessionId);
     const fresh = sound.filter(picture => !seen.includes(picture));
     const untold = broken.filter(picture => picture.givenSession !== sessionId);
-    return { fresh, untold, size: fresh.reduce((sum, picture) => sum + picture.bytes, 0), counts: { attached: fresh.length, seen: seen.length, lost: untold.length } };
+    const videos = videosIn(fresh);
+    return { fresh, untold, size: fresh.reduce((sum, picture) => sum + picture.bytes, 0), counts: { attached: fresh.length, seen: seen.length, lost: untold.length, ids: fresh.map(({ id }) => id), ...(videos.length > 0 && { videos }) } };
   };
   const take = ({ fresh, untold, size, counts }: ReturnType<typeof split>): PictureCounts => {
     attach.push(...fresh);

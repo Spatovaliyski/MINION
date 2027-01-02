@@ -28,6 +28,11 @@ it('gives phones a door of their own in the whole daemon', async () => {
     expect(await browserOn(bench.app.port, phone.token).ask('setApprovalMode', { params: { id: bench.projectId }, body: { mode: 'full' } })).toMatchObject({ status: 403 });
     expect(bench.app.store.read.project(bench.projectId)?.approvalMode).toBe('ask');
 
+    // A phone may take rights away from the team, and never give it any.
+    for (const level of ['lead', 'own'] as const) expect(await phone.ask('setAutonomy', { params: { id: bench.projectId }, body: { level } })).toMatchObject({ status: 403 });
+    expect(await phone.ask('updateProject', { params: { id: bench.projectId }, body: { freshReview: true } })).toMatchObject({ status: 403 });
+    expect(await phone.call('setAutonomy', { params: { id: bench.projectId }, body: { level: 'ask' } })).toMatchObject({ approvalMode: 'ask', mergePolicy: 'manual' });
+
     const page = await phone.open(0, bench.app.store.epoch);
     await bench.app.stop();
     await page.closed;

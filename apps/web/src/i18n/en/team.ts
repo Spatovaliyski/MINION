@@ -62,7 +62,7 @@ export default {
     reports_to: 'Reports to',
     reports_lead: 'Manager',
     reports_owner: 'You',
-    reports_lead_hint_write: 'The Manager gives it work, answers its questions and reviews its results.',
+    reports_lead_hint_write: 'The Manager gives it work and answers its questions. A reviewer reads its results.',
     reports_lead_hint_read: 'The Manager gives it work, answers its questions and reads its reports. It changes nothing, so there is nothing to merge.',
     reports_owner_hint_read:
       "The Manager can't give it work or answer it. Its questions and its reports come to you. It changes nothing, so there is nothing to merge.",

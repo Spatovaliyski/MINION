@@ -1,11 +1,11 @@
 import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type EventMap, type SeenPicture, MAX_PICTURE_BYTES, MAX_PICTURES, MAX_PICTURE_SIDE, pictureUrl, SEEN_PICTURES_KEEP_MS } from '@orc/contracts';
+import { type EventMap, type SeenPicture, MAX_PICTURE_BYTES, MAX_PICTURES, MAX_PICTURE_SIDE, pictureUrl, SEEN_PICTURES_KEEP_MS, SHOWN_PICTURE } from '@orc/contracts';
 import type { FakeScript, FakeStep } from '@orc/provider-fake';
 import { taskAnswer } from './team/answers.ts';
 import { newKey, send, startBench, waitFor, type Bench } from './testing/bench.ts';
-import { startTeam } from './testing/team-bench.ts';
+import { idle, startTeam } from './testing/team-bench.ts';
 
 // Each starts a whole daemon, and Git several times, which takes long on a busy computer.
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 90_000 });
@@ -229,6 +229,26 @@ describe('pictures that an agent looked at', () => {
   });
 });
 
+describe('pictures that an agent puts into its message', () => {
+  const shown = async () => (await bench.browser.call('timeline', { params: { id: bench.sessionId() }, query: { limit: 50 } })).items.flatMap(item => (item.kind === 'tool' && item.name === SHOWN_PICTURE ? [item] : []));
+
+  it('are copied from its folder and from nowhere else', async () => {
+    const text = '![The page](shot.png)\n\n![No](../data/private.png) ![No](missing.png) ![No](page.png) ![No](https://example.com/a.png)';
+    bench = await startBench([{ name: 'shows', steps: [{ type: 'text', text }] }], { delayScale: 0 });
+    const outside = path.join(path.dirname(bench.repo), 'outside.png');
+    writeFileSync(outside, Buffer.from(png(), 'base64'));
+    writeFileSync(path.join(bench.repo, 'shot.png'), Buffer.from(png(20, 20), 'base64'));
+    writeFileSync(path.join(bench.repo, 'page.png'), '<html></html>');
+    writeFileSync(path.join(bench.dataDir, 'private.png'), Buffer.from(png(), 'base64'));
+    await bench.say('Show me');
+    await ended();
+
+    const rows = await shown();
+    expect(rows).toMatchObject([{ summary: 'The page', status: 'ok', picture: { type: 'image/png' } }]);
+    expect(files()).toEqual([rows[0]!.picture!.id]);
+  });
+});
+
 describe('skills that an agent used', () => {
   it('are part of its conversation, each once and in order', async () => {
     const use = (...skills: string[]): FakeStep => ({ type: 'tool', name: 'Read', summary: 'SKILL.md', skills });
@@ -269,6 +289,27 @@ describe('pictures of a task', () => {
     expect(team.fakes.codex.turns[2]?.request.images).toEqual([{ type: 'image/png', data: png(30, 30) }]);
     expect(team.fakes.codex.turns[2]?.request.prompt).toContain('The owner wrote, with picture 1:\n> Like this');
     expect(taskAnswer(team.app.store.read, id, Date.now()).messages).toContainEqual({ from: 'owner', to: `task:${id}`, body: 'Like this (with pictures)' });
+  });
+
+  it('can come from the chat with the Manager, as copies, and from no other project', async () => {
+    const team = await startTeam([{ name: 'idle', steps: idle }]);
+    bench = team;
+    const sent = await post('Like this', [png(40, 40)]);
+    const sessionId = await team.until('the Manager', () => team.app.store.read.runningTurns({ projectId: team.projectId })[0]?.sessionId);
+    const id: string = sent.json.pictures[0].id;
+    expect(team.prompts(/A worker sees a picture only when/).at(-1)).toContain(`picture 1 is ${id}`);
+
+    const task = { title: 'Build it', brief: 'As in the picture', acceptance: 'It looks like it', role: 'backend' };
+    expect(await team.call(sessionId, 'create_task', { ...task, pictures: ['made-up'] })).toMatchObject({ ok: false });
+    const made = await team.call(sessionId, 'create_task', { ...task, pictures: [id] });
+    expect(made.ok).toBe(true);
+    const worker = await team.until('the worker', () => team.fakes.codex.turns[0]);
+    expect(worker.request.images).toEqual([{ type: 'image/png', data: png(40, 40) }]);
+
+    const other = await team.addProject('Other');
+    await team.browser.call('sendMessage', { params: { id: other.projectId }, body: { idempotencyKey: newKey(), to: 'lead', body: 'Hello', mode: 'queue' } });
+    const stranger = await team.until('the other Manager', () => team.app.store.read.runningTurns({ projectId: other.projectId })[0]?.sessionId);
+    expect(await team.call(stranger, 'create_task', { ...task, pictures: [id] })).toMatchObject({ ok: false });
   });
 
   it('are said once to be left out', async () => {

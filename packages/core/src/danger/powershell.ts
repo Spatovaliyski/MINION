@@ -1,6 +1,10 @@
 import { newCommand, Unreadable, WITHOUT_SLASH, type Command, type Link, type Part, type Step, type Word } from './script.ts';
 
-const SPACE = /[ \t\r\u00a0]/;
+// To PowerShell these are spaces too. `\s` has the rest of them.
+const SPACE = /[^\S\n]|\u0085/;
+const ENDS_WORD = /[\s\u0085;|&,)}<>]/;
+/** PowerShell takes each of them for a hyphen. */
+const DASH = /[\u2013-\u2015]/;
 const SINGLE = /['\u2018-\u201b]/;
 const DOUBLE = /["\u201c-\u201e]/;
 const ASSIGNMENT = /(?:\[[\w.[\]]+\]\s*)?\$(?:\{([^}]+)\}|((?:\w+:)?\w+))[ \t]*(?:\+|\?\?)?=(?!=)[ \t]*/y;
@@ -92,7 +96,7 @@ class Reader {
         this.#at += 1;
         command.isCall = true;
       } else if (this.#take('&')) end('&');
-      else if (sign === '.' && isStart && /\s/.test(this.#text[this.#at + 1] ?? '')) {
+      else if (sign === '.' && isStart && /[\s\u0085]/.test(this.#text[this.#at + 1] ?? '')) {
         this.#at += 1;
         command.isCall = true;
       } else if (this.#arrow(command)) continue;
@@ -104,7 +108,9 @@ class Reader {
           command.assigns = (assigned[1] ?? assigned[2]!).toLowerCase();
           continue;
         }
+        const start = this.#at;
         const word = this.#word();
+        if (this.#at === start) throw new Unreadable('A sign that has no meaning here');
         add(word);
         const [first] = word.parts;
         if (isStart && first?.kind === 'text' && !first.quoted && first.value.toLowerCase() === 'foreach') this.#loop(steps, command);
@@ -146,7 +152,7 @@ class Reader {
     };
     for (;;) {
       const sign = this.#text[this.#at];
-      if (sign === undefined || /[\s;|&,)}<>]/.test(sign)) break;
+      if (sign === undefined || ENDS_WORD.test(sign)) break;
       if (sign === '`') {
         const next = this.#text[this.#at + 1] ?? '';
         this.#at += 2;
@@ -192,7 +198,7 @@ class Reader {
       } else if (sign === '$' && this.#variable(parts, false)) continue;
       else {
         this.#at += 1;
-        add(sign, false);
+        add(DASH.test(sign) ? '-' : sign, false);
       }
     }
     return { parts };
@@ -272,5 +278,5 @@ class Reader {
   }
 }
 
-/** Throws `Unreadable`. */
-export const readPowerShell = (text: string): Step[] => new Reader(text).all();
+/** Throws `Unreadable`. A carriage return alone ends a line as well. */
+export const readPowerShell = (text: string): Step[] => new Reader(text.replace(/\r\n?/g, '\n')).all();

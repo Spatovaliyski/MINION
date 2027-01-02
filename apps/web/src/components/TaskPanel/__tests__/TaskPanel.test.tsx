@@ -2,7 +2,7 @@ import { AUTO_EFFORT, type GateRunView, type TaskDetail, type TaskView } from '@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { failWith, type Answers } from '../../../testing/daemon';
 import { openApp, settle } from '../../../testing/app';
-import { setViewport } from '../../../testing/viewport';
+import { resetViewport, setViewport } from '../../../testing/viewport';
 import { account, approval, event, levels, message, model, overview, project, push, pushed, question, session, snapshot, T0, task } from '../../../testing/fixtures';
 
 const OLD = 'a'.repeat(40);
@@ -57,7 +57,8 @@ const open = (row: TaskView, answers: Answers = {}, data: Parameters<typeof snap
     'GET /api/tasks/t1/diff': diffOf(row.headSha ?? OLD),
     ...answers,
   });
-const panel = () => within(screen.getByRole('dialog'));
+/** Beside the page, or over it on a phone. */
+const panel = () => within(screen.queryByRole('dialog') ?? screen.getByRole('complementary', { name: 'workspace.panel' }));
 const button = (name: string) => panel().getByRole<HTMLButtonElement>('button', { name });
 const show = async (view: string) => {
   fireEvent.click(panel().getByRole('radio', { name: `taskPanel.view.${view}` }));
@@ -65,6 +66,8 @@ const show = async (view: string) => {
 };
 
 afterEach(() => {
+  resetViewport();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -76,7 +79,7 @@ describe('TaskPanel', () => {
     expect(panel().getByText('Add a form')).toBeTruthy();
     expect(panel().getByText('You can sign in')).toBeTruthy();
     expect(panel().getByText('Form added')).toBeTruthy();
-    fireEvent.click(button('common.close'));
+    fireEvent.click(button('sidePanel.close'));
     await settle();
 
     expect(router.state.location.search).toBe('');
@@ -129,7 +132,7 @@ describe('TaskPanel', () => {
       expect(panel().getByRole('heading', { name: 'Cause' })).toBeTruthy();
       expect(panel().getByText('missing').tagName).toBe('STRONG');
       expect(panel().queryByRole('img')).toBeNull();
-      expect(panel().getAllByRole('radio').map(radio => radio.parentElement!.textContent)).toEqual(['taskPanel.view.task', 'taskPanel.view.history']);
+      expect(within(panel().getByRole('group', { name: 'taskPanel.view.label' })).getAllByRole('radio').map(radio => radio.parentElement!.textContent)).toEqual(['taskPanel.view.task', 'taskPanel.view.history']);
       expect(panel().getByText('taskPanel.review_hint_report')).toBeTruthy();
       expect(panel().queryByRole('button', { name: 'taskPanel.action.approve' })).toBeNull();
     });
@@ -390,7 +393,7 @@ describe('TaskPanel', () => {
     ['needs_owner', task({ state: 'needs_owner' }), ['cancel', 'retry']],
     ['merging with its commit made', task({ state: 'merging', mergeSha: NEW }), []],
     ['cancelled with a branch', task({ state: 'cancelled', branch: 'orc/t1' }), ['discard']],
-    ['merged', task({ state: 'merged' }), []],
+    ['merged', task({ state: 'merged' }), ['take_back']],
     ['closed', task({ state: 'closed', branch: 'orc/t1' }), []],
     ['in review without a commit', task({ state: 'review' }), ['cancel', 'changes', 'close']],
   ])('should offer only what is possible while %s', async (_, row, expected) => {
@@ -465,7 +468,7 @@ describe('TaskPanel', () => {
       fireEvent.click(button('taskPanel.action.changes_comments'));
       fireEvent.click(button('taskPanel.action.changes_send'));
       await settle();
-      fireEvent.click(button('common.close'));
+      fireEvent.click(button('sidePanel.close'));
       await settle();
 
       await act(() => router.navigate('/projects/p1/board?task=t1'));
@@ -688,7 +691,7 @@ describe('TaskPanel', () => {
       expect(panel().getByText('Nothing to fix')).toBeTruthy();
       expect(panel().queryByText('taskPanel.summary_hint')).toBeNull();
       expect(panel().queryByText(/taskPanel\.review_hint/)).toBeNull();
-      expect(panel().getAllByRole('radio').map(radio => radio.getAttribute('value'))).toEqual(['task', 'history']);
+      expect(within(panel().getByRole('group', { name: 'taskPanel.view.label' })).getAllByRole('radio').map(radio => radio.getAttribute('value'))).toEqual(['task', 'history']);
       expect(panel().queryByRole('button', { name: 'taskPanel.action.approve' })).toBeNull();
       expect(daemon.calls.some(({ call }) => call.endsWith('/diff'))).toBe(false);
     });
@@ -762,6 +765,40 @@ describe('TaskPanel', () => {
       expect(panel().getByText('task.status.closed')).toBeTruthy();
       expect(panel().queryByText('taskPanel.depends_cancelled')).toBeNull();
     });
+  });
+
+  it('should show what the agent has changed so far while it works, and never as something to approve', async () => {
+    const TREE = 'd'.repeat(40);
+    const { daemon } = await open(
+      task({ state: 'running', headSha: OLD, branch: 'orc/t1', worktree: '/work/t1', facts: { headSha: OLD, baseSha: NEW, files: [], fileCount: 2, added: 30, removed: 4, ahead: 1, behind: 3, conflicts: ['src/form.ts'] } }),
+      { 'GET /api/tasks/t1/work': { ...diffOf(TREE), patch: '@@ -1 +1 @@\n-old\n+half done\n' } },
+    );
+    const facts = within(document.querySelector<HTMLElement>('[aria-label="facts.workspace"]')!);
+    for (const name of ['branch', 'changes', 'conflicts', 'behind', 'folder']) expect(facts.getByText(`facts.${name}`)).toBeTruthy();
+
+    await show('changes');
+    expect(panel().getByText('taskPanel.changes.draft')).toBeTruthy();
+    expect(panel().getByText(/half done/)).toBeTruthy();
+    expect(panel().queryByRole('button', { name: 'taskPanel.action.approve' })).toBeNull();
+
+    fireEvent.click(panel().getByRole('radio', { name: 'taskPanel.changes.handed_in' }));
+    await settle();
+    expect(panel().queryByText('taskPanel.changes.draft')).toBeNull();
+    expect(panel().queryByText(/half done/)).toBeNull();
+    expect(daemon.changes()).toEqual([]);
+  });
+
+  it('should say why a changed file with secrets has no lines', async () => {
+    const files = [{ path: '.env', oldPath: null, status: 'M', added: 2, removed: 1 }];
+    await open(task({ state: 'running', headSha: null, branch: 'orc/t1', worktree: '/work/t1' }), { 'GET /api/tasks/t1/work': { ...diffOf('d'.repeat(40)), files, patch: '' } });
+    await show('changes');
+    expect(panel().getByText('taskPanel.changes.secret')).toBeTruthy();
+  });
+
+  it('should lie over the page where there is no room beside it', async () => {
+    setViewport(1000);
+    await open(review);
+    expect(within(screen.getByRole('dialog', { name: 'Build the login form' })).getByText('Add a form')).toBeTruthy();
   });
 
   it('should say so when the task is gone, and offer another try when loading failed', async () => {

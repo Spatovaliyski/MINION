@@ -181,6 +181,13 @@ describe('ProjectSettings', () => {
     expect(daemon.changes()).toEqual([{ call: 'PATCH /api/projects/p1', body: { leadReviews: false } }]);
   });
 
+  it('should switch on the separate review on the PC alone', async () => {
+    const { daemon } = await open({ answers: { 'PATCH /api/projects/p1': project({ freshReview: true }) } });
+    fireEvent.click(screen.getByRole('switch', { name: 'projectSettings.merge.fresh' }));
+    await settle();
+    expect(daemon.changes()).toEqual([{ call: 'PATCH /api/projects/p1', body: { freshReview: true } }]);
+  });
+
   it('should mark a check that runs only before the merge', async () => {
     const late = { ...gate, name: 'app', beforeReview: false };
     await open({ answers: { 'GET /api/projects/p1/config': { ...config, config: { ...config.config, gates: [gate, late] } } } });

@@ -7,7 +7,7 @@ export const VIEW_HEIGHT = 400;
 let viewHeight = VIEW_HEIGHT;
 let observers: { callback: ResizeObserverCallback; elements: Set<Element> }[] = [];
 
-const isScroller = (element: Element) => element.getAttribute('role') === 'region';
+const isScroller = (element: Element) => ['region', 'tree'].includes(element.getAttribute('role') ?? '');
 
 /** Install in `beforeEach`; undo with `vi.restoreAllMocks()` and `vi.unstubAllGlobals()`. */
 export const installLayout = () => {

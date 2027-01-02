@@ -105,9 +105,7 @@ describe('work that another computer made', () => {
     expect(bench.task(id).state).toBe('verifying');
     changed(id);
     await bench.inState(id, 'review');
-    const [message] = bench.messages('lead') as [string];
-    expect(message).toMatch(/test \(\d+ s, on another computer\)/);
-    expect(message).toContain(policy === 'lead' ? 'Your approval starts the merge' : 'Your approval is a recommendation, because it was made on another computer');
+    expect(bench.asked()).toEqual([expect.stringMatching(/test \(\d+ s, on another computer\)/)]);
     expect([localRuns(id), existsSync(marker())]).toEqual([[], false]);
 
     expect(recommend(id)).toBe(policy === 'lead' ? 'merging' : 'owner');

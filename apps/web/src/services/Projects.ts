@@ -1,4 +1,4 @@
-import { LEAD_ROLE, type ApprovalMode, type CloneView, type FirstCommitPreview, type Id, type NewTeam, type OpenEntry, type OpeningView, type ProjectMode, type ProjectUsage, type ProjectView, type PushChoice, type PushView, type SessionView } from '@orc/contracts';
+import { LEAD_ROLE, type ApprovalMode, type Autonomy, type Away, type CloneView, type FirstCommitPreview, type Id, type FileTree, type NewTeam, type OpenEntry, type OpeningView, type ProjectMode, type ProjectUsage, type ProjectView, type PushChoice, type PushView, type RouteInput, type SavedFile, type SessionView, type Sha, type ShownFile, type SymbolPlace } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
 /** Git reads every file of the folder for these, which takes longer than other requests may. */
@@ -54,6 +54,29 @@ export class ProjectsService extends HttpClient {
     return (await this.call('listSessions', { params: { id: projectId }, query: { archived: true } })).sessions;
   }
 
+  /** All files of the project, or of the work of a task. */
+  files(projectId: Id, taskId?: Id): Promise<FileTree> {
+    return this.call('projectFiles', { params: { id: projectId }, query: { taskId } }, { timeoutMs: LOOK_TIMEOUT_MS });
+  }
+
+  /** `tree`: the one it was found in. */
+  readFile(projectId: Id, query: { taskId?: Id; tree?: Sha; path: string }): Promise<ShownFile> {
+    return this.call('projectFile', { params: { id: projectId }, query });
+  }
+
+  saveFile(projectId: Id, body: RouteInput<'saveFile'>['body']): Promise<SavedFile> {
+    return this.call('saveFile', { params: { id: projectId }, body });
+  }
+
+  /** Where the index has something of this name. */
+  symbol(projectId: Id, name: string): Promise<SymbolPlace[]> {
+    return this.call('projectSymbol', { params: { id: projectId }, query: { name } });
+  }
+
+  async rename(projectId: Id, name: string): Promise<void> {
+    await this.call('updateProject', { params: { id: projectId }, body: { name } });
+  }
+
   /** Who answers in its chat. What the other side has begun goes on. */
   async setMode(projectId: Id, mode: ProjectMode): Promise<void> {
     await this.call('updateProject', { params: { id: projectId }, body: { mode } });
@@ -62,6 +85,16 @@ export class ProjectsService extends HttpClient {
   /** The PC only. Counts from the next turn of each agent. */
   async setApprovalMode(projectId: Id, mode: ApprovalMode): Promise<void> {
     await this.call('setApprovalMode', { params: { id: projectId }, body: { mode } });
+  }
+
+  /** Approvals, merging and review in one. From another device only `ask`. */
+  async setAutonomy(projectId: Id, level: Autonomy): Promise<void> {
+    await this.call('setAutonomy', { params: { id: projectId }, body: { level } });
+  }
+
+  /** What was decided and merged without the owner since then. */
+  away(projectId: Id, since: number): Promise<Away> {
+    return this.call('away', { params: { id: projectId }, query: { since } });
   }
 
   /** The PC only. What of a project, or with `taskId` of that task, its own programs can open. */

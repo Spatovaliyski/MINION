@@ -1,4 +1,4 @@
-import { agentRoleOf, DIRECT_ROLE, LEAD_ROLE, type Id, type ProjectView, type SessionView } from '@orc/contracts';
+import { agentRoleOf, DIRECT_ROLE, LEAD_ROLE, type Id, type ProjectView, type SessionView, type TaskView } from '@orc/contracts';
 import classnames from 'classnames';
 import { useOpenItems } from 'components/OpenMenu/useOpenItems';
 import { RemoveProject } from 'components/RemoveProject';
@@ -12,20 +12,23 @@ import { useEarlierSessions } from 'hooks/useEarlierSessions';
 import { useConnection, useOverview, useProject } from 'hooks/useLive';
 import { useShortcuts } from 'hooks/useShortcuts';
 import { useSidebar } from 'hooks/useSidebar';
-import { useWorkstation } from 'hooks/useWorkstation';
+import { useSidePanel } from 'hooks/useSidePanel';
 import type { TFunction } from 'i18next';
-import { Bot, Folder, FolderOpen, Keyboard, MessageSquare, Plus, Search, Settings, SquareArrowOutUpRight, SquarePen, Trash2, Workflow } from 'lucide-react';
+import { Bot, Folder, FolderOpen, Keyboard, MessageSquare, Pencil, Plus, Search, Settings, SquareArrowOutUpRight, SquarePen, Trash2, Workflow } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink } from 'react-router';
+import { Link, NavLink, useNavigate } from 'react-router';
+import { stateLabel } from 'utils/fixing';
+import { goingOn, goingStatus, goingText, isStill, movementOf, statusOf, type Going } from 'utils/going';
 import { initialsOf } from 'utils/initials';
 import type { OverviewData } from 'utils/liveViews';
+import { decidesHere } from 'utils/machines';
 import { managerState, needsCount, type ManagerState } from 'utils/managerState';
-import { ownerNeed } from 'utils/ownerNeed';
 import { FOCUS_COMPOSER, paths } from 'utils/paths';
 import { isLeadSession, leadNaming, roleChatsOf, roleNameOf, titleOf, type RoleChat } from 'utils/roleChats';
-import { taskStatus, type TaskStatus } from 'utils/taskStatus';
+import type { TaskStatus } from 'utils/taskStatus';
 import { PastList, PastSessions } from './components/PastSessions';
+import { RenameProject } from './components/RenameProject';
 import { SessionRow } from './components/SessionRow';
 import cssClasses from './Sidebar.scss';
 
@@ -33,7 +36,7 @@ const ICON = { size: 14, strokeWidth: 1.75, 'aria-hidden': true } as const;
 /** An icon that stands alone. */
 const ICON_ALONE = { ...ICON, size: 16 } as const;
 
-type Worker = { session: SessionView; title: string; status: TaskStatus | null };
+type Worker = { session: SessionView; task: TaskView | undefined; title: string; status: TaskStatus | null; isMoving: boolean };
 
 /** The open worker sessions of a project with what each is doing. A pending question or approval counts more than the task's state. */
 const workersOf = (overview: OverviewData, projectId: Id): Worker[] =>
@@ -41,8 +44,8 @@ const workersOf = (overview: OverviewData, projectId: Id): Worker[] =>
     .filter(session => session.projectId === projectId && session.taskId !== null)
     .map(session => {
       const task = overview.tasks.find(row => row.id === session.taskId);
-      const status = task ? (ownerNeed(task, overview) ? 'needs_you' : taskStatus(task)) : null;
-      return { session, title: task?.title ?? session.title, status };
+      const status = task ? statusOf(task, overview) : null;
+      return { session, task, title: task?.title ?? session.title, status, isMoving: task !== undefined && movementOf(task, overview) !== null };
     });
 
 const contains = (text: string, search: string) => text.toLowerCase().includes(search);
@@ -89,11 +92,19 @@ function RoleRow({ chat, projectId, onArchived }: { chat: RoleChat; projectId: I
   );
 }
 
-/** An agent is at work. Offline, nobody knows whether it still is. */
+/** Offline, nobody knows whether anything still goes on. */
+const useIsAway = () => useConnection().connection === 'offline';
+
+/** The Manager is at work. */
 function WorkingMark() {
   const { t } = useTranslation();
-  const { connection } = useConnection();
-  return connection === 'offline' ? null : <TaskState status="working" label={t('sidebar.working')} isIconOnly />;
+  return useIsAway() ? null : <TaskState status="working" label={t('sidebar.working')} isIconOnly />;
+}
+
+/** Agents, checks or merges are under way. */
+function GoingMark({ going }: { going: Going }) {
+  const { t } = useTranslation();
+  return useIsAway() ? null : <TaskState status={goingStatus(going)} label={goingText(going, t)} isIconOnly isMoving />;
 }
 
 /** Whose move it is for the Manager. What waits for the owner counts before what the Manager does. */
@@ -107,9 +118,8 @@ function ManagerMark({ state, needs }: { state: ManagerState; needs: number }) {
       return <TaskState status="needs_you" label={`${t('sidebar.manager.paused')}: ${state.reason}`} isIconOnly />;
     case 'waiting':
       return <TaskState status="waiting" label={t('session.state.waiting', { reason: state.reasons.map(reason => reason.text).join(', ') })} isIconOnly />;
-    case 'workers':
-      // The agents it waits for are at work, so the move is still an agent's.
-      return <TaskState status="working" label={t('sidebar.manager.workers')} isIconOnly />;
+    case 'busy':
+      return <GoingMark going={state.going} />;
     default:
       return null;
   }
@@ -118,6 +128,7 @@ function ManagerMark({ state, needs }: { state: ManagerState; needs: number }) {
 /** The conversations of an unfolded project. */
 function Sessions({ project, overview, search, earlier, onArchived }: ProjectGroupProps) {
   const { t } = useTranslation();
+  const isAway = useIsAway();
   // For what the roles are called, and for what is over. Only an unfolded project is loaded.
   const { project: data } = useProject(project.id);
   const roles = data?.roles ?? [];
@@ -157,12 +168,12 @@ function Sessions({ project, overview, search, earlier, onArchived }: ProjectGro
           </NavLink>
         </li>
       )}
-      {workers.map(({ session, title, status }) => (
+      {workers.map(({ session, task, title, status, isMoving }) => (
         <SessionRow
           key={session.id}
           session={session}
           title={`${titleOf(roles, session.role)}: ${title}`}
-          icon={status ? <TaskState status={status} isIconOnly /> : <MessageSquare {...ICON} />}
+          icon={status ? <TaskState status={status} label={task && stateLabel(task, status, t)} isIconOnly isMoving={isMoving} isStill={isAway} /> : <MessageSquare {...ICON} />}
           onArchived={onArchived}
         />
       ))}
@@ -188,10 +199,8 @@ function ProjectMark({ overview, project, idle = null }: { overview: OverviewDat
   if (needs === 0 && direct && direct.state !== 'idle') return <ChatMark chat={direct} />;
   if (needs > 0 || (state.kind !== 'idle' && state.kind !== 'none')) return <ManagerMark state={state} needs={needs} />;
   // The Manager's state says nothing about a role that reports to the owner, or one the owner asked.
-  const isAtWork =
-    overview.tasks.some(task => task.projectId === project.id && task.state === 'running') ||
-    roleChatsOf(overview, project).some(chat => chat.state === 'working');
-  return isAtWork ? <WorkingMark /> : idle;
+  const going = goingOn(overview, project.id);
+  return isStill(going) ? idle : <GoingMark going={going} />;
 }
 
 function ProjectGroup({ isCurrent, ...props }: ProjectGroupProps & { isCurrent: boolean }) {
@@ -200,6 +209,8 @@ function ProjectGroup({ isCurrent, ...props }: ProjectGroupProps & { isCurrent: 
   /** Null until the owner folds or unfolds it. */
   const [chosen, setChosen] = React.useState<boolean | null>(null);
   const [isRemoving, setRemoving] = React.useState(false);
+  const [isRenaming, setRenaming] = React.useState(false);
+  const navigate = useNavigate();
   const opening = useOpenItems(project);
   const row = React.useRef<HTMLDivElement>(null);
   // Only the project on screen starts unfolded, unless something is being looked for in all of them.
@@ -219,7 +230,9 @@ function ProjectGroup({ isCurrent, ...props }: ProjectGroupProps & { isCurrent: 
 
   return (
     <section className={cssClasses.group}>
-      <div ref={row} className={cssClasses.row}>
+      {isRenaming && <RenameProject project={project} icon={<Icon {...ICON} />} onClose={() => setRenaming(false)} />}
+      {/* Kept while it is renamed, for the menu that opens there. */}
+      <div ref={row} className={cssClasses.row} hidden={isRenaming}>
         <button type="button" className={classnames(cssClasses.project, open && cssClasses.unfolded)} aria-expanded={open} title={project.rootPath} onClick={() => setChosen(!open)}>
           <Icon {...ICON} />
           <span className={cssClasses.title}>{project.name}</span>
@@ -242,7 +255,10 @@ function ProjectGroup({ isCurrent, ...props }: ProjectGroupProps & { isCurrent: 
             items={[
               // A list of its own, so that what is found later can't push the way to remove it under the pointer.
               ...(opening.items.length > 0 ? [{ id: 'open', label: t('open.title'), icon: <SquareArrowOutUpRight {...ICON} />, items: opening.items }] : []),
-              { id: 'remove', label: t('projectSettings.remove.action'), icon: <Trash2 {...ICON} />, danger: true, onSelect: () => setRemoving(true) },
+              // Another computer decides about its name where it has the project.
+              ...(decidesHere(project) ? [{ id: 'rename', label: t('sidebar.rename'), icon: <Pencil {...ICON} />, onSelect: () => setRenaming(true) }] : []),
+              { id: 'settings', label: t('sidebar.settings'), icon: <Settings {...ICON} />, onSelect: () => navigate(paths.projectSettings(project.id)) },
+              { id: 'remove', label: t('projectSettings.remove.action'), icon: <Trash2 {...ICON} />, danger: true, separated: true, onSelect: () => setRemoving(true) },
             ]}
           />
         </div>
@@ -266,7 +282,7 @@ interface ProjectGroupProps {
 /** The side bar as icons only. Each has its name for a screen reader and on hover. */
 function SmallSidebar({ projects, overview, projectId, goalPath, onSearch }: SmallSidebarProps) {
   const { t } = useTranslation();
-  const workstation = useWorkstation();
+  const panel = useSidePanel();
   const shortcuts = useShortcuts();
 
   return (
@@ -296,7 +312,7 @@ function SmallSidebar({ projects, overview, projectId, goalPath, onSearch }: Sma
       </nav>
       <footer className={cssClasses.footer}>
         <UpdateCard isSmall />
-        {workstation && !workstation.isOpen && <WorkstationSummary isSmall onOpen={workstation.open} />}
+        {panel && panel.shown !== 'workstation' && <WorkstationSummary isSmall onOpen={() => panel.open('workstation')} />}
         <NavLink to={paths.settings} className={({ isActive }) => classnames(cssClasses.icon, isActive && cssClasses.active)} aria-label={t('sidebar.settings')} title={t('sidebar.settings')}>
           <Settings {...ICON_ALONE} />
         </NavLink>
@@ -319,7 +335,7 @@ interface SmallSidebarProps {
 export function Sidebar({ projectId }: Sidebar.Props) {
   const { t } = useTranslation();
   const overview = useOverview();
-  const workstation = useWorkstation();
+  const panel = useSidePanel();
   const shortcuts = useShortcuts();
   const size = useSidebar();
   const isSmall = size?.isSmall ?? false;
@@ -388,7 +404,7 @@ export function Sidebar({ projectId }: Sidebar.Props) {
         {/* Not in the drawer of a narrow window, whose title row offers it. */}
         {size && <UpdateCard />}
         {/* The open column says all of this and more. */}
-        {workstation && !workstation.isOpen && <WorkstationSummary onOpen={workstation.open} />}
+        {panel && panel.shown !== 'workstation' && <WorkstationSummary onOpen={() => panel.open('workstation')} />}
         <div className={cssClasses.last}>
           <NavLink to={paths.settings} className={linkClass}>
             <Settings {...ICON} />

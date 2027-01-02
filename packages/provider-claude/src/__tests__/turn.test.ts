@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApprovalRequest, CommandToCheck, Danger } from '@orc/contracts';
+import type { ApprovalRequest, CommandToCheck, Danger, Passed, PassOn } from '@orc/contracts';
 import { tempDirOf } from '../env.ts';
 import { isAlive } from './platform.ts';
 import { createBench, doneOf, KEY, TOKEN, until, type Bench } from './setup.ts';
@@ -141,6 +141,50 @@ describe('a turn', () => {
     expect(alive).toBeLessThanOrEqual(4);
   });
 
+  describe('a message during the turn', () => {
+    /** Passes one on as soon as that is possible. */
+    const tell = async (mode: string, extra: Record<string, string> = {}) => {
+      bench.fake(mode, extra);
+      const became: Passed[] = [];
+      let passOn: PassOn | undefined;
+      const events = await bench.run({ onOpen: pass => void (passOn = pass, pass({ text: 'Use pnpm', images: [{ type: 'image/png', data: 'AA' }] }).then(how => became.push(how))) });
+      return { events, became, passOn: passOn! };
+    };
+
+    it('reaches the agent after its current step, and is read once the program says so', async () => {
+      const { events, became, passOn } = await tell('told');
+      expect(became).toEqual(['read']);
+      expect(events.filter(event => event.type === 'text')).toMatchObject([{ text: 'Read: Use pnpm' }]);
+      expect(doneOf(events)).toMatchObject({ outcome: 'ok', text: 'The last answer' });
+      expect(bench.seen('prompt')[1]).toMatchObject({ priority: 'next', message: { content: [{ type: 'text', text: 'Use pnpm' }, { type: 'image' }] } });
+      // The turn is over, so it waits for the next one.
+      expect(await passOn({ text: 'Too late' })).toBe('refused');
+    });
+
+    it('that came after the last step keeps the turn open until it is answered as well', async () => {
+      const { events, became } = await tell('told+told-late');
+      expect(became).toEqual(['read']);
+      expect(doneOf(events)).toMatchObject({ outcome: 'ok', text: 'The last answer', sessionCostUsd: 0.7 });
+    });
+
+    it('that the program never confirms is not called read, and does not hold the turn', async () => {
+      const { events, became } = await tell('told-silent');
+      expect(became).toEqual(['unknown']);
+      expect(doneOf(events)).toMatchObject({ outcome: 'ok' });
+    });
+
+    it('does not hide that the program crashed while it answered', async () => {
+      expect(doneOf((await tell('told+told-late+told-crash')).events)).toMatchObject({ outcome: 'error' });
+    });
+
+    it('asks the program for confirmations only where somebody passes messages on', async () => {
+      await bench.run();
+      expect(bench.seen('args').at(-1).join(' ')).not.toContain('replay-user-messages');
+      await bench.run({ onOpen: () => {} });
+      expect(bench.seen('args').at(-1).join(' ')).toContain('replay-user-messages');
+    });
+  });
+
   it('does not wait for hours when Claude Code would', async () => {
     bench.fake('wait-for-limit');
     expect(doneOf(await bench.run())).toMatchObject({ outcome: 'limit', resetsAt: 1798600000000 });
@@ -225,7 +269,7 @@ describe('stopping', () => {
       platform: bench.platform,
       program: () => new Promise(() => {}),
       scratchDir: bench.dir,
-      checkCommand: () => null,
+      checkCommand: () => null, isHarmless: () => false,
       log: () => {},
     });
     const events = provider.run(bench.request(), async () => 'deny')[Symbol.asyncIterator]();

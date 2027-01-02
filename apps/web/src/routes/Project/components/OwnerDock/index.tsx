@@ -1,4 +1,4 @@
-import { roleOf, taskIdOf, type Sender } from '@orc/contracts';
+import { roleOf, taskIdOf, type QuestionView, type Sender } from '@orc/contracts';
 import { ApprovalCard } from 'components/ApprovalCard';
 import { MainDecision } from 'components/MainDecision';
 import { QuestionCard } from 'components/QuestionCard';
@@ -7,10 +7,12 @@ import { IconButton } from 'components/ui/IconButton';
 import { ChevronLeft, ChevronRight, CircleAlert, X } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { DockItem } from 'utils/dockItems';
+import type { DecisionsService } from 'services/Decisions';
+import { questionKey, type DockItem } from 'utils/dockItems';
 import { focusIfLost } from 'utils/focus';
 import type { ProjectData } from 'utils/liveViews';
 import { roleNameOf, titleOf } from 'utils/roleChats';
+import { useAnswers } from '../../hooks/useAnswers';
 import type { useOwnerDock } from '../../hooks/useOwnerDock';
 import { TaskCard } from './components/TaskCard';
 import cssClasses from './OwnerDock.scss';
@@ -18,6 +20,7 @@ import cssClasses from './OwnerDock.scss';
 /** Where the focus goes when what had it goes away. */
 const CARD = '[data-shown] [role="group"]';
 const SHOW = '[data-show]';
+const SEND_ALL = '[data-send-all]';
 const stepTo = (by: 1 | -1) => `[data-shown] [data-step="${by}"]`;
 
 /**
@@ -34,12 +37,15 @@ export function OwnerDock({ items, dock, data, namesAsker, handle, onEmpty }: Ow
   const { t } = useTranslation();
   const { current, index, isAway, asked, putAway, show, step } = dock;
   const { roles, tasks, sessions } = data;
+  const questions = items.flatMap(item => (item.kind === 'question' ? [item.question] : []));
+  const answers = useAnswers(data.project.id, questions);
   const root = React.useRef<HTMLDivElement>(null);
   const card = React.useRef<QuestionCard.Handle>(null);
   /** Set while the owner moves the card, which is about to take away what has the focus. */
   const nextFocus = React.useRef<string | null>(null);
   /** The focus is in here, or was until its card went away: the browser doesn't tell where a lost focus was. */
   const hasFocus = React.useRef(false);
+  const isLastKept = React.useRef(false);
   const inView = current !== null && !isAway ? current.key : null;
   const change = React.useRef({ to: inView, at: -Infinity, isOwn: false });
 
@@ -76,14 +82,43 @@ export function OwnerDock({ items, dock, data, namesAsker, handle, onEmpty }: Ow
 
   React.useImperativeHandle(handle, () => ({
     sendByKeys: () => {
-      if (!isTooSoon()) card.current?.sendByKeys();
+      if (isTooSoon()) return;
+      if (answers.isBundle && answers.given.size === questions.length) void sendAll();
+      else card.current?.sendByKeys();
     },
   }));
+
+  const focusSend = () => root.current?.querySelector<HTMLElement>(SEND_ALL)?.focus();
+  // Only now is the button that sends them no longer disabled.
+  React.useEffect(() => {
+    if (isLastKept.current) focusSend();
+    isLastKept.current = false;
+  }, [answers.given.size]);
 
   const move = (focus: string, action: () => void) => {
     nextFocus.current = focus;
     action();
   };
+
+  const sendAll = async () => {
+    // What stays has the focus next, or else the message box, see above.
+    if (answers.given.size > 0 && !answers.busy) await answers.send();
+  };
+
+  /** Keeps it, and goes on with the next question that has no answer yet. After the last one only sending is left. */
+  const keep = (question: QuestionView, answer: DecisionsService.Answer | null) => {
+    answers.keep(question.id, answer);
+    if (answer === null) return;
+    const at = questions.indexOf(question);
+    const next = [...questions.slice(at + 1), ...questions.slice(0, at)].find(({ id }) => !answers.given.has(id));
+    if (next) move(CARD, () => show(questionKey(next)));
+    else if (answers.given.has(question.id)) focusSend();
+    else isLastKept.current = true;
+  };
+  const bundleOf = (question: QuestionView): QuestionCard.Bundle | undefined =>
+    answers.isBundle
+      ? { kept: answers.given.get(question.id) ?? null, isLast: questions.every(({ id }) => id === question.id || answers.given.has(id)), busy: answers.busy, onKeep: answer => keep(question, answer) }
+      : undefined;
 
   const nameOf = (address: Sender): string | undefined => {
     const task = tasks.find(({ id }) => id === taskIdOf(address));
@@ -124,7 +159,7 @@ export function OwnerDock({ items, dock, data, namesAsker, handle, onEmpty }: Ow
       case 'approval':
         return <ApprovalCard approval={item.approval} asker={askerOf(item)} {...common} />;
       case 'question':
-        return <QuestionCard question={item.question} asker={askerOf(item)} handle={isShown ? card : undefined} {...common} />;
+        return <QuestionCard question={item.question} asker={askerOf(item)} handle={isShown ? card : undefined} bundle={bundleOf(item.question)} {...common} />;
       case 'main':
         return <MainDecision need={item.need} {...common} />;
       case 'task':
@@ -161,6 +196,14 @@ export function OwnerDock({ items, dock, data, namesAsker, handle, onEmpty }: Ow
           </div>
         );
       })}
+      {answers.isBundle && current?.kind === 'question' && !isAway && (
+        <div className={cssClasses.bundle}>
+          <p role="status">{t('needs.bundle', { number: answers.given.size, all: questions.length })}</p>
+          <Button kind={answers.given.size === questions.length ? 'primary' : 'secondary'} size="sm" loading={answers.busy} disabled={answers.given.size === 0} data-send-all onClick={() => void sendAll()}>
+            {t('needs.send_answers', { count: answers.given.size })}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { openStore } from '@orc/db';
 import type WebSocket from 'ws';
 import { createDevices } from '../../access/devices.ts';
 import { createPictures } from '../../pictures/pictures.ts';
+import { createVideos } from '../../pictures/videos.ts';
 import type { Core } from '../../core.ts';
 import { createEventHub } from '../../http/events.ts';
 import { mergeHandlers, type Handlers } from '../../http/routes.ts';
@@ -99,7 +100,7 @@ export const startPhoneBench = async (first: Over = {}): Promise<PhoneBench> => 
     const { createPairing, ...deviceHandlers } = devices.handlers;
     if (!createPairing) throw new Error('Devices no longer make codes');
     const handlers: Handlers = {};
-    const build = (door: 'pc' | 'phone') => createServer({ door, core, devices, handlers, events, pictures: createPictures(core), webDist: path.join(dir, 'dist'), mcp: () => {} });
+    const build = (door: 'pc' | 'phone') => createServer({ door, core, devices, handlers, events, pictures: createPictures(core), videos: createVideos(core, [], () => null), terminals: { connect: socket => socket.close() }, webDist: path.join(dir, 'dist'), mcp: () => {} });
     const phone = createPhone({
       core,
       port: remotePort,

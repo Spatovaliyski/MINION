@@ -32,6 +32,9 @@ export const formatMinutes = (ms: Ms): string => {
   return rest === 0 ? hours : `${hours} ${rest} min`;
 };
 
+/** "42 s", and from a minute on as `formatMinutes`. For work that is over. */
+export const formatSpan = (ms: Ms): string => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : formatMinutes(ms));
+
 const shortTokens = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 });
 
 /** "184k", "1.24M": for the columns of a table, which have little room on a phone. */
