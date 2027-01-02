@@ -154,21 +154,24 @@
   color: $color-ink-body;
 }
 
-// What there is of it, in one quiet line: the branch gives way first.
+// What there is of it, in one quiet line: the branch gives way first. What still has no room goes below, whole.
 .work {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: $space-2xs $space-sm;
   color: $color-ink-subtle;
   font-size: $font-sm;
 }
 
+// Counted as narrow as this when the line is filled, then as wide as its name where there is room.
 .branch {
   display: flex;
-  flex: 0 1 auto;
+  flex: 1 1 $card-branch-width;
   align-items: center;
   gap: $space-2xs;
   min-width: 0;
+  max-width: max-content;
 
   > svg {
     flex: none;

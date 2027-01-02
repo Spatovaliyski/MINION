@@ -235,15 +235,54 @@ describe('Board', () => {
     });
   });
 
-  it('should always have a "Needs you" column, so that the others stay in place', async () => {
-    const { daemon } = await open({ tasks: [task()] });
-    expect(within(region('needs_you')).getByText('board.needs_you_empty')).toBeTruthy();
+  describe('the column for what waits for you', () => {
+    const asked = (seq: number) => event(seq, 'question.created', { question: question() });
+    const answered = (seq: number) => event(seq, 'question.answered', { question: question({ answer: 'Postgres', answeredAt: T0 }) });
 
-    act(() => daemon.sendEvents(event(11, 'question.created', { question: question() })));
-    await settle();
+    it('should be there only while a task waits, in the first place', async () => {
+      const { daemon } = await open({ tasks: [task()] });
+      const names = () => screen.getAllByRole('region').map(element => element.dataset.column);
+      expect(names()).toEqual(['waiting', 'working', 'checking', 'done']);
 
-    expect(within(region('needs_you')).getByText('Which database?')).toBeTruthy();
-    expect(within(region('waiting')).queryByRole('link')).toBeNull();
+      act(() => daemon.sendEvents(asked(11)));
+      await settle();
+      expect(names()).toEqual(['needs_you', 'waiting', 'working', 'checking', 'done']);
+      expect(within(region('needs_you')).getByText('Which database?')).toBeTruthy();
+      expect(within(region('waiting')).queryByRole('link')).toBeNull();
+
+      act(() => daemon.sendEvents(answered(12)));
+      await settle();
+      expect(names()).toEqual(['waiting', 'working', 'checking', 'done']);
+      expect(within(region('waiting')).getByRole('link')).toBeTruthy();
+    });
+
+    it('should keep the focus on the task when it goes', async () => {
+      const { daemon } = await open({ tasks: [task()] });
+      act(() => daemon.sendEvents(asked(11)));
+      await settle();
+      const link = () => screen.getByRole('link', { name: 'Build the login form' });
+      act(() => link().focus());
+
+      act(() => daemon.sendEvents(answered(12)));
+      await settle();
+
+      expect(region('waiting').contains(link())).toBe(true);
+      expect(document.activeElement).toBe(link());
+    });
+
+    it('should leave the focus alone when it was no longer there', async () => {
+      const { daemon } = await open({ tasks: [task()] });
+      act(() => daemon.sendEvents(asked(11)));
+      await settle();
+      const link = screen.getByRole('link', { name: 'Build the login form' });
+      act(() => link.focus());
+      act(() => link.blur());
+
+      act(() => daemon.sendEvents(answered(12)));
+      await settle();
+
+      expect(document.activeElement).toBe(document.body);
+    });
   });
 
   it('should fold finished tasks after ten and keep cancelled ones apart', async () => {

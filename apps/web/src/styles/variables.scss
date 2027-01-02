@@ -339,7 +339,9 @@ $role-row-height: 64px;
 $role-title-width: 128px;
 $role-report-width: 150px;
 $role-actions-width: 148px;
-// The narrowest a lane of the board gets, the height of its title, and that of a card's foot.
+// The narrowest a lane of the board gets, the height of its title, that of a card's foot, and the least of
+// a branch name beside what else a card's line says.
+$card-branch-width: 64px;
 $board-column-width: 208px;
 $lane-title-height: 40px;
 $card-foot-height: 36px;
