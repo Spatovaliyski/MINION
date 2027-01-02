@@ -400,11 +400,15 @@ export function ApprovalCard({ approval, ...place }: ApprovalCard.Props) {
     return (
       <div className={cssClasses.decided}>
         <ShieldAlert size={14} strokeWidth={1.75} aria-hidden />
-        <span className={cssClasses.title}>{title}</span>
-        <Badge tone={DECIDED_TONE[status]}>{t(`needs.decided.${status}`)}</Badge>
-        {(lead || unanswered) && status !== 'expired' && (
-          <span className={cssClasses.reason}>{byLead ? `${t('needs.decided_by.manager')}: ${lead?.reason ?? ''}` : t(`needs.decided_by.${unanswered ? 'nobody' : 'owner'}`)}</span>
-        )}
+        <div className={cssClasses.summary}>
+          <div className={cssClasses.outcome}>
+            <span className={cssClasses.title}>{title}</span>
+            <Badge tone={DECIDED_TONE[status]}>{t(`needs.decided.${status}`)}</Badge>
+          </div>
+          {(lead || unanswered) && status !== 'expired' && (
+            <span className={cssClasses.reason}>{byLead ? `${t('needs.decided_by.manager')}: ${lead?.reason ?? ''}` : t(`needs.decided_by.${unanswered ? 'nobody' : 'owner'}`)}</span>
+          )}
+        </div>
       </div>
     );
   }

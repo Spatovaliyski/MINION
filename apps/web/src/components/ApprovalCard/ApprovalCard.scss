@@ -21,17 +21,12 @@
   }
 }
 
-.header,
-.decided {
-  display: flex;
-  align-items: center;
-  gap: $space-sm;
-  min-width: 0;
-}
-
 .header {
+  display: flex;
   flex-wrap: wrap;
-  column-gap: $control-inset;
+  align-items: center;
+  gap: $space-sm $control-inset;
+  min-width: 0;
   padding: $space-md $card-pad;
 
   > svg {
@@ -55,8 +50,36 @@
 }
 
 .decided {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  min-width: 0;
   color: $color-ink-subtle;
   font-size: $font-sm;
+  line-height: $line-md;
+
+  // As high as one line, so it stays beside the first one.
+  > svg {
+    flex: none;
+    height: $line-md;
+  }
+}
+
+// A reason too long to stand beside the title takes the full width below it.
+.summary {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: $space-2xs $space-sm;
+  min-width: 0;
+}
+
+// The badge never leaves the title: only the title's own words wrap.
+.outcome {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  min-width: 0;
 }
 
 .title {
