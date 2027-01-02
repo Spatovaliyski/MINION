@@ -75,6 +75,10 @@ function Files({ projectId, taskId, occasion, isAgentHere, about }: { projectId:
   // A file that was renamed or is gone is no place for a new one.
   const pointed = cursor === null ? undefined : rows.find(({ path }) => path === cursor);
   const folder = !pointed ? '' : pointed.kind === 'folder' ? pointed.path : folderOf(pointed.path);
+  const readAgain = () => {
+    if (isSearch && search.found) desk.search({ found: { ...search.found, isOld: true } });
+    refetch();
+  };
   const rename = (path: string) => setAsk({ kind: 'rename', path });
 
   return (
@@ -109,7 +113,7 @@ function Files({ projectId, taskId, occasion, isAgentHere, about }: { projectId:
                 <IconButton label={t('files.collapse')} icon={<ListCollapse {...ICON} />} disabled={open.size === 0} onClick={() => desk.change({ open: new Set() })} />
               </>
             )}
-            <IconButton label={t('files.refresh')} icon={<RefreshCw {...ICON} />} disabled={loading} onClick={refetch} />
+            <IconButton label={t('files.refresh')} icon={<RefreshCw {...ICON} />} disabled={loading} onClick={readAgain} />
           </div>
           {error && <p className={cssClasses.note}>{t(error === 'not_found' ? 'files.not_found' : 'files.failed')}</p>}
           {!isSearch && !tree && !error && (
