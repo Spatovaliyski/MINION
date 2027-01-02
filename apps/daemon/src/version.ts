@@ -1,2 +1,2 @@
 /** Sent in `hello` and /healthz. A page that sees it change while it is open has to reload. */
-export const VERSION = '0.6.0';
+export const VERSION = '0.7.0';
