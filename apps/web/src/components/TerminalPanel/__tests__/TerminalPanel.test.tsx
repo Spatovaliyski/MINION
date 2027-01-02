@@ -57,6 +57,18 @@ const shown = () => waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(
 afterEach(() => vi.unstubAllGlobals());
 
 describe('TerminalPanel', () => {
+  it('should keep Ctrl+P for the shell', async () => {
+    await show({ [LIST]: [terminal()] });
+    await shown();
+    await start('$ ');
+    const ofPage = vi.fn();
+    window.addEventListener('keydown', ofPage);
+    fireEvent.keyDown(field(), { key: 'p', code: 'KeyP', ctrlKey: true });
+    window.removeEventListener('keydown', ofPage);
+    expect(ofPage).not.toHaveBeenCalled();
+    expect(last().sent.at(-1)).toEqual({ t: 'input', data: '\x10' });
+  });
+
   it('should open one only when asked, in the folder of the task, and type into it', async () => {
     const daemon = await show({ [LIST]: [], [OPEN]: terminal({ taskId: 'k1' }) }, 'k1');
     expect(daemon.changes()).toEqual([]);

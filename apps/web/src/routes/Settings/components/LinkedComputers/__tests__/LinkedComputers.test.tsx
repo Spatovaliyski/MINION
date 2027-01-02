@@ -335,14 +335,12 @@ describe('lending', () => {
 
     expect(mode('off').checked).toBe(true);
     expect(screen.getByText('linked.lending.risk')).toBeTruthy();
-    expect(screen.queryByLabelText('linked.lending.slots')).toBeNull();
   });
 
   it('should lend only checks with one choice', async () => {
     const { daemon } = await openLending();
 
     fireEvent.click(mode('checks'));
-    expect(screen.queryByLabelText('linked.lending.slots')).toBeNull();
     await press('linked.save');
 
     expect(bodies(daemon, LEND)).toEqual([{ lending: lending({ mode: 'checks' }) }]);
@@ -353,7 +351,8 @@ describe('lending', () => {
     const { daemon } = await openLending({ roles: [{ name: 'backend', title: 'Backend' }] });
 
     fireEvent.click(mode('custom'));
-    type('linked.lending.slots', '3');
+    // How much runs here is chosen once, on the page.
+    expect(within(screen.getByRole('dialog')).queryByRole('combobox')).toBeNull();
     fireEvent.click(screen.getByRole('switch', { name: /linked\.lending\.reports/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Backend' }));
     expect(screen.getByText('linked.lending.accounts_missing')).toBeTruthy();
@@ -361,7 +360,7 @@ describe('lending', () => {
     expect(screen.queryByText('linked.lending.accounts_missing')).toBeNull();
     await press('linked.save');
 
-    expect(bodies(daemon, LEND)).toEqual([{ lending: lending({ mode: 'custom', slots: 3, reports: true, roles: ['backend'], accounts: ['a1'] }) }]);
+    expect(bodies(daemon, LEND)).toEqual([{ lending: lending({ mode: 'custom', reports: true, roles: ['backend'], accounts: ['a1'] }) }]);
   });
 
   it('should not let a Codex account be chosen, and say why', async () => {
@@ -380,7 +379,7 @@ describe('lending', () => {
   });
 
   it('should take every right back with "nothing"', async () => {
-    const { daemon } = await openLending({ lending: lending({ mode: 'custom', slots: 4, full: true, foreign: true, accounts: ['a1'] }), running: { there: 0, here: 1 } });
+    const { daemon } = await openLending({ lending: lending({ mode: 'custom', full: true, foreign: true, accounts: ['a1'] }), running: { there: 0, here: 1 } });
     expect(screen.getByText('linked.lending.ends')).toBeTruthy();
 
     fireEvent.click(mode('off'));
@@ -401,9 +400,10 @@ describe('lending', () => {
     expect(bodies(daemon, LEND)).toEqual([{ lending: lending({ mode: 'checks' }), severalMains: true }]);
   });
 
-  it('should set what all of them together get', async () => {
+  it('should set at the one place how much runs here for all of them', async () => {
     const { daemon } = await open(state([machine({ lending: lending({ mode: 'checks' }) })]), { 'PATCH /api/settings/machine': { ...settings, machine: { linkSlots: 4 } } });
 
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
     type('linked.together.label', '4');
     await settle();
 

@@ -120,12 +120,10 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
   /** What `refusalOf` can't know. Nothing here can be changed from another computer. */
   const whyNot = (machineId: Id, { projectId, mainEpoch, work, full }: LinkMessage<'job.offer'>): { why: JobRefusal } | { accountId: Id | null } => {
     const { read } = store;
-    const machine = read.machine(machineId)!;
-    const all = read.openRemoteJobs({ direction: 'in' });
-    const own = all.filter(job => job.machineId === machineId);
     if (read.projectCopies(machineId).find(copy => copy.projectId === projectId)?.mainEpoch !== mainEpoch) return { why: 'project' };
-    if (own.length >= LINK_MAX_OPEN_JOBS) return { why: 'busy' };
-    if (own.length >= machine.lending.slots || all.length >= read.settings().machine.linkSlots) return { why: 'slots' };
+    const all = read.openRemoteJobs({ direction: 'in' });
+    if (all.filter(job => job.machineId === machineId).length >= LINK_MAX_OPEN_JOBS) return { why: 'busy' };
+    if (all.length >= read.settings().machine.linkSlots) return { why: 'slots' };
     if (isEnding || limits().resourceBlock) return { why: 'busy' };
     if (work.kind === 'check') return { accountId: null };
     return agents.accountFor(machineId, work, full);

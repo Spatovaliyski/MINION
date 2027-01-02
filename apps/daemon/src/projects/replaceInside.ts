@@ -12,7 +12,7 @@ const HELD = new Set(['EPERM', 'EACCES', 'EBUSY']);
 
 export const hashOf = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
-const plain = (place: string): string => place.normalize('NFC').toLowerCase();
+export const plain = (place: string): string => place.normalize('NFC').toLowerCase();
 
 /**
  * Where to write a file of this folder. Stricter than for reading: a link on the way could lead to a place that the
@@ -32,7 +32,7 @@ const scratchOf = async (folder: string): Promise<string> => {
   return (await lstat(own).catch(() => null))?.isDirectory() ? own : path.dirname(folder);
 };
 
-const move = async (from: string, to: string): Promise<void> => {
+export const move = async (from: string, to: string): Promise<void> => {
   for (let left = TRIES; ; left--) {
     try {
       return await rename(from, to);
@@ -46,6 +46,12 @@ const move = async (from: string, to: string): Promise<void> => {
 
 /** Everything of a repository may be hostile, and two saves may come at once. */
 let last: Promise<unknown> = Promise.resolve();
+/** One after the other, whatever they change. */
+export const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+  const done = last.then(work, work);
+  last = done.catch(() => {});
+  return done;
+};
 
 /**
  * Puts another content in the place of a file, whole or not at all, and only while it is still the one with this hash. Otherwise
@@ -76,7 +82,5 @@ export const replaceInside = (folder: string, file: string, { hash, maxBytes, ma
     }
     return hashOf(next);
   };
-  const done = last.then(work, work);
-  last = done.catch(() => {});
-  return done;
+  return inTurn(work);
 };

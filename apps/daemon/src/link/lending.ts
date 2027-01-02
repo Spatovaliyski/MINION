@@ -25,10 +25,12 @@ export const lendsToOthers = (read: Pick<Reader, 'machines'>, id: Id): boolean =
 
 /** What this computer tells another one about what it does for it. Nothing about the accounts that it may not use, or about who else there is. */
 export const offerTo = (read: Reader, { id, lending }: MachineRecord): LinkBody<'offer'> => {
+  // How many slots there are is nothing that it has to know then.
+  if (lending.mode === 'off') return { ...DEFAULT_LENDING, slots: 1, free: 0, lendsToOthers: false, accounts: [] };
   const { accounts: lent, ...shown } = lending;
-  if (lending.mode === 'off') return { ...withoutAccounts(DEFAULT_LENDING), free: 0, lendsToOthers: false, accounts: [] };
-  const running = read.openRemoteJobs({ direction: 'in' });
-  const free = Math.min(lending.slots - running.filter(job => job.machineId === id).length, read.settings().machine.linkSlots - running.length);
+  const slots = read.settings().machine.linkSlots;
+  // Also what runs for others, because all of them share the slots.
+  const free = Math.max(0, slots - read.openRemoteJobs({ direction: 'in' }).length);
   const accounts = read.accounts().flatMap((account): OfferedAccount[] => {
     const accountKey = accountKeyOf(account);
     if (accountKey === null || !canBeLent(account) || !account.enabled || !lent.includes(account.id)) return [];
@@ -36,9 +38,8 @@ export const offerTo = (read: Reader, { id, lending }: MachineRecord): LinkBody<
     const readings = read.quotaReadings(account.id).map(({ label, minutes, usedPct, resetsAt, model, observedAt }) => ({ label, minutes, usedPct, resetsAt, model, observedAt }));
     return [{ accountKey, provider, auth, signedIn: status === 'ready', canWrite: sandbox !== 'needs_setup', sandbox, limitedUntil, models, readings }];
   });
-  return { ...shown, free: Math.max(0, free), lendsToOthers: lendsToOthers(read, id), accounts };
+  return { ...shown, slots, free, lendsToOthers: lendsToOthers(read, id), accounts };
 };
-const withoutAccounts = ({ accounts: _, ...rest }: typeof DEFAULT_LENDING) => rest;
 
 /** For the page. `stateOf`: whether it is connected, which no table knows. */
 export const machineViews = (read: Reader, stateOf: (id: Id) => MachineState): MachineView[] => {

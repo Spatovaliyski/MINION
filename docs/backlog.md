@@ -246,7 +246,7 @@ To try:
 - [ ] The side panel on a phone
 - [ ] Videos with real accounts: whether agents look closer by themselves, and what it costs
 
-Left open: making, renaming and deleting files in the Files tab, and agents that click in the Browser tab.
+Left open: deleting files in the Files tab, and agents that click in the Browser tab.
 
 ## Also open, not among the eight
 

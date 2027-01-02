@@ -56,7 +56,7 @@ describe('the checks of a project that a helper shares', () => {
     await inState(pc, submit(pc, project).id, 'review');
     expect(ran()).toEqual(['typecheck PC', 'boundaries PC', 'test PC']);
 
-    await lend(mac, pcId, { slots: 1 });
+    await lend(mac, pcId, {}, 1);
     await eventually('the offer', async () => (await pc.machine(mac)).offer?.free === 1);
     notes.clear();
     notes.hold('typecheck');

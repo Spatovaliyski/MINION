@@ -73,6 +73,16 @@
   }
 }
 
+// As large as the icon it stands for.
+.late {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: $file-icon;
+  height: $file-icon;
+}
+
 .name {
   min-width: 0;
   overflow: hidden;

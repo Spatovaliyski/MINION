@@ -1,6 +1,6 @@
 import { HELPER_GRACE_MS } from '@orc/contracts';
 import { handover, machine, offer, project, T0, task } from '../../testing/fixtures';
-import { allSlots, decidesHere, helpersIn, placeOfTask, reviewLine, silenceOf } from '../machines';
+import { allSlots, decidesHere, helpersIn, placeOfTask, reviewLine, silenceOf, slotsOf } from '../machines';
 import { isMoving, mainNeeds } from '../mainNeed';
 
 const run = (o: object = {}) => ({ id: 'g1', taskId: 't1', phase: 'verify', gate: 'test', sha: 'a', configHash: 'h', status: 'running', exitCode: null, startedAt: 1, endedAt: null, ...o }) as never;
@@ -10,6 +10,18 @@ describe('helpersIn', () => {
   it('should have those that lend something or are still at it, and no unlinked one', () => {
     const list = [machine(), machine({ id: 'a', offer: offer() }), machine({ id: 'b', running: { there: 1, here: 0 } }), machine({ id: 'c', offer: offer(), state: 'unlinked' })];
     expect(helpersIn(list).map(({ id }) => id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('slotsOf', () => {
+  it.each([
+    ['nothing at work', { slots: 2, free: 2 }, 0, { used: 0, free: 2, total: 2 }],
+    ['one job', { slots: 2, free: 1 }, 1, { used: 1, free: 1, total: 2 }],
+    ['one of another computer', { slots: 2, free: 1 }, 0, { used: 1, free: 1, total: 2 }],
+    ['one it has not told of yet', { slots: 2, free: 2 }, 1, { used: 1, free: 1, total: 2 }],
+    ['more than it has since its owner chose fewer', { slots: 1, free: 0 }, 2, { used: 2, free: 0, total: 1 }],
+  ])('should count %s', (_, offered, there, expected) => {
+    expect(slotsOf(machine({ offer: offer(offered), running: { there, here: 0 } }))).toEqual(expected);
   });
 });
 

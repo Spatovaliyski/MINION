@@ -8,7 +8,7 @@ import { connected, dialRaw, eventually, helloOf, isConnected, pair, pairRaw, st
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 afterEach(stopComputers);
 
-const CHECKS: Lending = { ...DEFAULT_LENDING, mode: 'checks', slots: 2 };
+const CHECKS: Lending = { ...DEFAULT_LENDING, mode: 'checks' };
 const three = () => Promise.all([startComputer('PC'), startComputer('Mac'), startComputer('Mini')]);
 const two = () => Promise.all([startComputer('PC'), startComputer('Mac')]);
 const lend = async (from: Computer, to: Computer, lending: Lending, more: { severalMains?: true } = {}) => from.browser.ask('setLending', { params: { id: await to.id() }, body: { lending, ...more } });
@@ -124,8 +124,8 @@ describe('any number of computers', () => {
     await pair(mini, mac);
     expect((await lend(mac, pc, CHECKS)).status).toBe(200);
     expect((await lend(mac, mini, CHECKS)).json.error.code).toBe('rule_broken');
-    expect((await lend(mac, mini, { ...CHECKS, slots: 3 }, { severalMains: true })).status).toBe(200);
-    await eventually('both offers', async () => (await pc.machine(mac)).offer?.lendsToOthers === true && (await mini.machine(mac)).offer?.slots === 3);
+    expect((await lend(mac, mini, CHECKS, { severalMains: true })).status).toBe(200);
+    await eventually('both offers', async () => (await pc.machine(mac)).offer?.lendsToOthers === true && (await mini.machine(mac)).offer?.mode === 'checks');
     expect(JSON.stringify(await pc.state())).not.toContain('Mini');
 
     await unlink(pc, mac);
@@ -151,7 +151,7 @@ describe('lending', () => {
       const machine = await pc.machine(mac);
       return machine.offer?.mode === 'custom' && machine;
     });
-    expect(there.offer).toMatchObject({ roles: ['developer'], slots: 2, free: 1 });
+    expect(there.offer).toMatchObject({ roles: ['developer'], slots: 1, free: 1 });
     expect(there.accounts).toMatchObject([{ accountId: 'a-pc', status: 'ready' }]);
     expect(pc.app.store.read.machineAccounts(await mac.id())).toHaveLength(1);
     // The other direction is still off.

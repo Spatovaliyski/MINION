@@ -13,15 +13,20 @@ const isLetter = ({ key, code }: KeyboardEvent, letter: string): boolean =>
 export const isCommandEnter = ({ key, ctrlKey, metaKey, altKey, shiftKey, isComposing }: KeyboardEvent, isMac: boolean = isMacLike()): boolean =>
   key === 'Enter' && !isComposing && !altKey && !shiftKey && (isMac ? metaKey && !ctrlKey : ctrlKey && !metaKey);
 
-export type Shortcut = 'search' | 'next' | 'help';
+/** file: go to a file by its name. find: search in the files. */
+export type Shortcut = 'search' | 'file' | 'find' | 'next' | 'help';
 
 /** What a key press asks for, or null. Every other use of a modifier belongs to the browser or the system. */
 export const shortcutOf = (event: KeyboardEvent, isMac: boolean = isMacLike()): Shortcut | null => {
   if (event.defaultPrevented || event.isComposing) return null;
   const { ctrlKey, metaKey, altKey, shiftKey } = event;
   const isCommand = isMac ? metaKey && !ctrlKey : ctrlKey && !metaKey;
-  // Also while held, so that the repeats can be kept from the browser, whose Ctrl+K leaves the page.
-  if (isCommand) return !altKey && !shiftKey && isLetter(event, 'k') ? 'search' : null;
+  // Also while held, so that the repeats can be kept from the browser, whose Ctrl+K leaves the page and whose Ctrl+P prints.
+  if (isCommand) {
+    if (altKey) return null;
+    if (shiftKey) return isLetter(event, 'f') ? 'find' : null;
+    return isLetter(event, 'k') ? 'search' : isLetter(event, 'p') ? 'file' : null;
+  }
   if (event.repeat || ctrlKey || metaKey || altKey) return null;
   // "?" needs Shift on most keyboards.
   if (event.key === '?') return 'help';

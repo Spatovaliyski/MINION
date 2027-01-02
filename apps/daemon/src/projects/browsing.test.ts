@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import type { Core } from '../core.ts';
 import type { Visitor } from '../http/routes.ts';
 import { createWork } from '../tasks/work.ts';
 import { createBrowsing } from './browsing.ts';
+import { createFileSearch } from './searching.ts';
 import { makeRepo, startBench, testPlatform, waitFor, type Bench } from '../testing/bench.ts';
 import { runGit } from '../testing/git.ts';
 
@@ -247,6 +248,156 @@ describe('saving', () => {
     rmSync(path.join(dir, '.git'));
     expect(await codeOf(save('b.ts', 'x', hash, taskId))).not.toBe('no error');
     expect(readFileSync(path.join(dir, 'b.ts'), 'utf8')).toBe(FILES['b.ts']);
+  });
+});
+
+describe('making and renaming', () => {
+  const make = (name: string, taskId?: Id) => bench.browser.call('makeFile', { params: { id }, body: { path: name, taskId } });
+  const rename = (name: string, next: string, taskId?: Id) => bench.browser.call('renameFile', { params: { id }, body: { path: name, name: next, taskId } });
+  const status = async (folder: string) => (await git(folder, 'status', '--porcelain', '-uall')).split('\n').filter(Boolean).toSorted();
+
+  it('makes an empty file with its folders, and renames files and folders with all that is in them', async () => {
+    const { taskId, dir } = await taskWithFolder();
+    const made = await make('src/new/one.ts', taskId);
+    expect(made).toMatchObject({ path: 'src/new/one.ts', tree: { source: 'task', canChange: true } });
+    expect(made.tree.changed).toEqual(['src/new/one.ts']);
+    expect(readFileSync(path.join(dir, 'src/new/one.ts'), 'utf8')).toBe('');
+
+    expect((await rename('b.ts', 'c.ts', taskId)).tree.paths).toEqual(expect.arrayContaining(['c.ts']));
+    expect([readFileSync(path.join(dir, 'c.ts'), 'utf8'), existsSync(path.join(dir, 'b.ts'))]).toEqual([FILES['b.ts'], false]);
+    // Only other capital letters, which is the same file for some disks.
+    expect((await rename('c.ts', 'C.ts', taskId)).path).toBe('C.ts');
+    expect(readdirSync(dir)).toContain('C.ts');
+    const { path: folder, tree } = await rename('src', 'lib', taskId);
+    expect([folder, tree.paths.filter(name => /^(src|lib)/.test(name)).toSorted()]).toEqual(['lib', ['lib/deep/c.ts', 'lib/new/one.ts']]);
+    expect(await status(repo)).toEqual([]);
+  });
+
+  it('never touches what is there already', async () => {
+    const { taskId, dir } = await taskWithFolder();
+    for (const name of ['b.ts', 'src', 'src/deep/c.ts']) expect([name, await codeOf(make(name, taskId))]).toEqual([name, 'conflict']);
+    expect(await codeOf(rename('b.ts', 'A.md', taskId))).toBe('conflict');
+    expect(await codeOf(rename('src', 'config', taskId))).toBe('conflict');
+    // Two at once for one name.
+    const both = await Promise.all([codeOf(rename('b.ts', 'x.ts', taskId)), codeOf(rename('A.md', 'x.ts', taskId)), codeOf(make('x.ts', taskId))]);
+    expect(both.toSorted()).toEqual(['conflict', 'conflict', 'no error']);
+    for (const [name, text] of Object.entries({ 'config/credentials.json': '{"hunter2":1}' })) expect(readFileSync(path.join(dir, name), 'utf8')).toBe(text);
+  });
+
+  it('refuses names that lead out, into Git, or to where secrets are', async () => {
+    const before = await status(repo);
+    for (const name of ['../x.ts', 'src/../../x.ts', '/x.ts', 'C:/x.ts', 'src\\..\\x.ts', '.git/hooks/x', '.GIT/x', 'src/.git/config', 'GIT~1/x', '.git./x', 'x.ts:stream', 'x.ts.', 'x ', 'nul', 'src/COM1.txt', 'a//b', 'src/', '.env.local', '.ssh/config', 'b.ts/x']) {
+      expect([name, await codeOf(make(name))]).toEqual([name, 'rule_broken']);
+    }
+    for (const name of ['../x.ts', 'src/x.ts', 'src\\x.ts', '.git', '.env', 'x.ts:y', 'con', '..', 'x.']) expect([name, await codeOf(rename('b.ts', name))]).toEqual([name, 'rule_broken']);
+    for (const name of ['.env', 'config/credentials.json', 'link.ts']) expect([name, await codeOf(rename(name, 'seen.txt'))]).toEqual([name, 'rule_broken']);
+    for (const name of ['.git', '.git/config', '../shop', '*.ts', ':/b.ts']) expect([name, ['not_found', 'invalid'].includes(await codeOf(rename(name, 'x')))]).toEqual([name, true]);
+    expect(await status(repo)).toEqual(before);
+    // A name is never an option.
+    await make('--force');
+    expect((await status(repo)).filter(line => !before.includes(line))).toEqual(['?? --force']);
+    rmSync(path.join(repo, '--force'));
+    await later();
+  });
+
+  it('undoes what Git would leave out', async () => {
+    const { taskId, dir } = await taskWithFolder();
+    put(dir, '.gitignore', '*.log\nbuilt/\n');
+    expect(await codeOf(make('new/a.log', taskId))).toBe('rule_broken');
+    expect(existsSync(path.join(dir, 'new'))).toBe(false);
+    expect(await codeOf(rename('b.ts', 'b.log', taskId))).toBe('rule_broken');
+    expect(await codeOf(rename('src', 'built', taskId))).toBe('rule_broken');
+    expect(await status(dir)).toEqual(['?? .gitignore']);
+  });
+
+  it('follows no link that an agent puts on the way', async () => {
+    const { taskId, dir } = await taskWithFolder();
+    for (const target of [path.join(bench.dir, 'outside-make'), path.join(dir, 'moved')]) {
+      put(target, 'c.ts', 'not yours');
+      await later();
+      await files(taskId);
+      renameSync(path.join(dir, 'src/deep'), path.join(dir, 'src/kept'));
+      symlinkSync(target, path.join(dir, 'src/deep'), 'junction');
+      expect(await codeOf(make('src/deep/new.ts', taskId))).toBe('rule_broken');
+      expect(await codeOf(rename('src/deep/c.ts', 'd.ts', taskId))).not.toBe('no error');
+      expect(readdirSync(target)).toEqual(['c.ts']);
+      rmSync(path.join(dir, 'src/deep'), { recursive: true });
+      renameSync(path.join(dir, 'src/kept'), path.join(dir, 'src/deep'));
+    }
+  });
+
+  it('does nothing for a phone, in what is being checked, or for another project', async () => {
+    const { makeFile, renameFile } = fromElsewhere();
+    await expect((async () => makeFile!({ params: { id }, body: { path: 'x.ts' } } as never, PHONE))()).rejects.toMatchObject({ code: 'rule_broken' });
+    await expect((async () => renameFile!({ params: { id }, body: { path: 'b.ts', name: 'x.ts' } } as never, PHONE))()).rejects.toMatchObject({ code: 'rule_broken' });
+    const { taskId, dir } = await taskWithFolder();
+    bench.app.store.tx(w => w.applyTransition(taskId, w.task(taskId)!.state, { ...w.task(taskId)!, state: 'review' }, Date.now()));
+    expect((await files(taskId)).canChange).toBe(false);
+    expect([await codeOf(make('x.ts', taskId)), await codeOf(rename('b.ts', 'x.ts', taskId))]).toEqual(['rule_broken', 'rule_broken']);
+    expect(await status(dir)).toEqual([]);
+  });
+});
+
+describe('searching in files', () => {
+  const search = (text: string, { taskId, matchCase = false, reader = randomUUID() as string }: { taskId?: Id; matchCase?: boolean; reader?: string } = {}) =>
+    bench.browser.call('searchFiles', { params: { id }, query: { text, matchCase, reader, taskId } });
+  const placesOf = ({ files: found }: Awaited<ReturnType<typeof search>>) => found.flatMap(({ path: name, lines }) => lines.map(({ line }) => `${name}:${line}`));
+
+  it('finds a text with its line and what is around it, also in the work of a task', async () => {
+    expect(await search('EXPORT const')).toEqual({ files: [{ path: 'b.ts', lines: [{ line: 1, before: '', match: 'export const', after: ' b = 1;' }], more: 0 }], cut: null, large: 1 });
+    expect((await search('EXPORT const', { matchCase: true })).files).toEqual([]);
+    expect(placesOf(await search('two'))).toEqual(['windows.txt:2']);
+
+    const { taskId, dir } = await taskWithFolder();
+    put(dir, 'new/made.ts', `first\n${'y'.repeat(500)}needle${'z'.repeat(500)}\n`);
+    put(dir, '.gitignore', 'ignored/\n');
+    put(dir, 'ignored/a.txt', 'needle');
+    put(dir, 'pic2.bin', 'needle\0');
+    put(dir, 'many.txt', 'a needle\n'.repeat(30));
+    const found = await search('needle', { taskId });
+    expect(found.files.map(({ path: name, lines, more }) => [name, lines.length, more])).toEqual([['many.txt', 20, 10], ['new/made.ts', 1, 0]]);
+    const [line] = found.files[1]!.lines;
+    expect([line!.line, line!.before.length, line!.after.length]).toEqual([2, 61, 201]);
+    expect((await search('needle')).files).toEqual([]);
+  });
+
+  it('takes what is typed for nothing but text, and keeps secrets', async () => {
+    for (const text of ['-O', '--open-files-in-pager=calc', '.*', '$(calc)', '"; calc', '\\b', '(', '[a-z]']) expect([text, (await search(text)).files]).toEqual([text, []]);
+    for (const text of ['hunter2', KEY, KEY.slice(0, 12)]) expect((await search(text)).files).toEqual([]);
+    expect(placesOf(await search('const key'))).toEqual(['src/deep/c.ts:1']);
+    expect(JSON.stringify(await search('const key'))).not.toContain(KEY.slice(0, 12));
+    expect(await codeOf(search('a\nb'))).toBe('invalid');
+    const { searchFiles } = fromElsewhere();
+    const query = { text: 'not committed', matchCase: false, reader: 'r' };
+    put(repo, 'draft.txt', 'not committed');
+    await later();
+    expect(placesOf(await search('not committed'))).toEqual(['draft.txt:1']);
+    expect(await searchFiles!({ params: { id }, query } as never, PHONE)).toMatchObject({ files: [] });
+    rmSync(path.join(repo, 'draft.txt'));
+    await later();
+  });
+
+  it('stops at a number and at a time, and when the same reader searches again', async () => {
+    const some = Array.from({ length: 200 }, (_, index) => ({ path: `f${index}`, blob: 'x', size: 10 }));
+    const close = vi.fn(async () => {});
+    const open = (read: () => Promise<Uint8Array>) => ({ list: async () => some, open: async () => ({ read, close }) });
+    const where = async () => ({ repo: '', sha: '' });
+    const wanted = { text: 'hit', matchCase: true };
+    const quick = open(async () => Buffer.from('hit\nhit\nhit'));
+    expect(await createFileSearch(quick, { lines: 5, linesPerFile: 2, ms: 10_000 })('a', wanted, where)).toMatchObject({ cut: 'number', files: [{ more: 1 }, { more: 1 }, { more: 2 }] });
+    const stuck = open(() => new Promise(() => {}));
+    expect(await createFileSearch(stuck, { lines: 5, linesPerFile: 2, ms: 50 })('a', wanted, where)).toMatchObject({ cut: 'time', files: [] });
+
+    const search = createFileSearch(stuck);
+    const first = search('a', wanted, where);
+    const other = search('b', wanted, where).catch((error: unknown) => error);
+    const isOver = vi.fn();
+    void other.then(isOver);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    void search('a', wanted, where).catch(() => {});
+    await expect(first).rejects.toMatchObject({ code: 'expired' });
+    expect(isOver).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(3);
   });
 });
 

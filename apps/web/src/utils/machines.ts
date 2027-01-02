@@ -21,9 +21,16 @@ export const partsOf = (machine: MachineView): ('helper' | 'main')[] => [
 /** It gives this computer work to hand out, or is still at some. Any number of them, in the order they were paired. */
 export const helpersIn = (machines: readonly MachineView[]): MachineView[] => linkedMachines(machines).filter(machine => offeredBy(machine) !== 'off' || machine.running.there > 0);
 
-/** The slots it lends this computer and how many of them are taken, also by others that share them. Null while it can't take anything. */
-export const slotsOf = ({ state, offer }: MachineView): { used: number; free: number; total: number } | null =>
-  state === 'connected' && offer !== null && offer.mode !== 'off' ? { used: Math.max(0, offer.slots - offer.free), free: offer.free, total: offer.slots } : null;
+/** The slots it has for all its linked computers and how many of them are taken, also by others that share them. Null while it can't take anything. */
+export const slotsOf = ({ state, offer, running }: MachineView): { used: number; free: number; total: number } | null =>
+  state === 'connected' && offer !== null && offer.mode !== 'off'
+    ? {
+        // It may not have said yet that it has begun what it was given last. More can run than there are slots, after its owner chose fewer.
+        used: Math.max(offer.slots - offer.free, running.there),
+        free: Math.max(0, Math.min(offer.free, offer.slots - running.there)),
+        total: offer.slots,
+      }
+    : null;
 
 /** The same of several together. Null where none of them can take anything. */
 export const allSlots = (machines: readonly MachineView[]): { used: number; total: number } | null => {

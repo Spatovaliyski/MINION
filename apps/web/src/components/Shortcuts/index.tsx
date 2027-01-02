@@ -1,6 +1,6 @@
 import { Dialog } from 'components/ui/Dialog';
 import { useNotes, useOverview } from 'hooks/useLive';
-import { ShortcutsContext, type ShortcutsApi } from 'hooks/useShortcuts';
+import { ShortcutsContext, type FilesKey, type ShortcutsApi } from 'hooks/useShortcuts';
 import { useMachines } from 'hooks/useMachines';
 import { useSystem } from 'hooks/useSystem';
 import { useToast } from 'hooks/useToast';
@@ -20,6 +20,8 @@ function Help() {
   const command = t(isMacLike() ? 'shortcuts.command_key_mac' : 'shortcuts.command_key');
   const rows = [
     { keys: [command, 'K'], text: 'shortcuts.search' },
+    { keys: [command, 'P'], text: 'shortcuts.file' },
+    { keys: [command, 'Shift', 'F'], text: 'shortcuts.find' },
     { keys: ['N'], text: 'shortcuts.next' },
     { keys: [command, t('needs.enter_key')], text: 'shortcuts.answer' },
     { keys: ['?'], text: 'shortcuts.help' },
@@ -58,6 +60,7 @@ export function Shortcuts({ children }: Shortcuts.Props) {
   const { addToast } = useToast();
   const [open, setOpen] = React.useState<Open>(null);
   const last = React.useRef<Jump | null>(null);
+  const files = React.useRef<((key: FilesKey) => void) | null>(null);
   // The same list as the "Needs you" strip.
   const needs = overview ? attentionList(overview, system?.resourceBlock ?? null, notes ?? [], handovers) : [];
 
@@ -71,6 +74,12 @@ export function Shortcuts({ children }: Shortcuts.Props) {
   const onKeyDown = (event: KeyboardEvent) => {
     const shortcut = shortcutOf(event);
     if (shortcut === null) return;
+    if (shortcut === 'file' || shortcut === 'find') {
+      // Also on a page without files: nobody wants to print one.
+      event.preventDefault();
+      if (!event.repeat) files.current?.(shortcut);
+      return;
+    }
     // Any dialog of the app: it may hold unsaved text, or a decision.
     const isInDialog = document.querySelector('dialog[open]') !== null;
     if (shortcut === 'search') {
@@ -101,7 +110,12 @@ export function Shortcuts({ children }: Shortcuts.Props) {
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
-  const [api] = React.useState<ShortcutsApi>(() => ({ showHelp: () => setOpen('help') }));
+  const [api] = React.useState<ShortcutsApi>(() => ({
+    showHelp: () => setOpen('help'),
+    takeFileKeys: take => {
+      files.current = take;
+    },
+  }));
   const close = () => setOpen(null);
 
   return (

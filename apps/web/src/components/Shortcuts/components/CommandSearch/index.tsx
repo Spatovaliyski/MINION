@@ -1,5 +1,5 @@
 import { DIRECT_ROLE, LEAD_ROLE } from '@orc/contracts';
-import classnames from 'classnames';
+import { SearchBox } from 'components/SearchBox';
 import { useOverview, useProjects } from 'hooks/useLive';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +7,6 @@ import { useMatch, useNavigate } from 'react-router';
 import { FOCUS_COMPOSER, NEW_TASK, paths } from 'utils/paths';
 import { isOver } from 'utils/taskStatus';
 import { matching, type Command } from '../../commands';
-import cssClasses from './CommandSearch.scss';
 
 /** The pages of a project, named as its tabs name them. */
 const PROJECT_PAGES = [
@@ -80,73 +79,19 @@ function useCommands({ onNext, onHelp, onClose }: CommandSearch.Props): Command[
 /** A field that filters, and the results: arrows move, Enter runs. Only opens places, it decides nothing. */
 export function CommandSearch(props: CommandSearch.Props) {
   const { t } = useTranslation();
-  const listId = React.useId();
   const [query, setQuery] = React.useState('');
-  // By id, because entries come and go while it is open, and Enter must run what is marked.
-  const [chosen, setChosen] = React.useState<{ id: string; index: number } | null>(null);
-  const list = React.useRef<HTMLUListElement>(null);
   const results = matching(useCommands(props), query);
-  const found = results.findIndex(command => command.id === chosen?.id);
-  // Where it was, if it is gone.
-  const active = found >= 0 ? found : Math.max(0, Math.min(chosen?.index ?? 0, results.length - 1));
-  const choose = (index: number) => setChosen({ id: results[index]!.id, index });
-  const optionId = (index: number) => `${listId}-${index}`;
-
-  React.useEffect(() => {
-    // jsdom has no layout and so no scrolling.
-    list.current?.children[active]?.scrollIntoView?.({ block: 'nearest' });
-  }, [active, query]);
 
   return (
-    <div className={cssClasses.search}>
-      <input
-        type="text"
-        role="combobox"
-        className={cssClasses.field}
-        aria-label={t('commands.field')}
-        aria-expanded
-        aria-controls={listId}
-        aria-activedescendant={results.length > 0 ? optionId(active) : undefined}
-        placeholder={t('commands.field')}
-        autoComplete="off"
-        spellCheck={false}
-        data-autofocus
-        value={query}
-        onChange={event => {
-          setQuery(event.target.value);
-          setChosen(null);
-        }}
-        onKeyDown={event => {
-          if (event.nativeEvent.isComposing) return;
-          const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-          if (step === 0 && event.key !== 'Enter') return;
-          // Enter must not reach the button that gets the focus back when this closes.
-          event.preventDefault();
-          if (step === 0) results[active]?.run();
-          else if (results.length > 0) choose((active + step + results.length) % results.length);
-        }}
-      />
-      <ul ref={list} id={listId} role="listbox" aria-label={t('commands.results')} className={cssClasses.results}>
-        {results.map((command, index) => (
-          <li
-            key={command.id}
-            id={optionId(index)}
-            role="option"
-            aria-selected={index === active}
-            className={classnames(cssClasses.result, { [cssClasses.active as string]: index === active })}
-            onPointerMove={() => choose(index)}
-            onClick={command.run}
-          >
-            <span className={cssClasses.label}>{command.label}</span>
-            <span className={cssClasses.hint}>{command.hint}</span>
-          </li>
-        ))}
-      </ul>
-      {/* There from the start: a screen reader may not announce a region that comes with its words. */}
-      <p role="status" className={cssClasses.none}>
-        {results.length === 0 && t('commands.none')}
-      </p>
-    </div>
+    <SearchBox
+      label={t('commands.field')}
+      listLabel={t('commands.results')}
+      query={query}
+      results={results}
+      status={results.length === 0 ? t('commands.none') : null}
+      onQuery={setQuery}
+      onRun={id => results.find(command => command.id === id)?.run()}
+    />
   );
 }
 

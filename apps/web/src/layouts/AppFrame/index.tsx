@@ -5,6 +5,7 @@ import { ConnectionNotice } from 'components/ConnectionNotice';
 import { DemoMark } from 'components/DemoMark';
 import { FilesPanel } from 'components/FilesPanel';
 import type { Facts } from 'components/Facts';
+import { GoToFile } from 'components/GoToFile';
 import { MainStrip } from 'components/MainStrip';
 import { NeedsYou } from 'components/NeedsYou';
 import { OpenMenu } from 'components/OpenMenu';
@@ -100,6 +101,7 @@ export function AppFrame({ projectId, sessionId = null, chat, facts, subtitle, t
         <>
           <ConnectionNotice />
           <MainStrip project={project} />
+          {projectId && <GoToFile key={projectId} projectId={projectId} taskId={taskId} />}
           {overview && <NeedsYou items={attentionList(overview, system?.resourceBlock ?? null, notes ?? [], handovers)} overview={overview} />}
         </>
       }

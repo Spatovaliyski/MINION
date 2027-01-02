@@ -64,6 +64,8 @@ export const loadLanguage = async (path: string): Promise<LanguageSupport | null
   const found = LanguageDescription.matchFilename(languages, nameOf(path));
   return found ? found.load().catch(() => null) : null;
 };
+/** Null while it has never been needed. */
+export const loadedLanguage = (path: string): LanguageSupport | null => LanguageDescription.matchFilename(languages, nameOf(path))?.support ?? null;
 export const withLanguage = (support: LanguageSupport) => language.reconfigure(support);
 
 const defineAt = (state: EditorState, position: number, { onDefine }: EditorSetup): boolean => {

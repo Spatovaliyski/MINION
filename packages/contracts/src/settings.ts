@@ -41,7 +41,7 @@ export const machineSettingsSchema = z.strictObject({
   homeNetwork: z.boolean(),
   /** Set by the link routes. No other computer running MINION gets in while it is off. */
   link: z.boolean(),
-  /** What all linked computers together may use here at the same time. Part of the worker slots, not on top of them. */
+  /** The most agents and checks that run here at the same time for all linked computers together, and the only limit for them. Part of the worker slots, not on top of them. */
   linkSlots: z.number().int().min(1).max(MAX_LENT_SLOTS),
 });
 export type MachineSettings = z.infer<typeof machineSettingsSchema>;

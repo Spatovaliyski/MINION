@@ -6,6 +6,13 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import cssClasses from './Dialog.scss';
 
+/** An editor hides its inside from the page, which then only names the box around it. */
+const focused = (): Element | null => {
+  let element = document.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  return element;
+};
+
 /** When the dialog that is being removed was opened, for one that takes its place in the same step. */
 let handOver: number | null = null;
 
@@ -73,7 +80,7 @@ function Modal({ open, title, onClose, onExited, children, actions, placement = 
   React.useLayoutEffect(() => {
     if (!open) return;
     const dialog = ref.current!;
-    const opener = document.activeElement;
+    const opener = focused();
     isClosing.current = false;
     dialog.showModal();
     openedAt.current = handOver ?? performance.now();

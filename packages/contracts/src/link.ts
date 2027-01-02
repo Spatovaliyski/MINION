@@ -89,8 +89,6 @@ export const lendingSchema = z.strictObject({
   reports: z.boolean(),
   /** Of `custom`: the roles whose tasks may change files here. Their work is checked here, too. */
   roles: z.array(roleNameSchema).max(100),
-  /** For this computer alone. All together never get more than `linkSlots` of the settings. */
-  slots: z.number().int().min(1).max(MAX_LENT_SLOTS),
   /** Also agents without a sandbox and without questions, for a project with the approval mode `full`. */
   full: z.boolean(),
   /** Also work that was made on a third computer and that nobody has approved yet. */
@@ -100,7 +98,7 @@ export const lendingSchema = z.strictObject({
 });
 export type Lending = z.infer<typeof lendingSchema>;
 /** Of a computer that was just paired. */
-export const DEFAULT_LENDING: Lending = { mode: 'off', reports: false, roles: [], slots: 1, full: false, foreign: false, accounts: [] };
+export const DEFAULT_LENDING: Lending = { mode: 'off', reports: false, roles: [], full: false, foreign: false, accounts: [] };
 
 /**
  * Whether the agents of a provider can work here for another computer. Its commands have to be kept from reading what belongs to this computer
@@ -111,7 +109,9 @@ export const canBeLent = ({ provider }: { provider: ProviderId }): boolean => IS
 
 /** What another computer does for this one, as it says itself. It decides again about each piece of work. */
 export const offerSchema = lendingSchema.omit({ accounts: true }).extend({
-  /** Of its slots, those that are free for this computer now. */
+  /** What it runs at the same time for all its linked computers together: `linkSlots` of its settings. */
+  slots: z.number().int().min(1).max(MAX_LENT_SLOTS),
+  /** Of these, those that nobody uses now. */
   free: z.number().int().min(0).max(MAX_LENT_SLOTS),
   /** It works for others as well. Their programs can read and change what it has of our projects. */
   lendsToOthers: z.boolean(),

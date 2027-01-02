@@ -1,7 +1,6 @@
-import { canBeLent, DEFAULT_LENDING, MAX_LENT_SLOTS, type LendMode, type Lending as Choice, type MachineView } from '@orc/contracts';
+import { canBeLent, DEFAULT_LENDING, type LendMode, type Lending as Choice, type MachineView } from '@orc/contracts';
 import { Button } from 'components/ui/Button';
 import { Dialog } from 'components/ui/Dialog';
-import { Select } from 'components/ui/Select';
 import { Switch } from 'components/ui/Switch';
 import { useAction } from 'hooks/useAction';
 import { useOverview } from 'hooks/useLive';
@@ -12,7 +11,6 @@ import { LinkService } from 'services/Link';
 import cssClasses from './Lending.scss';
 
 const MODES: readonly LendMode[] = ['off', 'checks', 'custom'];
-const SLOTS = Array.from({ length: MAX_LENT_SLOTS }, (_, index) => ({ value: String(index + 1), label: String(index + 1) }));
 
 /** What the simple choices mean. Rights of an earlier own choice must not stay on where nobody sees them. */
 const toSend = (draft: Choice): Choice => (draft.mode === 'custom' ? draft : { ...DEFAULT_LENDING, mode: draft.mode });
@@ -37,7 +35,7 @@ function Ticks({ legend, options, chosen, onChange }: { legend: string; options:
  * What this computer does for one other: nothing, only checks, or an own choice. Saved as a whole, because it
  * decides whose programs run here. Mounted only while open, so each time starts with what counts now.
  */
-export function Lending({ machine, others, linkSlots, onClose }: Lending.Props) {
+export function Lending({ machine, others, onClose }: Lending.Props) {
   const { t } = useTranslation();
   const { busy, run } = useAction();
   const [service] = React.useState(() => new LinkService());
@@ -94,13 +92,6 @@ export function Lending({ machine, others, linkSlots, onClose }: Lending.Props) 
         </fieldset>
         {draft.mode === 'custom' && (
           <>
-            <Select
-              label={t('linked.lending.slots')}
-              hint={linkSlots === null ? undefined : t('linked.lending.slots_hint', { name, count: linkSlots })}
-              value={String(draft.slots)}
-              options={SLOTS}
-              onChange={event => set({ slots: Number(event.target.value) })}
-            />
             <fieldset className={cssClasses.part}>
               <legend className={cssClasses.legend}>{t('linked.lending.kinds')}</legend>
               <Switch label={t('linked.lending.reports')} hint={t('linked.lending.reports_hint')} checked={draft.reports} onChange={reports => set({ reports })} />
@@ -161,7 +152,6 @@ export namespace Lending {
     machine: MachineView;
     /** The others that this computer works for already. */
     others: readonly MachineView[];
-    linkSlots: number | null;
     onClose: () => void;
   }
 }
