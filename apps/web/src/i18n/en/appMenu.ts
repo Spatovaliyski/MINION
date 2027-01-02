@@ -16,6 +16,7 @@ export default {
     nothing: 'You have the newest version, {{version}}.',
     update: 'Version {{version}} is being downloaded. You can go on working.',
     unpublished: 'No version of MINION has been published yet.',
+    not_yet: "The newest version isn't there yet for this system. It usually follows within a few hours.",
     error: "Couldn't get the update. Check the internet connection, or try again later.",
   },
   reload: 'Reload',

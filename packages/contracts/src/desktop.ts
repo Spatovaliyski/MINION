@@ -16,12 +16,22 @@ export type ToDaemon =
 
 export type DaemonFailure = 'already_running' | 'port_taken' | 'other';
 
+/** What would be lost if this computer's MINION ended now. */
+export interface WorkingNow {
+  /** Agents in a turn and checks that run here, for its own projects. */
+  own: number;
+  /** The names of the linked computers whose agents or checks run here. */
+  others: string[];
+}
+
 export type FromDaemon =
   | { type: 'ready'; port: number }
   /** A new one-time link, answered to `link`. */
   | { type: 'link'; url: string }
-  /** How many agents are in a turn, answered to `working`. */
-  | { type: 'working'; agents: number }
+  /** Answered to `working`. */
+  | { type: 'working'; now: WorkingNow }
+  /** A linked computer says that it has this newer version. It can say anything, so this is only a reason to look where the app always looks. */
+  | { type: 'newer'; version: string }
   | { type: 'failed'; reason: DaemonFailure; message: string }
   /** An agent wants to see a page of a program on this PC. The app opens it where the owner doesn't see it, and answers with `looked`. `ownPorts`: of MINION. */
   | { type: 'look'; id: number; address: string; isNarrow: boolean; ownPorts: number[] }
@@ -98,8 +108,11 @@ export type DesktopUpdate =
    */
   | { step: 'available' | 'ready' | 'waiting'; version: string };
 
-/** What came of a check for a new version that the owner asked for. `unpublished`: there is none to get at all yet. */
-export type DesktopCheck = { found: 'nothing' | 'update'; version: string } | { found: 'unpublished' | 'error' };
+/**
+ * What came of a check for a new version that the owner asked for. `unpublished`: there is none to get at all yet. `not_yet`: the newest
+ * one has no file for this system so far, as in the hours in which Apple checks it.
+ */
+export type DesktopCheck = { found: 'nothing' | 'update'; version: string } | { found: 'unpublished' | 'not_yet' | 'error' };
 
 export interface DesktopMenuState {
   /** The window shows another computer's MINION. */

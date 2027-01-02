@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { createGates } from '@orc/gates';
 import { createCommittedFiles, createGit, type Git } from '@orc/git';
-import { APP_NAME, APP_SLUG, LINK_ENABLED, LOCAL_HOST_NAME, type Clock, type Log, type Ms, type Platform, type ProviderAdapter, type ProviderDeps, type ProviderId, type Store } from '@orc/contracts';
+import { APP_NAME, APP_SLUG, LINK_ENABLED, LOCAL_HOST_NAME, shownMachineNames, type Clock, type Log, type Ms, type Platform, type ProviderAdapter, type ProviderDeps, type ProviderId, type Store, type WorkingNow } from '@orc/contracts';
 import { openStore } from '@orc/db';
 import { mcpRoute, runTool } from '@orc/mcp';
 import { createPlatform } from '@orc/platform';
@@ -91,6 +91,8 @@ export interface Overrides {
   videos?: VideosOptions;
   /** Where the app runs from. */
   appFolder?: string;
+  /** A linked computer has a newer version. Said each time it connects. */
+  onNewer?(version: string): void;
   /** After this long the suggestion of a team goes on without the agent. */
   proposalMs?: Ms;
   /** After this long the look at a folder that isn't a project yet is given up. */
@@ -103,8 +105,8 @@ export interface App {
   port: number;
   /** The address to open on this PC, with a new one-time code. An earlier unused one stops working. */
   newLink(): string;
-  /** How many agents are in a turn right now. */
-  workingAgents(): number;
+  /** The agents and checks that run right now, and for whom. */
+  working(): WorkingNow;
   /** Ends the running turns, then everything else. Safe to call twice. */
   stop(): Promise<void>;
   store: Store;
@@ -166,6 +168,8 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     });
     undo.push(store.close);
 
+    // Before anything looks for a program.
+    await platform.followShell({ log, isNow: config.askShell ?? false });
     const core: Core = { store, platform, clock: overrides.clock ?? Date.now, newId: () => crypto.randomUUID(), log, dataDir };
     // Before anything is started, or a crash would leave programs that nobody remembers.
     undo.push(
@@ -318,6 +322,8 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
           interrupt: projectId => store.read.runningTurns({ projectId }).forEach(({ sessionId }) => runner.stop(sessionId, 'Another computer decides about this project now')),
           ...(overrides.appFolder !== undefined && { appFolder: overrides.appFolder }),
           onWork: lent => awake.update({ lent }),
+          onLending: isLending => awake.update({ isLending }),
+          ...(overrides.onNewer && { onNewer: overrides.onNewer }),
           port: linkPortFor(config.port),
           defaultPort: linkPortFor(DEFAULT_PORT),
           version: VERSION,
@@ -415,8 +421,14 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     return {
       port,
       newLink: () => `http://${LOCAL_HOST_NAME}:${webPort}/pair#code=${devices.newLocalCode()}`,
-      // With those that work here for other computers.
-      workingAgents: () => runner.active() + store.read.openRemoteJobs({ direction: 'in' }).filter(({ kind }) => kind !== 'check').length,
+      working: () => {
+        const names = shownMachineNames(store.read.machines());
+        return {
+          // A check on a helper goes on without this computer.
+          own: runner.active() + store.read.runningGateRuns().filter(({ machineId }) => machineId === undefined).length,
+          others: [...new Set(store.read.openRemoteJobs({ direction: 'in' }).map(({ machineId }) => names.get(machineId) ?? 'Computer'))],
+        };
+      },
       stop,
       store,
     };

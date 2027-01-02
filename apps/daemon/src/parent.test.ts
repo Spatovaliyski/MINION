@@ -16,7 +16,7 @@ const fakeParent = () => {
   };
 };
 
-const fakeApp = () => ({ port: 4400, newLink: vi.fn(() => 'http://minion.localhost:4400/pair#code=abc'), workingAgents: () => 2, stop: vi.fn(async () => {}) });
+const fakeApp = () => ({ port: 4400, newLink: vi.fn(() => 'http://minion.localhost:4400/pair#code=abc'), working: () => ({ own: 1, others: ['PC'] }), stop: vi.fn(async () => {}) });
 
 describe('serveParent', () => {
   it('says where it listens and who works, and hands out links', async () => {
@@ -28,7 +28,7 @@ describe('serveParent', () => {
     expect(parent.sent).toEqual([
       { type: 'ready', port: 4400 },
       { type: 'link', url: 'http://minion.localhost:4400/pair#code=abc' },
-      { type: 'working', agents: 2 },
+      { type: 'working', now: { own: 1, others: ['PC'] } },
     ]);
   });
 

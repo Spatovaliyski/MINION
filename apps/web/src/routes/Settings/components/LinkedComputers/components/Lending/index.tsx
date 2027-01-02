@@ -140,6 +140,7 @@ export function Lending({ machine, others, onClose }: Lending.Props) {
             </label>
           </div>
         )}
+        {draft.mode !== 'off' && <p className={cssClasses.hint}>{t('linked.lending.awake', { name })}</p>}
         {draft.mode !== 'off' && <p className={cssClasses.hint}>{t('linked.lending.wall')}</p>}
         {running.here > 0 && <p className={choices.warn}>{t('linked.lending.ends', { name })}</p>}
       </form>

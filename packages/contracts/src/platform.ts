@@ -1,4 +1,5 @@
 import type { Id, Ms, ProviderId } from './common.ts';
+import type { Log } from './provider.ts';
 import type { MachineSystem } from './link.ts';
 import type { Editor, FolderEntry } from './opening.ts';
 import type { InstallableName, InstallPhase, InstallProblem, ProgramPackage } from './installing.ts';
@@ -118,7 +119,8 @@ export type ProcessChange = { change: 'started'; ref: ProcRef; owner: ProcOwner 
 export interface Platform {
   /** `~/.minion` unless the caller configured another folder. Contains no spaces of its own. */
   dataDir(): string;
-  computerName(): string;
+  /** As its owner named it. Never rejects. */
+  computerName(): Promise<string>;
   /** To tell other computers what this one is, never to decide anything by it. */
   readonly system: MachineSystem;
   /** What other devices in the same network find this computer by, before ".local". */
@@ -147,7 +149,16 @@ export interface Platform {
   minimalEnv(extra?: Record<string, string>, options?: { signIn?: boolean }): Record<string, string>;
 
   spawn(exe: string, args: string[], options: SpawnOptions): Managed;
-  /** Runs a user command line: cmd.exe /d /s /c on Windows, /bin/sh -c elsewhere. */
+  /**
+   * Takes PATH and the other variables that `minimalEnv` passes on from the owner's shell, and nothing else: an app opened from the Finder
+   * has none of them. From then on `shell` also asks it again, see there. `isNow`: at once, and resolves when that is done. Does nothing
+   * on Windows, where every program has them. Values never get into the log.
+   */
+  followShell(options: { log: Log; isNow: boolean }): Promise<void>;
+  /**
+   * Runs a user command line: cmd.exe /d /s /c on Windows, /bin/sh -c elsewhere. When the setup or a gate of a project ends with 127, so
+   * without finding a program, the owner's shell is asked again, at most once a minute. If it says something new, the line runs once more.
+   */
   shell(line: string, options: SpawnOptions): Managed;
   /** A short command to completion. Never rejects; kills the tree on timeout. */
   exec(
@@ -186,8 +197,11 @@ export interface Platform {
    * ended as a program of this app. `unavailable` when it can't be started.
    */
   openShell(options: PtyOptions): Promise<Pty>;
-  /** Returns the function that lets the computer sleep again. */
-  keepAwake(): () => void;
+  /**
+   * Returns the function that lets the computer sleep again. `onlyOnMains`: not at the expense of the battery. On Windows it can take a
+   * minute until a pulled plug is noticed.
+   */
+  keepAwake(options?: { onlyOnMains?: boolean }): () => void;
 }
 
 /** Shared so that fakes and the real clock are interchangeable in tests. */

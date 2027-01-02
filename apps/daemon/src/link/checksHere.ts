@@ -21,9 +21,9 @@ import {
 } from '@orc/contracts';
 import type { Core } from '../core.ts';
 import { describeError } from '../log.ts';
+import { missingProgram } from '../machine/missing.ts';
 import { readEnd } from '../merging/logs.ts';
 import { createPreparation, snapshotOf } from '../merging/preparation.ts';
-import { findMissingProgram } from '../merging/programs.ts';
 import { redact } from '../redact.ts';
 import { cutStart } from '../tasks/text.ts';
 import { shortName, type Copies, type CopyPlace } from './copies.ts';
@@ -221,8 +221,8 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
     return { dir, result: await setUp(config, { dir, gateRunId: newId(), logPath: path.join(place.logs, `${name}.log`), signal }) };
   };
   const needPrograms = async (line: string | null, dir: string): Promise<void> => {
-    const program = line === null ? null : await findMissingProgram(platform, line, dir);
-    if (program !== null) throw jobFailure('failed', `The program "${program}" was not found there. The project needs it for: ${line}`);
+    const missing = await missingProgram(platform, line, dir);
+    if (missing !== null) throw jobFailure('failed', missing);
   };
   const endOf = (tail: string): string => (tail.trim() === '' ? 'It printed nothing.' : `The end of its output:\n${tail.trimEnd()}`);
 

@@ -90,6 +90,7 @@ export const createTestPlatform = (env: () => Record<string, string>) => {
     openUrl: unused,
     openShell: unused,
     keepAwake: unused,
+    followShell: unused,
   };
   /** Not only by their ids: Windows soon gives the id of a program that has ended to another one. */
   const left = () => started.filter(({ pid, ended }) => !ended && isAlive(pid));

@@ -31,13 +31,13 @@ export const createMachine = (core: Core, resources: Resources, options: Machine
     health: () => ({ ok: true, version: VERSION }),
     overview: () => store.read.overview(clock()),
     setup: () => readSetup(core, options.simulated),
-    system: () => {
+    system: async () => {
       const stats = resources.stats();
       if (!stats) throw new OrcError('unavailable', 'The numbers of this computer cannot be read right now');
       const { diskTotal: _, ...shown } = stats;
       const limits = resources.limits();
       const { slots } = store.read.schedulerInput(clock(), limits);
-      return { computerName: platform.computerName(), version: VERSION, ...shown, slots: { lead: { total: slots.lead.total, inUse: slots.lead.inUse }, worker: slots.worker }, resourceBlock: limits.resourceBlock };
+      return { computerName: await platform.computerName(), system: platform.system, version: VERSION, ...shown, slots: { lead: { total: slots.lead.total, inUse: slots.lead.inUse }, worker: slots.worker }, resourceBlock: limits.resourceBlock };
     },
     getSettings: () => store.read.settings(),
     updateSettings: ({ body }) => save({ general: body }),

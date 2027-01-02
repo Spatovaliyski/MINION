@@ -22,6 +22,7 @@ describe('useUpdateChecks', () => {
     [{ found: 'nothing', version: '0.2.0' }, 'success', 'appMenu.check.nothing'],
     [{ found: 'update', version: '0.3.0' }, 'info', 'appMenu.check.update'],
     [{ found: 'unpublished' }, 'info', 'appMenu.check.unpublished'],
+    [{ found: 'not_yet' }, 'info', 'appMenu.check.not_yet'],
     [{ found: 'error' }, 'error', 'appMenu.check.error'],
     [{ found: 'from a newer app' }, 'error', 'appMenu.check.error'],
   ])('should show %o', (check, kind, message) => {

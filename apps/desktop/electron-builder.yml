@@ -45,6 +45,10 @@ mac:
   forceCodeSigning: true
   hardenedRuntime: true
   notarize: true
+  extendInfo:
+    # macOS asks the owner with this text, once, and a no can only be taken back in System Settings. Finding computers sends plain
+    # packets and uses no Bonjour service, so it needs no NSBonjourServices.
+    NSLocalNetworkUsageDescription: MINION finds and reaches your other computers in your home network, if you link them.
 # Only the app and the Applications folder. A picture or an icon of its own would be a hidden file
 # inside, and whoever lets Finder show hidden files sees it lying there.
 dmg:

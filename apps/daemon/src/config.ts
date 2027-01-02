@@ -19,6 +19,8 @@ export interface Config {
   demo: boolean;
   /** `none` is for tests: nothing opens and no link is printed. */
   open: 'browser' | 'print' | 'none';
+  /** Started by the desktop app on a Mac, which has next to nothing of what the owner's shell knows. */
+  askShell?: boolean;
   /** The built web app. */
   webDist: string;
 }
@@ -69,6 +71,7 @@ export const readConfig = (args: string[], env: NodeJS.ProcessEnv): Config | nul
     dataDir: values['data-dir'] || env.ORC_DATA_DIR || undefined,
     demo: values.demo ?? isOn(env.ORC_DEMO),
     open: (values.print ?? isOn(env.ORC_PRINT)) ? 'print' : 'browser',
+    ...(isOn(env.ORC_ASK_SHELL) && { askShell: true }),
     webDist: fileURLToPath(new URL('../../web/dist', import.meta.url)),
   };
 };

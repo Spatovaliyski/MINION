@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import type { Awake } from './awake.ts';
 import type { ProcessInfo } from './processTree.ts';
 import { WINDOWS_HELPER_SOURCE } from './windowsHelperSource.ts';
 
@@ -36,7 +37,8 @@ export interface WindowsHelper {
   snapshot(): Promise<ProcessInfo[]>;
   /** Ends each process that still has the given creation time and waits up to 2 s for it to go. */
   kill(processes: ProcessInfo[]): Promise<void>;
-  setAwake(on: boolean): Promise<void>;
+  /** `mains` looks once whether the computer is on its battery, so it has to be said again from time to time. */
+  setAwake(awake: Awake): Promise<void>;
   /** Of all processors, without the second threads that they may have. */
   cores(): Promise<number>;
 }
@@ -65,7 +67,7 @@ const parseSnapshot = (text: string): ProcessInfo[] =>
 export const createWindowsHelper = (systemRoot: string): WindowsHelper => {
   let child: ChildProcessWithoutNullStreams | null = null;
   let nextId = 1;
-  let awake = false;
+  let awake: Awake = 'off';
   const waiting = new Map<string, Waiting>();
 
   const holdNode = (current: ChildProcessWithoutNullStreams) => {
@@ -131,7 +133,7 @@ export const createWindowsHelper = (systemRoot: string): WindowsHelper => {
     current.on('close', code => fail(current, errors.trim() || `it ended with code ${code}`));
     current.stdin.write(`${WINDOWS_HELPER_SOURCE.length}\n${WINDOWS_HELPER_SOURCE}`);
     // The flag belongs to the helper that ended.
-    if (awake) current.stdin.write('0 awake on\n');
+    if (awake !== 'off') current.stdin.write(`0 awake ${awake}\n`);
     holdNode(current);
     return current;
   };
@@ -152,9 +154,9 @@ export const createWindowsHelper = (systemRoot: string): WindowsHelper => {
     kill: async processes => {
       if (processes.length > 0) await ask(`kill ${processes.map(({ pid, exactStart }) => `${pid}:${exactStart}`).join(',')}`);
     },
-    setAwake: async on => {
-      awake = on;
-      if (on || child) await ask(`awake ${on ? 'on' : 'off'}`);
+    setAwake: async wanted => {
+      awake = wanted;
+      if (wanted !== 'off' || child) await ask(`awake ${wanted}`);
     },
     cores: async () => Number(await ask('cores')),
   };

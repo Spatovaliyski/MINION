@@ -5,6 +5,7 @@ import { createSetup } from '@orc/gates';
 import { type Git, taskBranch, worktreeDir, worktreeEnv } from '@orc/git';
 import { OrcError, type Id, type Platform, type ProjectConfig, type ProjectRecord, type Sha, type TaskRecord } from '@orc/contracts';
 import type { Core } from '../core.ts';
+import { missingProgram } from '../machine/missing.ts';
 import { redact } from '../redact.ts';
 import { emitTask } from './steps.ts';
 import { cutStart } from './text.ts';
@@ -89,6 +90,8 @@ export const createFolderSetup = (platform: Platform) => {
       const result = await setup(config, { cwd: dir, env: { ...worktreeEnv }, logPath, signal });
       signal.throwIfAborted();
       if (result !== null && result.status !== 'passed') {
+        const missing = result.status === 'failed' ? await missingProgram(platform, config.setup, dir) : null;
+        if (missing !== null) throw new OrcError('rule_broken', missing);
         const how = result.status === 'timeout' ? `took longer than ${config.setupTimeoutSec} s` : result.exitCode === null ? 'failed' : `failed with exit code ${result.exitCode}`;
         const said = result.tail.trim() === '' ? 'It printed nothing.' : `The end of its output:\n${cutStart(result.tail.trimEnd(), MAX_TAIL)}`;
         throw new OrcError('rule_broken', `The setup command of the project ${how}. ${said}`);

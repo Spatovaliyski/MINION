@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { desktopChecks } from 'utils/desktop';
 
-const KINDS: Record<DesktopCheck['found'], ToastKind> = { nothing: 'success', update: 'info', unpublished: 'info', error: 'error' };
+const KINDS: Record<DesktopCheck['found'], ToastKind> = { nothing: 'success', update: 'info', unpublished: 'info', not_yet: 'info', error: 'error' };
 
 /** Shows what came of "Check for updates" in the desktop app. Does nothing in a browser. */
 export function useUpdateChecks() {

@@ -7,5 +7,6 @@ export const needLinkGit = async (core: Core): Promise<void> => {
   const git = await findProgram(core, 'git');
   if (!git || !isOlder(git.version, MIN_LINK_GIT_VERSION)) return;
   // The other computer can read this too, where it follows "The other computer says".
-  throw new OrcError('rule_broken', `Git ${git.version} on this computer is too old to share work with a linked computer. Update Git to ${MIN_LINK_GIT_VERSION} or newer`, { reason: 'git' });
+  const how = core.platform.system === 'macos' ? '. On a Mac it is part of the Command Line Tools: install the newest ones in System Settings, General, Software Update' : '';
+  throw new OrcError('rule_broken', `Git ${git.version} on this computer is too old to share work with a linked computer. Update Git to ${MIN_LINK_GIT_VERSION} or newer${how}`, { reason: 'git' });
 };

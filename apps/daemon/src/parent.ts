@@ -9,7 +9,7 @@ export interface Parent {
   onGone(listener: () => void): void;
 }
 
-type Served = Pick<App, 'port' | 'newLink' | 'workingAgents' | 'stop'>;
+type Served = Pick<App, 'port' | 'newLink' | 'working' | 'stop'>;
 
 const failureOf = (error: unknown): DaemonFailure => {
   if (error instanceof OrcError && error.code === 'conflict') return 'already_running';
@@ -43,7 +43,7 @@ export const serveParent = async (
     if (message.type === 'stop') return end();
     if (!app) return;
     if (message.type === 'link') parent.send({ type: 'link', url: app.newLink() });
-    else if (message.type === 'working') parent.send({ type: 'working', agents: app.workingAgents() });
+    else if (message.type === 'working') parent.send({ type: 'working', now: app.working() });
   });
 
   try {

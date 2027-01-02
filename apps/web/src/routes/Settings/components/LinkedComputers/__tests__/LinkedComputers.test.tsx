@@ -272,6 +272,23 @@ describe('entering a code', () => {
   });
 });
 
+describe('a computer that is not found or not reached', () => {
+  it.each(['macos', 'windows'] as const)('should name the permission of a Mac only there (%s)', async on => {
+    const { daemon } = await open(state([machine({ state: 'offline' })]), { 'GET /api/system': system({ system: on }), 'POST /api/link/join': connecting });
+    const isNamed = (text: RegExp) => (screen.queryByText(text) !== null) === (on === 'macos');
+    expect(isNamed(/linked\.list\.offline_mac/)).toBe(true);
+
+    await press('linked.add.enter');
+    expect(screen.getByText(/linked\.add\.join\.none/)).toBeTruthy();
+    expect(isNamed(/linked\.add\.join\.none_mac/)).toBe(true);
+    type('linked.add.join.address', 'mac.local');
+    type('linked.add.join.code', CODE);
+    await press('linked.add.join.submit');
+    await moveOn(daemon, failed('unreachable'));
+    expect(isNamed(/linked\.add\.problem\.unreachable .*none_mac/)).toBe(true);
+  });
+});
+
 describe('the linked computers', () => {
   it('should show each with its part, whether it is there, and what keeps it from working', async () => {
     const machines = [
@@ -335,12 +352,14 @@ describe('lending', () => {
 
     expect(mode('off').checked).toBe(true);
     expect(screen.getByText('linked.lending.risk')).toBeTruthy();
+    expect(screen.queryByText('linked.lending.awake')).toBeNull();
   });
 
   it('should lend only checks with one choice', async () => {
     const { daemon } = await openLending();
 
     fireEvent.click(mode('checks'));
+    expect(screen.getByText('linked.lending.awake')).toBeTruthy();
     await press('linked.save');
 
     expect(bodies(daemon, LEND)).toEqual([{ lending: lending({ mode: 'checks' }) }]);

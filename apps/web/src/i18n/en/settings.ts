@@ -5,7 +5,7 @@ export default {
   general_description: 'How much runs at once, whether the computer stays awake for it, and how the app moves.',
   computer_description: 'The computer that runs MINION, whether it has Git, and the space it uses.',
   slots: { title: 'Agents at work', hint: 'How many may work at the same time.' },
-  awake: { title: 'Sleep', hint: 'A computer that sleeps stops its agents.' },
+  awake: { title: 'Sleep', hint: 'A computer that sleeps stops its agents. One that works for a linked computer also stays awake while it waits for work, as long as it is plugged in.' },
   look: {
     title: 'Look',
     motion: 'Movement',

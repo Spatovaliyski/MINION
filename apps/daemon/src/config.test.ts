@@ -8,6 +8,7 @@ it('has defaults, reads the environment, and lets a flag win over it', () => {
   expect(readConfig([], env)).toMatchObject({ port: 5000, dataDir: 'x', demo: true, open: 'print' });
   expect(readConfig(['--port', '6000', '--data-dir', 'y'], env)).toMatchObject({ port: 6000, dataDir: 'y' });
   expect(readConfig([], { ORC_DEMO: '0' })).toMatchObject({ demo: false });
+  expect([readConfig([], {})!.askShell, readConfig([], { ORC_ASK_SHELL: '1' })!.askShell]).toEqual([undefined, true]);
   expect(readConfig(['--help'], {})).toBeNull();
 });
 
