@@ -7,7 +7,10 @@ export default {
   free: '{{disk}} disk free · {{memory}} memory free',
   workers: 'Workers',
   workers_used: '{{inUse}} of {{total}}',
-  /** Under an account's bar. The second where the bar shows another limit, such as the weekly one. */
+  /** Under an account's bar in the side bar: "Week: 45%, resets in 3d 18h". */
+  week: 'Week',
+  and_resets: ', resets in {{left}}',
+  /** In the small side bar. The second where the bar shows another limit, such as the weekly one. */
   short_reset: '5h limit resets in {{left}}',
   short_used: '5h: {{pct}}%, resets in {{left}}',
   slots: 'Workers: {{inUse}} of {{total}} slots in use',

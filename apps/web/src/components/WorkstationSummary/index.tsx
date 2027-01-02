@@ -1,4 +1,4 @@
-import { quotaLevel, type AccountView, type Ms, type QuotaLevel } from '@orc/contracts';
+import { quotaLevel, type AccountView, type Ms, type QuotaLevel, type QuotaReading } from '@orc/contracts';
 import classnames from 'classnames';
 import { StatusMark } from 'components/StatusMark';
 import { useConnection, useOverview } from 'hooks/useLive';
@@ -8,7 +8,7 @@ import { useLiveSystem } from 'hooks/useSystem';
 import type { TFunction } from 'i18next';
 import { Monitor } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { accountStatus } from 'utils/accounts';
+import { accountStatus, KNOWN_WINDOWS } from 'utils/accounts';
 import { allSlots, helpersIn } from 'utils/machines';
 import { formatReset, timeLeft } from 'utils/resetTime';
 import cssClasses from './WorkstationSummary.scss';
@@ -16,12 +16,20 @@ import cssClasses from './WorkstationSummary.scss';
 const AGE_TICK_MS = 30_000;
 /** The window that ends soonest and stops an agent most often. */
 const SHORT_WINDOW_MINUTES = 5 * 60;
+/** Lower than the levels of the scheduler: what is left of a week has to last for days. */
+const WEEK_WARN_PCT = 70;
+const WEEK_STOP_PCT = 90;
 
 const TONES: Record<QuotaLevel, 'normal' | 'warn' | 'stop'> = { unknown: 'normal', normal: 'normal', warn: 'warn', wind_down: 'warn', stop: 'stop' };
 
-/** The window that is closest to its limit, or null. After its reset a reading says nothing about one. */
+/** After its reset a reading says nothing about a limit. */
+const holds = ({ resetsAt }: QuotaReading, now: Ms): boolean => resetsAt === null || resetsAt > now;
+
+const wholePct = (used: number | null): number | null => (used === null ? null : Math.floor(Math.min(used, 100)));
+
+/** The window that is closest to its limit, or null. */
 const fullest = ({ readings }: AccountView, now: Ms): number | null => {
-  const used = readings.filter(({ resetsAt }) => resetsAt === null || resetsAt > now).flatMap(({ usedPct }) => (usedPct === null ? [] : [usedPct]));
+  const used = readings.filter(reading => holds(reading, now)).flatMap(({ usedPct }) => (usedPct === null ? [] : [usedPct]));
   return used.length === 0 ? null : Math.max(...used);
 };
 
@@ -30,14 +38,28 @@ const shortReset = ({ readings }: AccountView, shownPct: number | null, now: Ms,
   const reading = readings.find(({ minutes, resetsAt }) => minutes === SHORT_WINDOW_MINUTES && resetsAt !== null && resetsAt > now);
   if (!reading) return null;
   const left = timeLeft(reading.resetsAt! - now, t);
-  const pct = reading.usedPct === null ? null : Math.floor(Math.min(reading.usedPct, 100));
+  const pct = wholePct(reading.usedPct);
   return pct === null || pct === shownPct ? t('rail.short_reset', { left }) : t('rail.short_used', { pct, left });
+};
+
+/**
+ * What the card shows of an account. The bar is always the 5-hour window, so an account that reports only
+ * other ones has none. Its line is then the week or, without one, the fullest of the rest, such as a month.
+ * With nothing to say in the line either, the bar is there and says that nobody knows.
+ */
+const limitsOf = ({ readings }: AccountView, now: Ms) => {
+  const short = readings.find(({ label }) => label === '5h');
+  const week = readings.find(({ label }) => label === 'weekly');
+  const rest = short || week ? [] : readings.filter(reading => holds(reading, now)).sort((a, b) => (b.usedPct ?? -1) - (a.usedPct ?? -1));
+  const found = week ?? rest[0];
+  const long = found && holds(found, now) && found.usedPct !== null ? found : null;
+  return { hasBar: short !== undefined || long === null, shortPct: short && holds(short, now) ? short.usedPct : null, long };
 };
 
 /** What an account has left, or null when nobody knows, and its state. */
 const leftOf = (account: AccountView, now: Ms) => {
   const used = fullest(account, now);
-  return { pct: used === null ? null : Math.floor(Math.min(used, 100)), tone: TONES[quotaLevel(used)], status: accountStatus(account, now) };
+  return { pct: wholePct(used), tone: TONES[quotaLevel(used)], status: accountStatus(account, now) };
 };
 
 function AccountBar({ account, pct }: { account: AccountView; pct: number | null }) {
@@ -47,21 +69,35 @@ function AccountBar({ account, pct }: { account: AccountView; pct: number | null
   return <progress className={cssClasses.bar} aria-label={account.alias} max={100} value={pct} />;
 }
 
+/** The limit below the bar, named, because the bar shows another one. */
+function LongLimit({ reading: { label, usedPct, resetsAt }, now }: { reading: QuotaReading; now: Ms }) {
+  const { t } = useTranslation();
+  const pct = wholePct(usedPct) ?? 0;
+  const name = label === 'weekly' ? t('rail.week') : KNOWN_WINDOWS.includes(label) ? t(`rail.window.${label}`) : label;
+  return (
+    <span className={cssClasses.reset}>
+      {name}: <span className={classnames(pct >= WEEK_STOP_PCT ? cssClasses.full : pct >= WEEK_WARN_PCT && cssClasses.high)}>{t('rail.percent', { pct })}</span>
+      {resetsAt !== null && t('rail.and_resets', { left: timeLeft(resetsAt - now, t) })}
+    </span>
+  );
+}
+
 function AccountLine({ account, now }: { account: AccountView; now: Ms }) {
   const { t } = useTranslation();
-  const { pct, tone, status } = leftOf(account, now);
-  const reset = shortReset(account, pct, now, t);
+  const { hasBar, shortPct, long } = limitsOf(account, now);
+  const pct = wholePct(shortPct);
+  const status = accountStatus(account, now);
 
   return (
-    <span className={classnames(cssClasses.line, cssClasses[tone])}>
-      <span className={cssClasses.alias}>{account.alias}</span>
-      <AccountBar account={account} pct={pct} />
+    <span className={classnames(cssClasses.line, cssClasses[TONES[quotaLevel(shortPct)]])}>
+      <span className={classnames(cssClasses.alias, !hasBar && cssClasses.wide)}>{account.alias}</span>
+      {hasBar && <AccountBar account={account} pct={pct} />}
       <span className={cssClasses.value}>
         {/* Also a paused or signed-out account, whose bar would read as ready to work. */}
         {status.tone !== 'ok' && <StatusMark tone={status.tone} label={t(status.key, { time: status.time && formatReset(status.time, now, t) })} isIconOnly />}
-        {pct === null ? '?' : t('rail.percent', { pct })}
+        {hasBar && (pct === null ? '?' : t('rail.percent', { pct }))}
       </span>
-      {reset && <span className={cssClasses.reset}>{reset}</span>}
+      {long && <LongLimit reading={long} now={now} />}
     </span>
   );
 }
