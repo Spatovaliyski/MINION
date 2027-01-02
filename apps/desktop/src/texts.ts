@@ -1,4 +1,4 @@
-import { APP_NAME, type DaemonFailure } from '@orc/contracts';
+import { APP_NAME, type DaemonFailure, type WorkingNow } from '@orc/contracts';
 
 /** Chromium's error numbers for a certificate it doesn't accept. */
 const isCertificateError = (code: number): boolean => code <= -200 && code > -300;
@@ -16,8 +16,8 @@ export const texts = {
   updateReady: (version: string): string => `Relaunch to update to ${version}`,
   updateWaiting: (version: string): string => `Updates to ${version} when the agents are done`,
   updateAvailable: (version: string): string => `Get version ${version}…`,
-  relaunchQuestion: `Relaunch ${APP_NAME} while agents work?`,
-  relaunchDetail: 'Relaunching stops the agents on this computer. Their tasks go on after the update.',
+  relaunchQuestion: `Relaunch ${APP_NAME} while agents or checks run?`,
+  relaunchDetail: 'Relaunching stops them on this computer. Their tasks go on after the update.',
   relaunchNow: 'Relaunch now',
   relaunchLater: 'When they are done',
   notNow: 'Not now',
@@ -28,7 +28,11 @@ export const texts = {
   updateFound: (version: string): string => `Version ${version} is being downloaded.`,
   updateFoundDetail: `You can go on working. ${APP_NAME} shows a button when it is ready.`,
   updateUnpublished: `No version of ${APP_NAME} has been published yet.`,
+  updateNotYet: "The newest version isn't there yet for this system. It usually follows within a few hours.",
   updateCheckFailed: "Couldn't get the update.",
+  updateNoticeTitle: (version: string): string => `${APP_NAME} ${version} is here`,
+  updateNoticeReady: 'A linked computer already has a newer version. Relaunch to update, so that the two can work together again.',
+  updateNoticeAvailable: 'A linked computer already has a newer version. Download it, so that the two can work together again.',
   updateFailedTitle: `${APP_NAME} was not updated`,
   app: APP_NAME,
   view: 'View',
@@ -47,6 +51,17 @@ export const texts = {
   keepEditing: 'Keep editing',
   quitQuestion: `Quit ${APP_NAME} on this computer?`,
   quitDetail: 'The agents on the other computer keep running.',
+  quitWorkQuestion: `Quit ${APP_NAME} while it works?`,
+  quitWorkDetail: (now: WorkingNow | null): string => {
+    if (!now) return `${APP_NAME} can't tell whether agents or checks run right now. If they do, they stop.`;
+    const { own, others } = now;
+    return [
+      own > 0 && 'Agents or checks for projects of this computer run right now. They stop, and go on once it is open again.',
+      others.length > 0 && `This computer works for ${others.join(', ')} right now. That work stops here.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  },
   badAddress: 'Use the https address that the other computer shows, or paste its pairing link.',
   busy: 'Still opening. Try again in a moment.',
   stoppedTitle: `${APP_NAME} stopped`,

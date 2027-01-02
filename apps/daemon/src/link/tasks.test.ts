@@ -6,7 +6,7 @@ import { worktreeDir } from '@orc/git';
 import { boardAnswer } from '../team/answers.ts';
 import { eventually, stopComputers } from './testing/link-bench.ts';
 import { inState } from './testing/check-bench.ts';
-import { gitIn, placeIn } from './testing/share-bench.ts';
+import { commitIn, gitIn, placeIn } from './testing/share-bench.ts';
 import { accountOn, addTask, hang, jobsHere, lendWork, placeOf, startWorkers, submitted, taskOf, turnsOn, workOn } from './testing/task-bench.ts';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
@@ -28,6 +28,21 @@ const picture = (bytes: number): string => {
 };
 
 describe('a task on a helper', () => {
+  it('goes to the owner when a program is missing there, who reads which and where, and is not tried again and again', async () => {
+    const { pc, mac, project } = await startWorkers();
+    // Only now: with it from the start, the PC could not get busy and would take the task itself.
+    commitIn(project.root, { 'minion.json': JSON.stringify({ setup: 'orc-no-such-program install', gates: [] }) });
+    const id = addTask(pc, project.id, 'Needs a program');
+    await inState(pc, id, 'needs_owner');
+    const text = 'The program "orc-no-such-program" was not found on the computer "Test computer". Install it there';
+    expect(taskOf(pc, id).lastError).toContain(`The other computer says: ${text}`);
+    const tries = () => mac.log.filter(line => line.includes('orc-no-such-program')).length;
+    expect(tries()).toBe(1);
+    expect(mac.log.find(line => line.includes('orc-no-such-program'))).toContain('Test computer');
+    await sleep(1000);
+    expect([tries(), taskOf(pc, id).state, turnsOn(mac).length]).toEqual([1, 'needs_owner', 0]);
+  });
+
   it('can search the project there, and hears where something is', async () => {
     const { pc, mac, project } = await startWorkers({ files: { 'hours.ts': 'export const openingHours = () => 9;\n' } });
     await eventually('the index', async () => pc.app.store.read.brainStatus(project.id).state === 'ready');

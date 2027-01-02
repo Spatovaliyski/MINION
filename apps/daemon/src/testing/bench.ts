@@ -41,6 +41,9 @@ export const testPlatform = (dataDir: string): Platform => ({
   processor: async () => ({ name: 'Test processor', cores: 8 }),
   privateDir: async folder => void mkdirSync(folder, { recursive: true }),
   keepAwake: () => () => {},
+  // The shell of whoever runs the tests.
+  followShell: async () => {},
+  computerName: async () => 'Test computer',
   openUrl: async () => {},
   findEditors: () => [],
   openFolder: async () => {},

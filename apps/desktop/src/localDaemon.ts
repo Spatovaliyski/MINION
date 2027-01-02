@@ -1,10 +1,11 @@
+import type { WorkingNow } from '@orc/contracts';
 import type { Daemon } from './daemonClient.ts';
 
 export interface LocalDaemon {
   /** The running one, or the one being started. Never two, as they would fight over the data folder. */
   get(): Promise<Daemon>;
-  /** None when there is no daemon here, as while the window shows another computer. */
-  workingAgents(): Promise<number>;
+  /** Nobody when there is no daemon here, as while the window shows another computer, and while it starts. */
+  working(): Promise<WorkingNow>;
   stop(): Promise<void>;
   /** Running, starting or still stopping. The app must not end before this is false. */
   isActive(): boolean;
@@ -12,6 +13,8 @@ export interface LocalDaemon {
 
 export const localDaemon = (start: (onCrash: (details: string) => void) => Promise<Daemon>, onCrash: (details: string) => void): LocalDaemon => {
   let current: Promise<Daemon> | null = null;
+  /** The one of `current`, once it runs. */
+  let running: Daemon | null = null;
   let stopping: Promise<void> | null = null;
 
   return {
@@ -20,22 +23,27 @@ export const localDaemon = (start: (onCrash: (details: string) => void) => Promi
       if (stopping) await stopping;
       if (!current) {
         const started: Promise<Daemon> = start(details => {
-          if (current === started) current = null;
+          if (current === started) current = running = null;
           onCrash(details);
         });
         current = started;
-        started.catch(() => {
-          if (current === started) current = null;
-        });
+        started.then(
+          daemon => {
+            if (current === started) running = daemon;
+          },
+          () => {
+            if (current === started) current = null;
+          },
+        );
       }
       return current;
     },
-    workingAgents: async () => (current ? (await current).workingAgents() : 0),
+    working: async () => running?.working() ?? { own: 0, others: [] },
     stop: () => {
-      const running = current;
-      if (!running) return stopping ?? Promise.resolve();
-      current = null;
-      stopping = running
+      const started = current;
+      if (!started) return stopping ?? Promise.resolve();
+      current = running = null;
+      stopping = started
         .then(
           daemon => daemon.stop(),
           () => {},

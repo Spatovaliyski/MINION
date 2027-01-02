@@ -6,6 +6,9 @@ import { createUpdates, type RelaunchAnswer } from './updates.ts';
 
 const LONG_ENOUGH = 2 * 60_000;
 
+/** As electron-updater says it while a release has only the files of another system. */
+const noFile = () => Object.assign(new Error('Cannot find latest-mac.yml in the latest release artifacts'), { code: 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' });
+
 const setup = ({ canInstall = true, isMac = false, answer = 'later' as RelaunchAnswer, agents = 0 } = {}) => {
   const listeners = new Map<string, (value: never) => void>();
   const updater = {
@@ -19,13 +22,14 @@ const setup = ({ canInstall = true, isMac = false, answer = 'later' as RelaunchA
   const systemListeners = new Map<string, () => void>();
   const system = { on: vi.fn((event: string, listener: () => void) => void systemListeners.set(event, listener)) };
   const parts = {
-    workingAgents: vi.fn(async () => agents),
+    isWorking: vi.fn(async () => agents > 0),
     ask: vi.fn(async () => answer),
     mayLeave: vi.fn(async () => true),
     tell: vi.fn(),
     prepare: vi.fn(async () => {}),
     onFailed: vi.fn(),
     openDownload: vi.fn(),
+    notify: vi.fn(),
     onChange: vi.fn(),
   };
   const updates = createUpdates({ ...parts, updater: updater as never, system: isMac ? (system as never) : null, canInstall });
@@ -79,9 +83,9 @@ describe('createUpdates', () => {
     ['agents work', 2],
     ['nobody can tell', null],
   ])('leaves it to the owner when %s', async (_, agents) => {
-    const { updates, updater, found, workingAgents } = setup({ answer: 'no' });
-    if (agents === null) workingAgents.mockRejectedValue(new Error('no answer'));
-    else workingAgents.mockResolvedValue(agents);
+    const { updates, updater, found, isWorking } = setup({ answer: 'no' });
+    if (agents === null) isWorking.mockRejectedValue(new Error('no answer'));
+    else isWorking.mockResolvedValue(true);
     found();
 
     await updates.act();
@@ -92,29 +96,29 @@ describe('createUpdates', () => {
   });
 
   it('waits until nobody has worked for a while', async () => {
-    const { updates, updater, found, workingAgents } = setup({ agents: 1 });
+    const { updates, updater, found, isWorking } = setup({ agents: 1 });
     found();
     await updates.act();
     expect(updates.state().step).toBe('waiting');
 
     // A moment between two turns.
-    workingAgents.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+    isWorking.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
     await vi.advanceTimersByTimeAsync(LONG_ENOUGH);
     expect(updater.quitAndInstall).not.toHaveBeenCalled();
 
-    workingAgents.mockResolvedValue(0);
+    isWorking.mockResolvedValue(false);
     await vi.advanceTimersByTimeAsync(LONG_ENOUGH);
     expect(updater.quitAndInstall).toHaveBeenCalledTimes(1);
   });
 
   it('gives up waiting when the owner says no after all', async () => {
-    const { updates, updater, found, ask, workingAgents } = setup({ agents: 1 });
+    const { updates, updater, found, ask, isWorking } = setup({ agents: 1 });
     found();
     await updates.act();
     ask.mockResolvedValue('no');
 
     await updates.act();
-    workingAgents.mockResolvedValue(0);
+    isWorking.mockResolvedValue(false);
     await vi.advanceTimersByTimeAsync(LONG_ENOUGH);
 
     expect(updates.state().step).toBe('ready');
@@ -181,13 +185,84 @@ describe('createUpdates', () => {
     await updates.check();
     updater.checkForUpdates.mockRejectedValue(new Error('No published versions on GitHub'));
     await updates.check();
+    updater.checkForUpdates.mockRejectedValue(noFile());
+    await updates.check();
 
     expect(tell.mock.calls).toEqual([
       [{ found: 'nothing', version: '0.2.0' }],
       [{ found: 'update', version: '0.3.0' }],
       [{ found: 'error', details: 'offline' }],
       [{ found: 'unpublished', details: 'No published versions on GitHub' }],
+      [{ found: 'not_yet', details: noFile().message }],
     ]);
+  });
+});
+
+describe('a newer version on a linked computer', () => {
+  const MINUTE = 60_000;
+
+  it('leads to one look at once and one notification when it is ready, however often it is said', async () => {
+    const { updates, updater, found, notify } = setup();
+    updater.checkForUpdates.mockResolvedValue({ isUpdateAvailable: true });
+    for (let i = 0; i < 100; i++) updates.hear('0.3.0');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(notify).not.toHaveBeenCalled();
+
+    found();
+    found();
+    updates.hear('0.3.0');
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+
+    expect(notify).toHaveBeenCalledExactlyOnceWith('0.3.0', true);
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it('is told of also when it was ready before, and nobody is told without a linked computer', async () => {
+    const { updates, updater, found, notify } = setup();
+    found();
+    expect(notify).not.toHaveBeenCalled();
+    updates.hear('0.3.0');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notify).toHaveBeenCalledExactlyOnceWith('0.3.0', true);
+    expect(updater.checkForUpdates).not.toHaveBeenCalled();
+  });
+
+  it('leads to few looks when versions are made up', async () => {
+    const { updates, updater, notify } = setup();
+    for (let i = 0; i < 1000; i++) {
+      updates.hear(`99.0.${i}`);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    await vi.advanceTimersByTimeAsync(24 * 60 * MINUTE);
+    expect(updater.checkForUpdates.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('is looked for again every ten minutes while the release has no file for this system', async () => {
+    const { updates, updater, tell } = setup();
+    updater.checkForUpdates.mockRejectedValue(noFile());
+    updates.hear('0.3.0');
+    await vi.advanceTimersByTimeAsync(29 * MINUTE);
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(3);
+
+    updater.checkForUpdates.mockResolvedValue({ isUpdateAvailable: true });
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(4);
+    expect(tell).not.toHaveBeenCalled();
+  });
+
+  it('is looked for again after a failure only when it is said again, and not at once', async () => {
+    const { updates, updater } = setup();
+    updater.checkForUpdates.mockRejectedValue(new Error('offline'));
+    updates.hear('0.3.0');
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    updates.hear('0.3.0');
+    await vi.advanceTimersByTimeAsync(8 * MINUTE);
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -18,7 +18,7 @@ const good = standIn(
   'good',
   `process.on('message', message => {
      if (message.type === 'link') process.send({ type: 'link', url: 'http://minion.localhost:1/pair#code=x' });
-     if (message.type === 'working') process.send({ type: 'working', agents: 3 });
+     if (message.type === 'working') process.send({ type: 'working', now: { own: 3, others: ['PC'] } });
      if (message.type === 'stop') process.exit(0);
      if (message.type !== 'link') return;
    });
@@ -29,7 +29,8 @@ const page = { address: 'http://localhost:1/', title: 'Shop', text: '', errors: 
 const onLook = vi.fn(async () => page);
 const seen = { sheets: [], isLabelled: true, everyMs: 33, untilMs: 5 };
 const onWatch = vi.fn(async () => seen);
-const start = (entry: string, onCrash = vi.fn()) => startDaemon({ node: process.execPath, entry, env: process.env, onCrash, onLook, onWatch, stopTimeoutMs: 2_000 });
+const onNewer = vi.fn();
+const start = (entry: string, onCrash = vi.fn()) => startDaemon({ node: process.execPath, entry, env: process.env, onCrash, onLook, onWatch, onNewer, stopTimeoutMs: 2_000 });
 
 describe('startDaemon', () => {
   it('asks for links and working agents, and stops it without calling that a crash', async () => {
@@ -38,10 +39,17 @@ describe('startDaemon', () => {
 
     expect(daemon.port).toBe(4400);
     expect(await daemon.newLink()).toBe('http://minion.localhost:1/pair#code=x');
-    expect(await daemon.workingAgents()).toBe(3);
+    expect(await daemon.working()).toEqual({ own: 3, others: ['PC'] });
     await daemon.stop();
-    await expect(daemon.workingAgents()).rejects.toThrow('not running');
+    await expect(daemon.working()).rejects.toThrow('not running');
     expect(onCrash).not.toHaveBeenCalled();
+  });
+
+  it('passes on that a linked computer has a newer version', async () => {
+    const entry = standIn('newer', `process.on('message', () => process.exit(0)); process.send({ type: 'newer', version: '9.9.9' }); process.send({ type: 'ready', port: 4400 });`);
+    const daemon = await start(entry);
+    expect(onNewer).toHaveBeenCalledExactlyOnceWith('9.9.9');
+    await daemon.stop();
   });
 
   it('looks at a page for an agent, and takes that for no sign that it is ready', async () => {
@@ -97,7 +105,7 @@ describe('startDaemon', () => {
 
   it('ends one that ignores the request to stop', async () => {
     const entry = standIn('deaf', `process.send({ type: 'ready', port: 1 }); setInterval(() => {}, 1000); process.on('message', () => {});`);
-    const daemon = await startDaemon({ node: process.execPath, entry, env: process.env, onCrash: vi.fn(), onLook, onWatch, stopTimeoutMs: 100 });
+    const daemon = await startDaemon({ node: process.execPath, entry, env: process.env, onCrash: vi.fn(), onLook, onWatch, onNewer, stopTimeoutMs: 100 });
 
     await daemon.stop();
   });

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import type { DaemonFailure, FromDaemon, LookedPage, ToDaemon, VideoLook, VideoSeen } from '@orc/contracts';
+import type { DaemonFailure, FromDaemon, LookedPage, ToDaemon, VideoLook, VideoSeen, WorkingNow } from '@orc/contracts';
 import type { Look } from './look.ts';
 
 /** Ending the running turns takes a moment. After this the daemon is ended the hard way. */
@@ -22,8 +22,8 @@ export interface Daemon {
   port: number;
   /** A new one-time link to the page on this computer. */
   newLink(): Promise<string>;
-  /** How many agents are in a turn. Rejects when it doesn't answer. */
-  workingAgents(): Promise<number>;
+  /** What runs there right now. Rejects when it doesn't answer. */
+  working(): Promise<WorkingNow>;
   stop(): Promise<void>;
 }
 
@@ -38,10 +38,12 @@ export interface DaemonStart {
   onLook(wanted: Look): Promise<LookedPage | { problem: string }>;
   /** An agent wants to see more of a video. */
   onWatch(wanted: VideoLook): Promise<VideoSeen | { problem: string }>;
+  /** A linked computer says that it has this newer version. */
+  onNewer(version: string): void;
   stopTimeoutMs?: number;
 }
 
-export const startDaemon = ({ node, entry, env, onCrash, onLook, onWatch, stopTimeoutMs = STOP_TIMEOUT_MS }: DaemonStart): Promise<Daemon> =>
+export const startDaemon = ({ node, entry, env, onCrash, onLook, onWatch, onNewer, stopTimeoutMs = STOP_TIMEOUT_MS }: DaemonStart): Promise<Daemon> =>
   new Promise((resolve, reject) => {
     const child = spawn(node, [entry], { env, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true });
     let errors = '';
@@ -49,7 +51,7 @@ export const startDaemon = ({ node, entry, env, onCrash, onLook, onWatch, stopTi
 
     let state: 'starting' | 'running' | 'stopping' | 'ended' = 'starting';
     const waiting: ((url: string) => void)[] = [];
-    const counting: ((agents: number) => void)[] = [];
+    const counting: ((now: WorkingNow) => void)[] = [];
     const ended = new Promise<void>(done => child.once('close', () => done()));
     const send = (message: ToDaemon) => child.connected && child.send(message);
 
@@ -70,13 +72,13 @@ export const startDaemon = ({ node, entry, env, onCrash, onLook, onWatch, stopTi
           waiting.push(answer);
           send({ type: 'link' });
         }),
-      workingAgents: () =>
+      working: () =>
         new Promise((answer, refuse) => {
           if (state !== 'running') return refuse(new DaemonError('other', 'It is not running'));
           const tooSlow = setTimeout(() => refuse(new DaemonError('other', 'It did not answer')), ANSWER_TIMEOUT_MS);
-          counting.push(agents => {
+          counting.push(now => {
             clearTimeout(tooSlow);
-            answer(agents);
+            answer(now);
           });
           send({ type: 'working' });
         }),
@@ -94,7 +96,8 @@ export const startDaemon = ({ node, entry, env, onCrash, onLook, onWatch, stopTi
       const answer = message as FromDaemon;
       if (answer.type === 'failed') return fail(new DaemonError(answer.reason, answer.message));
       if (answer.type === 'link') return waiting.shift()?.(answer.url);
-      if (answer.type === 'working') return counting.shift()?.(answer.agents);
+      if (answer.type === 'working') return counting.shift()?.(answer.now);
+      if (answer.type === 'newer') return onNewer(answer.version);
       if (answer.type === 'look') {
         const { id, ...wanted } = answer;
         return void onLook(wanted).then(page => send({ type: 'looked', id, page }));

@@ -6,6 +6,7 @@ import { Button } from 'components/ui/Button';
 import { Spinner } from 'components/ui/Spinner';
 import { TextField } from 'components/ui/TextField';
 import { useNow } from 'hooks/useNow';
+import { useSystem } from 'hooks/useSystem';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatCountdown } from 'utils/dateFormat';
@@ -108,6 +109,7 @@ function NumberForm({ name, busy, onNumber, onReject }: { name: string; busy: bo
 /** Links one more computer: a code on one of the two, the same number on both, and a yes on both. */
 export function Linking({ machines }: Linking.Props) {
   const { t } = useTranslation();
+  const isMac = useSystem()?.system === 'macos';
   const linking = useLinking();
   const { pairing, busy } = linking;
   const [isJoining, setIsJoining] = React.useState(false);
@@ -145,6 +147,7 @@ export function Linking({ machines }: Linking.Props) {
 
   const problemText = () => {
     if (step?.state !== 'failed') return null;
+    if (step.problem === 'unreachable' && isMac) return `${t('linked.add.problem.unreachable')} ${t('linked.add.join.none_mac', { app: APP_NAME })}`;
     if (step.problem !== 'version') return t(`linked.add.problem.${step.problem}`);
     return step.versions ? t('linked.add.problem.version', step.versions) : t('linked.add.problem.version_plain');
   };

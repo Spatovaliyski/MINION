@@ -33,7 +33,7 @@ import { mergeYesSchema } from './away.ts';
 import { branchFactsSchema, taskConflictSchema } from './branch.ts';
 import { brainStatusSchema } from './brain.ts';
 import { reviewFlagSchema } from './gates.ts';
-import { projectHelperSchema, projectMainSchema, projectPlaceSchema } from './link.ts';
+import { machineSystemSchema, projectHelperSchema, projectMainSchema, projectPlaceSchema } from './link.ts';
 import { installableSchema, packageSchema } from './installing.ts';
 import { handoffSchema } from './handoff.ts';
 import { modelInfoSchema, turnSetupSchema } from './models.ts';
@@ -502,6 +502,8 @@ export type ProjectSnapshot = z.infer<typeof projectSnapshotSchema>;
 const slotUse = z.object({ total: z.number().int(), inUse: z.number().int() });
 export const systemViewSchema = z.object({
   computerName: z.string(),
+  /** For texts that are only true on one of them. */
+  system: machineSystemSchema,
   version: z.string(),
   cpuPct: z.number(),
   ramTotal: z.number(),

@@ -5,7 +5,7 @@ import { localDaemon } from './localDaemon.ts';
 const fakeDaemon = () => {
   let finish = () => {};
   const stopped = new Promise<void>(resolve => (finish = resolve));
-  const daemon: Daemon = { port: 1, newLink: async () => '', workingAgents: async () => 2, stop: vi.fn(() => stopped) };
+  const daemon: Daemon = { port: 1, newLink: async () => '', working: async () => ({ own: 2, others: [] }), stop: vi.fn(() => stopped) };
   return { daemon, finish: () => finish() };
 };
 
@@ -53,9 +53,9 @@ describe('localDaemon', () => {
   it('counts the working agents only while there is a daemon', async () => {
     const local = localDaemon(async () => fakeDaemon().daemon, vi.fn());
 
-    expect(await local.workingAgents()).toBe(0);
+    expect(await local.working()).toEqual({ own: 0, others: [] });
     await local.get();
-    expect(await local.workingAgents()).toBe(2);
+    expect(await local.working()).toEqual({ own: 2, others: [] });
   });
 
   it('tries again after a failed start', async () => {

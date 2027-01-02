@@ -30,7 +30,7 @@ await serveParent(
   parent,
   () => {
     const config = { ...readConfig([], process.env)!, open: 'none' as const };
-    return startApp(config, { platform: createPlatform(config.dataDir ? { dataDir: config.dataDir } : {}), looking: lookThrough(parent), watching: watchThrough(parent) });
+    return startApp(config, { platform: createPlatform(config.dataDir ? { dataDir: config.dataDir } : {}), looking: lookThrough(parent), watching: watchThrough(parent), onNewer: version => parent.send({ type: 'newer', version }) });
   },
   code => process.exit(code),
 );

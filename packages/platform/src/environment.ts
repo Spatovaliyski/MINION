@@ -27,6 +27,12 @@ const macosFolders = (home: string) => ['/opt/homebrew/bin', '/usr/local/bin', p
 /** What lets Git sign in as the owner does in a terminal. Agents never get these: they could push with them. */
 const SIGN_IN = ['SSH_AUTH_SOCK', 'SSH_AGENT_PID', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_SSH_VARIANT'];
 
+/**
+ * What the owner's shell is asked for: all that is passed on below, except for what every program on a Mac has from the system.
+ * Nothing else of the shell is read.
+ */
+export const SHELL_NAMES: readonly string[] = ['PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', ...NETWORK, ...NETWORK.map(name => name.toLowerCase()), ...TOOLCHAINS];
+
 /** `base` is only ever filtered by name, so a new secret in it can't slip through. `folders` go to the end of PATH. */
 export const buildEnv = (os: Os, base: NodeJS.ProcessEnv, extra: Record<string, string> = {}, { signIn = false, folders: more = [] }: { signIn?: boolean; folders?: readonly string[] } = {}): Record<string, string> => {
   // Windows ignores the case of names, and two spellings of one name would make the result unpredictable.

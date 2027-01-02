@@ -1,4 +1,4 @@
-import type { Id, MachineView } from '@orc/contracts';
+import { APP_NAME, type Id, type MachineView } from '@orc/contracts';
 import { Group } from 'components/Group';
 import { Row } from 'components/Row';
 import { StatusMark } from 'components/StatusMark';
@@ -181,6 +181,7 @@ function Machine({ machine, load, isLocal, onLend, onUnlink }: { machine: Machin
         )}
       </Row>
       {isOnline && load && <Load name={name} load={load} />}
+      {state === 'offline' && system?.system === 'macos' && <p className={shared.text}>{t('linked.list.offline_mac', { app: APP_NAME })}</p>}
       {state === 'version_mismatch' && (
         <p className={shared.warning}>{system ? t('linked.list.mismatch', { there: version, here: system.version }) : t('linked.list.mismatch_plain')}</p>
       )}

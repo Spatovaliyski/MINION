@@ -30,6 +30,8 @@ public static class OrcHelper {
   }
   [StructLayout(LayoutKind.Sequential)]
   struct Basic { public IntPtr exitStatus, peb, affinity, priority, pid, parent; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct Power { public byte mains, battery, percent, saver; public uint left, full; }
 
   [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW")] static extern bool First(IntPtr snapshot, ref Entry entry);
@@ -43,6 +45,7 @@ public static class OrcHelper {
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr process, uint code);
   [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
   [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint state);
+  [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(ref Power power);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetLogicalProcessorInformationEx(int kind, IntPtr buffer, ref uint length);
 
   const uint LIMITED = 0x1000, READ = 0x0410, TERMINATE = 0x0001, SYNCHRONIZE = 0x00100000;
@@ -126,7 +129,10 @@ public static class OrcHelper {
   }
 
   // ES_CONTINUOUS, with ES_SYSTEM_REQUIRED while awake. It belongs to this thread and ends with it.
-  static string Awake(bool on) {
+  // Only a clear 0 means the battery: a PC without one says 1, and some say that they don't know.
+  static string Awake(string when) {
+    Power power = new Power();
+    bool on = when == "on" || (when == "mains" && !(GetSystemPowerStatus(ref power) && power.mains == 0));
     if (SetThreadExecutionState(on ? 0x80000001 : 0x80000000) == 0) throw new Exception("keep-awake was refused");
     return "";
   }
@@ -152,7 +158,7 @@ public static class OrcHelper {
       try {
         if (parts[1] == "snapshot") answer = "ok " + Snapshot();
         else if (parts[1] == "kill") answer = "ok " + Kill(parts[2]);
-        else if (parts[1] == "awake") answer = "ok " + Awake(parts[2] == "on");
+        else if (parts[1] == "awake") answer = "ok " + Awake(parts[2]);
         else if (parts[1] == "cores") answer = "ok " + Cores();
         else answer = "error unknown request";
       } catch (Exception e) { answer = "error " + e.Message.Replace('\\r', ' ').Replace('\\n', ' '); }

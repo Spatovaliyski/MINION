@@ -326,6 +326,7 @@ export const approval = (o: Partial<ApprovalView> = {}): ApprovalView => ({
 
 export const system = (o: Partial<SystemView> = {}): SystemView => ({
   computerName: 'LYCCE',
+  system: 'windows',
   version: '0.1.0',
   cpuPct: 5,
   ramTotal: 64 * 1024 ** 3,

@@ -1,7 +1,8 @@
-import { linkAddressSchema } from '@orc/contracts';
+import { APP_NAME, linkAddressSchema } from '@orc/contracts';
 import { Button } from 'components/ui/Button';
 import { Spinner } from 'components/ui/Spinner';
 import { TextField } from 'components/ui/TextField';
+import { useSystem } from 'hooks/useSystem';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import choices from 'routes/ProjectSettings/components/shared.scss';
@@ -15,6 +16,8 @@ import cssClasses from './JoinForm.scss';
  */
 export function JoinForm({ address, code, busy, onAddress, onCode, onSubmit, onCancel }: JoinForm.Props) {
   const { t } = useTranslation();
+  // Asks the owner once whether a program may use the home network, and after a no it finds nothing and says nothing.
+  const isMac = useSystem()?.system === 'macos';
   const { found, looking, look } = useFinding();
   // An address that is there already was typed, or picked from an earlier search.
   const [isTyping, setIsTyping] = React.useState(address !== '');
@@ -48,7 +51,12 @@ export function JoinForm({ address, code, busy, onAddress, onCode, onSubmit, onC
               {t('linked.add.join.looking')}
             </p>
           ) : (
-            found.length === 0 && <p>{t('linked.add.join.none')}</p>
+            found.length === 0 && (
+              <p>
+                {t('linked.add.join.none')}
+                {isMac && ` ${t('linked.add.join.none_mac', { app: APP_NAME })}`}
+              </p>
+            )
           )}
           {hasSameNames && <p className={choices.warn}>{t('linked.add.join.same_name')}</p>}
         </div>

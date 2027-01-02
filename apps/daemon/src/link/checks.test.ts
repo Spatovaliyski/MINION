@@ -20,12 +20,18 @@ describe('the checks of a project that a helper shares', () => {
     await eventually('the gate to run there', async () => notes.beats() > 0);
     expect(ran()).toEqual(['typecheck Mac']);
     expect(mac.isAwake()).toBe(true);
+    expect([mac.app.working(), pc.app.working()]).toEqual([{ own: 0, others: ['PC'] }, { own: 0, others: [] }]);
     expect((await pc.machine(mac)).running).toEqual({ there: 1, here: 0 });
     expect(pc.app.store.read.gateRuns({ taskId: id }).filter(run => run.status === 'running')).toMatchObject([{ gate: 'typecheck', machineId: macId, sha: headSha }]);
+    notes.hold('test');
     notes.letGo('typecheck');
+    await eventually('the gate to run here', async () => notes.beats('test') > 0);
+    expect(pc.app.working()).toEqual({ own: 1, others: [] });
+    notes.letGo('test');
 
     await inState(pc, id, 'review');
     expect(ran()).toEqual(['typecheck Mac', 'boundaries Mac', 'test PC']);
+    expect(pc.app.working()).toEqual({ own: 0, others: [] });
     expect(runsOf(pc, id)).toEqual(['verify checkout and setup passed there', 'verify typecheck passed there', 'verify boundaries passed there', 'verify checkout and setup passed here', 'verify test passed here']);
     const run = pc.app.store.read.gateRuns({ taskId: id }).find(({ gate }) => gate === 'typecheck')!;
     expect(run.endedAt! - run.startedAt).toBeGreaterThan(0);

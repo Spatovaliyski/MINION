@@ -85,6 +85,34 @@ describe('a link', () => {
     expect((await mac.state()).machines.map(({ state }) => state)).toEqual(['connected', 'unlinked']);
   });
 
+  it('stays awake on mains power while it lends to a connected computer, and only then', async () => {
+    const [pc, mac] = await two();
+    await pair(pc, mac);
+    expect(mac.isWaitingAwake()).toBe(false);
+    const lendTo = async (mode: Lending['mode']) => mac.browser.call('setLending', { params: { id: await pc.id() }, body: { lending: { ...DEFAULT_LENDING, mode } } });
+    const keepAwake = (on: boolean) => mac.browser.call('updateSettings', { body: { keepAwake: on } });
+    const isSoon = (isAwake: boolean) => eventually(`the Mac ${isAwake ? 'to stay awake' : 'to sleep'}`, async () => mac.isWaitingAwake() === isAwake);
+
+    await lendTo('checks');
+    await isSoon(true);
+    // Nothing runs, so it isn't kept awake on its battery.
+    expect([mac.isAwake(), pc.isAwake(), pc.isWaitingAwake()]).toEqual([false, false, false]);
+    await keepAwake(false);
+    await isSoon(false);
+    await keepAwake(true);
+    await isSoon(true);
+    await pc.stop();
+    await isSoon(false);
+    await pc.restart();
+    await isSoon(true);
+    await lendTo('off');
+    await isSoon(false);
+    await lendTo('checks');
+    await isSoon(true);
+    await mac.browser.call('turnOffLink');
+    await isSoon(false);
+  });
+
   it('only greets a computer with another version, and names both', async () => {
     const [pc, mac] = await two();
     await pair(pc, mac);
@@ -93,6 +121,8 @@ describe('a link', () => {
     await eventually('the versions to differ', async () => (await stateOf(pc, mac)) === 'version_mismatch' && (await stateOf(mac, pc)) === 'version_mismatch');
     expect(await pc.machine(mac)).toMatchObject({ version: '0.3.1' });
     expect(pc.log.join('\n')).toContain(`same version of MINION: "Mac" has 0.3.1, this one has ${VERSION}`);
+    expect(new Set(mac.newer)).toEqual(new Set([VERSION]));
+    expect(pc.newer).toEqual([]);
     delete mac.options.version;
     await mac.restart();
     await connected(pc, mac);

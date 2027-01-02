@@ -41,8 +41,12 @@ export interface Computer {
   options: LinkOptions;
   /** What Git says its version is, in place of the real one. */
   git: { version: string | null };
-  /** Whether it keeps itself from sleeping. */
+  /** Whether it keeps itself from sleeping because something runs. */
   isAwake(): boolean;
+  /** The same, but only on mains power, because something could come. */
+  isWaitingAwake(): boolean;
+  /** Each newer version that it has heard of. */
+  newer: string[];
   state(): Promise<LinkState>;
   /** The fingerprint is the id of a computer for the others. */
   id(): Promise<Id>;
@@ -76,14 +80,16 @@ export const startComputer = async (name: string, link: LinkOptions = {}, { isOn
     timing: { ...QUICK, ...link.timing },
   };
   let isStopped = false;
-  let awake = 0;
-  const keepAwake = () => {
-    awake++;
-    return () => void awake--;
+  const awake = { on: 0, mains: 0 };
+  const keepAwake: Platform['keepAwake'] = ({ onlyOnMains = false } = {}) => {
+    const kind = onlyOnMains ? 'mains' : 'on';
+    awake[kind]++;
+    return () => void awake[kind]--;
   };
+  const newer: string[] = [];
   const scripts: FakeScript[] = [];
   const git: Computer['git'] = { version: null };
-  const computer = { git, name, dataDir, log, clock, scripts, options, isAwake: () => awake > 0 } as Computer;
+  const computer = { git, name, dataDir, log, clock, scripts, options, newer, isAwake: () => awake.on > 0, isWaitingAwake: () => awake.mains > 0 } as Computer;
   const start = async () => {
     const real = testPlatform(dataDir);
     const findProgram: Platform['findProgram'] = async (program, override) => {
@@ -95,7 +101,7 @@ export const startComputer = async (name: string, link: LinkOptions = {}, { isOn
     computer.fakes = { claude: fake('claude'), codex: fake('codex') };
     computer.app = await startApp(
       { port: 0, webPort: null, dataDir, demo: false, open: 'none', webDist: path.join(dir, 'dist') },
-      { platform, providers: () => computer.fakes, log: write, clock: () => Date.now() + clock.offset, link: options },
+      { platform, providers: () => computer.fakes, log: write, clock: () => Date.now() + clock.offset, onNewer: version => void newer.push(version), link: options },
     );
     computer.browser = await pairLocal(computer.app);
   };

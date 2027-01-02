@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { APP_NAME, APP_REPOSITORY } from '@orc/contracts';
-import { app, autoUpdater as systemUpdater, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, session, shell, Tray, WebContentsView, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron';
+import { app, autoUpdater as systemUpdater, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, session, shell, Tray, WebContentsView, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { isWebLink, isWithin, parseAddress } from './address.ts';
 import { readChoice, writeChoice, type Choice } from './choice.ts';
@@ -15,8 +15,9 @@ import { createNotices } from './notices.ts';
 import { createPageMenu, type Question } from './pageMenu.ts';
 import { createPreview, type Preview } from './preview.ts';
 import { previewAddresses } from './previewAddresses.ts';
+import { createQuitQuestion } from './quitQuestion.ts';
+import { createQuitting, isAnyoneWorking } from './quitting.ts';
 import { createRetry } from './retry.ts';
-import { shellPath } from './shellPath.ts';
 import { texts } from './texts.ts';
 import { keepsRoom, overlayOf, titleBarOf } from './titleBar.ts';
 import { hasUnsaved } from './unsaved.ts';
@@ -54,6 +55,8 @@ let tray: Tray | null = null;
 let preview: Preview | null = null;
 /** Null unpackaged, where there is nothing an installer could replace. */
 let updates: Updates | null = null;
+/** Kept, because Electron drops the press of a notification that nobody holds. */
+let updateNotice: Notification | null = null;
 let choice: Choice | null = null;
 /** The owner never chose this computer: the first start just began here. */
 let isByDefault = false;
@@ -74,8 +77,10 @@ let isReplacing = false;
 app.commandLine.appendSwitch('disable-features', OWN_PROCESS_FRAMES);
 const look = createLook({ BrowserWindow, session });
 const watch = createWatch({ BrowserWindow, session });
+/** An app opened from the Finder has a very short PATH, so the daemon has to ask the owner's shell. */
+const daemonEnv = (): NodeJS.ProcessEnv => (isMac() && app.isPackaged ? { ...process.env, ORC_ASK_SHELL: '1' } : process.env);
 const local = localDaemon(
-  onCrash => startDaemon({ node, entry, env: process.env, onCrash, onLook: wanted => look(wanted), onWatch: watch }),
+  onCrash => startDaemon({ node, entry, env: daemonEnv(), onCrash, onLook: wanted => look(wanted), onWatch: watch, onNewer: version => updates?.hear(version) }),
   details => {
     dialog.showErrorBox(texts.stoppedTitle, details);
     app.quit();
@@ -184,6 +189,8 @@ const pageWindow = (ownTitle: boolean): BrowserWindow => {
   contents.on('will-prevent-unload', event => {
     if (quitting || isReplacing || dialog.showMessageBoxSync(created, unsavedBox) === 0) event.preventDefault();
   });
+  // Windows then ends the app without asking it first.
+  created.on('query-session-end', () => quits.systemEnds());
   // Closing only hides it: the agents go on, and the tray brings the window back.
   created.on('close', event => {
     if (quitting) return;
@@ -313,7 +320,7 @@ const mayStopAgents = async (): Promise<boolean> => {
 };
 
 /** On the first start MINION runs here only because it had to begin somewhere, so there is nothing to ask about. */
-const isNothingLost = async (): Promise<boolean> => isByDefault && (await local.workingAgents().catch(() => 1)) === 0;
+const isNothingLost = async (): Promise<boolean> => isByDefault && (await local.working().then(now => !isAnyoneWorking(now), () => false));
 
 /** Changes what the window shows. The choice is kept, and the agents here stopped, only once it works. */
 const choose = async (next: Choice, startUrl?: string): Promise<string | null> => {
@@ -464,18 +471,43 @@ const askRelaunch = async (): Promise<RelaunchAnswer> => {
 
 const showCheckResult = (result: CheckResult) => {
   if ('details' in result) {
-    if (result.found === 'unpublished') void showMessage({ type: 'info', message: texts.updateUnpublished });
+    if (result.found === 'not_yet') void showMessage({ type: 'info', message: texts.updateNotYet });
+    else if (result.found === 'unpublished') void showMessage({ type: 'info', message: texts.updateUnpublished });
     else void showMessage({ type: 'warning', message: texts.updateCheckFailed, detail: result.details });
   } else if (result.found === 'update') void showMessage({ type: 'info', message: texts.updateFound(result.version), detail: texts.updateFoundDetail });
   else void showMessage({ type: 'info', message: texts.updateNone(result.version) });
 };
+
+const askQuit = createQuitQuestion<BrowserWindow>({
+  showMessageBox: (parent, options) => dialog.showMessageBox(parent, options),
+  // As `show` does it: a page that didn't load is nothing to look at.
+  current: () => connectWindow ?? (window && (isLoaded || window.isVisible()) ? window : null),
+  bringUp,
+  open: () => {
+    const created = new BrowserWindow({ width: 520, height: 360, title: APP_NAME, icon: icon(), show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? '#131315' : '#ffffff' });
+    created.removeMenu();
+    created.on('query-session-end', () => quits.systemEnds());
+    return created;
+  },
+  close: created => created.destroy(),
+});
+
+const quits = createQuitting({
+  working: local.working,
+  ask: askQuit,
+  mayLeave,
+  quit: () => {
+    quitting = true;
+    app.quit();
+  },
+});
 
 const watchForUpdates = (): Updates =>
   createUpdates({
     updater: autoUpdater,
     canInstall: !isMac() || IS_MAC_SIGNED,
     system: isMac() ? systemUpdater : null,
-    workingAgents: local.workingAgents,
+    isWorking: async () => isAnyoneWorking(await local.working()),
     ask: askRelaunch,
     mayLeave,
     tell: createCheckAnswers({ ipcMain, minion: minionPage, bringUp, showDialog: showCheckResult }),
@@ -492,6 +524,12 @@ const watchForUpdates = (): Updates =>
       app.quit();
     },
     openDownload: version => void shell.openExternal(`https://github.com/${APP_REPOSITORY}/releases/tag/v${version}`),
+    notify: (version, canInstall) => {
+      if (!Notification.isSupported()) return;
+      updateNotice = new Notification({ title: texts.updateNoticeTitle(version), body: canInstall ? texts.updateNoticeReady : texts.updateNoticeAvailable });
+      updateNotice.on('click', show);
+      updateNotice.show();
+    },
     onChange: () => {
       refreshMenus();
       passOnUpdate();
@@ -502,10 +540,6 @@ const watchForUpdates = (): Updates =>
 const minionPage = () => (window && origin && choice && isLoaded && !isBusy ? { window, origin, isRemote: choice.mode === 'remote' } : null);
 
 const start = async () => {
-  if (isMac() && app.isPackaged && process.env.SHELL) {
-    const found = await shellPath(process.env.SHELL);
-    if (found) process.env.PATH = found;
-  }
   session.defaultSession.setPermissionRequestHandler((_contents, permission, allow) => allow(ALLOWED_PERMISSIONS.has(permission)));
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => ALLOWED_PERMISSIONS.has(permission));
   choice = readChoice(choiceFile());
@@ -535,6 +569,8 @@ const start = async () => {
     quit: () => app.quit(),
     ask,
   });
+  // On a Mac this comes before the system asks the app to quit.
+  powerMonitor.on('shutdown', () => quits.systemEnds());
   // The window controls don't follow the system's theme by themselves.
   nativeTheme.on('updated', () => {
     if (window && hasOwnTitle && !isMac()) window.setTitleBarOverlay(overlayOf(nativeTheme.shouldUseDarkColors));
@@ -560,11 +596,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', event => {
     if (!quitting) {
       event.preventDefault();
-      return void mayLeave().then(may => {
-        if (!may) return;
-        quitting = true;
-        app.quit();
-      });
+      return void quits.want();
     }
     if (!local.isActive()) return;
     event.preventDefault();

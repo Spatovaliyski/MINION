@@ -383,6 +383,13 @@ it.runIf(process.platform === 'win32')('gives its Windows helper priority, so th
   expect(own.map(({ pid }) => os.getPriority(pid))).toContain(os.constants.priority.PRIORITY_HIGH);
 });
 
+it.runIf(process.platform === 'win32')('has its Windows helper keep the computer awake in each way', async () => {
+  const helper = createWindowsHelper(process.env.SystemRoot!);
+  for (const awake of ['mains', 'on', 'mains', 'off'] as const) await expect(helper.setAwake(awake)).resolves.toBeUndefined();
+  // All of that by one that still runs: a source that doesn't compile answers nothing.
+  expect(await helper.cores()).toBeGreaterThan(0);
+});
+
 it('lets Node end while it is idle, and takes its helper along', async () => {
   // As .ts, Node would look for a package.json in every folder above and warn about one without a type.
   const file = path.join(folder, 'idle.mts');

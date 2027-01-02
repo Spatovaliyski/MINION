@@ -30,6 +30,7 @@ import { emitProject, need } from '../emit.ts';
 import { homeName } from '../home/networks.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
+import { isOlder } from '../machine/setup.ts';
 import type { Elsewhere, TurnProviders } from '../places.ts';
 import { chosenFor } from '../tasks/place.ts';
 import { emitTask } from '../tasks/steps.ts';
@@ -75,6 +76,8 @@ type EventArea = EventType extends `${infer Area}.${string}` ? Area : never;
 const MATTERS: ReadonlySet<string> = new Set(['project', 'roles', 'task', 'machine', 'settings', 'handover'] satisfies EventArea[]);
 /** What can change what is lent. */
 const LENDING_MATTERS: ReadonlySet<string> = new Set(['account', 'quota', 'settings'] satisfies EventArea[]);
+
+const MACHINES: ReadonlySet<string> = new Set(['machine'] satisfies EventArea[]);
 
 /** What tests change, so that nothing touches a real network. */
 export interface LinkOptions {
@@ -123,6 +126,10 @@ export interface LinkParts {
   load: LoadsParts['measure'];
   /** How many jobs of others run here. */
   onWork(count: number): void;
+  /** Whether a computer is connected that may send work at any time. */
+  onLending(isLending: boolean): void;
+  /** A linked computer says that it has a newer version. */
+  onNewer?(version: string): void;
   /** The same each time, because other computers keep it. 0 takes any free one. */
   port: number;
   /** Where other computers listen that use the usual port. */
@@ -165,10 +172,11 @@ export const linkPortFor = (mainPort: number): number => {
  * Links this MINION with those on other computers of the owner. A linked computer is no device: it reaches no route, and all it can say is
  * the closed list `linkMessages`. Off until the owner turns it on, and then only somebody with a known key gets further than the handshake.
  */
-export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, toolsOf, kick, readConfig, busy, handoffs, review, interrupt, appFolder, limits: machineLimits, load, onWork, port: usualPort, defaultPort, version: realVersion, tailnet, options = {} }: LinkParts): Link => {
+export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, toolsOf, kick, readConfig, busy, handoffs, review, interrupt, appFolder, limits: machineLimits, load, onWork, onLending, onNewer, port: usualPort, defaultPort, version: realVersion, tailnet, options = {} }: LinkParts): Link => {
   const { store, clock, log, dataDir, platform } = core;
   const { port = usualPort, bind = '0.0.0.0', version = realVersion } = options;
-  const name = machineNameOf(options.name ?? platform.computerName());
+  /** The name is asked for once, at the start: it is part of what both sides prove to each other while they pair. */
+  const about = { name: machineNameOf(options.name ?? ''), version, system: platform.system };
   /** Of this run of the program. Never sent: each linked computer hears only what was made from it for that one. */
   const secret = randomBytes(32);
   const folder = path.join(dataDir, 'link');
@@ -196,7 +204,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     return [...(networkName === null || own.length === 0 ? [] : [networkName]), ...own].map(address => `${address}:${door.port()}`);
   };
   const hello = (pin: string) =>
-    linkMessage('hello', { version, name, system: platform.system, addresses: addresses().slice(0, 20), instance: createHmac('sha256', secret).update(pin).digest('hex').slice(0, 32) });
+    linkMessage('hello', { ...about, addresses: addresses().slice(0, 20), instance: createHmac('sha256', secret).update(pin).digest('hex').slice(0, 32) });
 
   // What the page sees -----------------------------------------------------
 
@@ -276,6 +284,9 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     onWork(store.read.openRemoteJobs({ direction: 'in' }).length);
   };
 
+  /** Work can come at any time then, so this computer must not fall asleep. */
+  const tellLending = (): void => onLending(store.read.machines().some(({ id, revokedAt, lending }) => revokedAt === null && lending.mode !== 'off' && sessions.state(id) === 'connected'));
+
   // Coming and going --------------------------------------------------------
 
   /** Deletes what is here of the projects of computers that are no longer linked. What is still in use goes at the next start. */
@@ -342,6 +353,8 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
         handover.cut(id);
       }
       store.tx(w => emitMachine(w, id));
+      const there = store.read.machine(id)?.version;
+      if (there !== undefined && sessions.state(id) === 'version_mismatch' && isOlder(version, there)) onNewer?.(there);
     },
     onReady: id => {
       // What was said on the connection before is lost.
@@ -445,7 +458,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
   const pairing = createPairing({
     core,
     identity: identities.own,
-    about: { name, version, system: platform.system },
+    about,
     dial: (...target) => door.dial(...target),
     addresses,
     hello,
@@ -556,6 +569,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     offers.clear();
     loads.stop();
     await sessions.stop();
+    tellLending();
     await door.close();
   };
   const save = (link: boolean): void =>
@@ -634,7 +648,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
       needOn();
       await reach.refresh();
       const view = pairing.create();
-      finder.show({ name, port: door.port() });
+      finder.show({ name: about.name, port: door.port() });
       return view;
     },
     joinLink: async ({ body: { address, code } }) => {
@@ -716,6 +730,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     start: () =>
       inTurn(async () => {
         handover.recover();
+        if (options.name === undefined) about.name = machineNameOf(await platform.computerName());
         networkName = options.networkName === undefined ? homeName(await platform.localName()) : options.networkName;
         await tidy();
         checks.start();
@@ -725,6 +740,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
         unsubscribe = store.subscribe(events => {
           const isAbout = (areas: ReadonlySet<string>): boolean => events.some(({ type }) => areas.has(type.split('.')[0]!));
           if (isAbout(LENDING_MATTERS)) offerAll();
+          if (isAbout(MACHINES)) tellLending();
           if (!isAbout(MATTERS)) return;
           jobs.look();
           mains.tell();

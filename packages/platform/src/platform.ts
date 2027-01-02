@@ -1,10 +1,10 @@
-import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { APP_NAME, DATA_FOLDER, OrcError, type CommandResult, type Managed, type Platform, type ProcessChange, type Processor, type ProcOwner, type ProcRef, type SpawnOptions } from '@orc/contracts';
 import { createAgentInstaller } from './agentInstaller.ts';
 import { AGENT_PACKAGES } from './agentPackages.ts';
+import { createKeepAwake } from './awake.ts';
 import { launch, macosTerminalCommand, openUrlCommand, terminalScript, windowsTerminalCommand } from './desktop.ts';
 import { buildEnv, envValue, type Os } from './environment.ts';
 import { privateDir, removeDir } from './folders.ts';
@@ -12,6 +12,7 @@ import { neverStarted, startManaged } from './managed.ts';
 import { macosTable, stopTrees, treesIn, windowsTable } from './processTable.ts';
 import { isRootOnly, type TreeRoot } from './processTree.ts';
 import { createOpener, ownerEnv } from './opening.ts';
+import { createOwnerShell, withSecondTry } from './ownerShell.ts';
 import { findShell, shellEnv, startPty } from './pty.ts';
 import { createProgramFinder, ownGitFolder, ownVersions } from './programs.ts';
 import { createCpuMeter, diskSpace, freeMemory, macosCores } from './resources.ts';
@@ -23,6 +24,8 @@ export interface PlatformOptions {
 }
 
 const DEFAULT_MAX_BYTES = 16 * 1024 * 1024;
+/** The page asks for the name every few seconds, and it can be changed while this runs. */
+const NAME_MS = 60_000;
 
 const thisSystem = (): Os => {
   if (process.platform === 'win32') return 'windows';
@@ -195,40 +198,58 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
     run: (exe, args, { cwd, extraEnv, timeoutMs }) => exec(exe, args, { cwd, env: minimalEnv(extraEnv), timeoutMs }),
   });
 
-  let awakeUsers = 0;
-  let caffeinate: ReturnType<typeof spawn> | null = null;
-  const setAwake = (on: boolean) => {
-    const failed = (error: Error) => process.emitWarning(`Could not ${on ? 'keep the computer awake' : 'let the computer sleep again'}: ${error.message}`);
-    if (helper) {
-      helper.setAwake(on).catch(failed);
-    } else if (on) {
-      // -w ends it together with this process, however that ends.
-      caffeinate = spawn('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' });
-      caffeinate.on('error', failed);
-      caffeinate.unref();
-    } else {
-      caffeinate?.kill();
-      caffeinate = null;
-    }
+  const keepAwake = createKeepAwake({
+    helper,
+    onProblem: (awake, error) => process.emitWarning(`Could not ${awake === 'off' ? 'let the computer sleep again' : 'keep the computer awake'}: ${error.message}`),
+  });
+
+  const ownerShell = createOwnerShell({
+    env: process.env,
+    ask: windows
+      ? null
+      : // -i, because many installers write only to the file that is read for a terminal.
+        (line, timeoutMs) => exec(findShell({ system, env: process.env, systemRoot }).exe, ['-ilc', line], { cwd: os.homedir(), env: ownerEnv(process.env), timeoutMs }),
+  });
+
+  /** One of the names that a Mac has: `ComputerName` is what its owner wrote, `LocalHostName` what is left of that in a network. */
+  const macName = async (kind: 'ComputerName' | 'LocalHostName'): Promise<string | null> => {
+    const { code, stdout } = await exec('/usr/sbin/scutil', ['--get', kind], { cwd: os.homedir(), env: minimalEnv(), timeoutMs: 5000 });
+    return code === 0 && stdout.trim() !== '' ? stdout.trim() : null;
   };
+  let named: { at: number; name: Promise<string> } | null = null;
 
   return {
     dataDir: () => dataDir,
     system,
     claudeSandbox: system === 'macos',
-    computerName: () => os.hostname().replace(/\.local$/, ''),
+    computerName: () => {
+      if (!named || performance.now() - named.at > NAME_MS) {
+        // The host name of a Mac can come from the router.
+        const given = windows ? Promise.resolve(null) : macName('ComputerName');
+        named = { at: performance.now(), name: given.then(name => name ?? os.hostname().replace(/\.local$/, '')) };
+      }
+      return named.name;
+    },
     localName: async () => {
       if (windows) return os.hostname();
       // macOS announces a name of its own, while the host name can come from the router.
-      const { code, stdout } = await exec('/usr/sbin/scutil', ['--get', 'LocalHostName'], { cwd: os.homedir(), env: minimalEnv(), timeoutMs: 5000 });
-      return code === 0 && stdout.trim() !== '' ? stdout.trim() : os.hostname();
+      return (await macName('LocalHostName')) ?? os.hostname();
     },
     findProgram,
     ...createAgentInstaller({ system, systemRoot, dir: programsDir, packages: AGENT_PACKAGES, exec, minimalEnv, findProgram }),
     minimalEnv,
+    followShell: ownerShell.follow,
     spawn: (exe, args, spawnOptions) => start(exe, args, spawnOptions),
     shell: (line, spawnOptions) => {
-      if (!windows) return start('/bin/sh', ['-c', line], spawnOptions);
+      if (!windows) {
+        const run = (env: Record<string, string>) => start('/bin/sh', ['-c', line], { ...spawnOptions, env });
+        const { owner, env } = spawnOptions;
+        if (owner?.kind !== 'setup' && owner?.kind !== 'gate') return run(env);
+        return withSecondTry(run(env), async () => {
+          const newer = await ownerShell.newer(env, minimalEnv);
+          return newer && run(newer);
+        });
+      }
       // cmd.exe silently ignores everything after the first line, so a gate would pass without its tests.
       if (/[\r\n]/.test(line.trim())) return neverStarted('On Windows a command must be one line. Join several with &&.');
       return (
@@ -271,14 +292,6 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
       // The database has no kind of its own for it, and only how it ends depends on the kind: with its whole tree.
       return startPty({ ...options, system, shell: findShell({ system, env: process.env, systemRoot }), env: shellEnv(system, process.env), killTree, ...recorder({ kind: 'setup' }) });
     },
-    keepAwake: () => {
-      if (awakeUsers++ === 0) setAwake(true);
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
-        if (--awakeUsers === 0) setAwake(false);
-      };
-    },
+    keepAwake,
   };
 };
