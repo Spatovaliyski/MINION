@@ -25,6 +25,7 @@ import {
   machineNameSchema,
   machineViewSchema,
   MAX_SHARED_NAME,
+  MAX_SHARED_TASK_TITLE,
   maySend,
   mayCall,
   plainNameOf,
@@ -125,6 +126,16 @@ describe('reading a message', () => {
     const ask = linkMessage('turn.tool', { ...job, turnId: 't', requestId: '1', name: 'save_note', args: { text: 'x'.repeat(LINK_MAX_ASK_BYTES) } });
     expect(codeOf(ask, 'helper')).toBe('too_large');
     expect(codeOf({ ...hello, more: 'x'.repeat(LINK_MAX_GREETING_BYTES) }, 'helper', false)).toBe('too_large');
+  });
+
+  it('takes the title of a task as plain text that fits, and also none', () => {
+    const offer = (title?: unknown) =>
+      codeOf({ ...linkMessage('job.offer', { ...job, projectId: 'p', mainEpoch: 1, work: { kind: 'change', taskId: 't', role: 'developer', accountKey: hex }, foreign: false, full: false }), work: { kind: 'change', taskId: 't', role: 'developer', accountKey: hex, ...(title !== undefined && { title }) } }, 'main');
+    expect([offer(), offer('<b>Build</b> it'), offer('x'.repeat(MAX_SHARED_TASK_TITLE))]).toEqual(['ok', 'ok', 'ok']);
+    for (const title of ['a\nb', 'a\u202eb', 'a\u0000b', ' ', '', 7, 'x'.repeat(MAX_SHARED_TASK_TITLE + 1)]) {
+      expect(offer(title), JSON.stringify(title)).toBe('invalid');
+      expect(offer(plainNameOf(String(title), MAX_SHARED_TASK_TITLE, 'Task'))).toBe('ok');
+    }
   });
 
   it('takes only plain text for a version, a project and a role, and the sender can make each name fit', () => {

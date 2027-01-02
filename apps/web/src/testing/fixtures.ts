@@ -10,6 +10,8 @@ import {
   type GroupUsage,
   type HandoverView,
   type HoldView,
+  type LentWork,
+  type LentWorkPage,
   type LinkState,
   type MachineLoad,
   type MachineView,
@@ -113,6 +115,36 @@ export const handover = (o: Partial<HandoverView> = {}): HandoverView => ({
   expiresAt: T0 + 600_000,
   createdAt: T0,
   updatedAt: T0,
+  ...o,
+});
+
+/** What this computer does for another one. */
+export const lentWork = (o: Partial<LentWork> = {}): LentWork => ({
+  machineId: 'm1',
+  jobId: 'j1',
+  kind: 'change',
+  givenBy: 'MacBook',
+  project: 'Shop',
+  title: 'Build the login form',
+  role: 'Full-Stack Developer',
+  account: { alias: 'Claude Work', provider: 'claude' },
+  checks: [],
+  state: 'working',
+  waitsFor: null,
+  startedAt: T0,
+  endedAt: null,
+  end: null,
+  ...o,
+});
+
+export const lentPage = (o: Partial<LentWorkPage> = {}): LentWorkPage => ({
+  work: lentWork(),
+  turn: { kind: 'turn', seq: 1, at: T0, turnId: 'turn1', state: 'running', errorKind: null, reason: null, endedAt: null },
+  steps: [],
+  firstSeq: 2,
+  isCut: false,
+  todo: null,
+  revision: 1,
   ...o,
 });
 

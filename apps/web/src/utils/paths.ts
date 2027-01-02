@@ -23,6 +23,9 @@ export const paths = {
   /** Choosing, installing and signing in to agents, on the first start or from a chat that has none. */
   start: '/start',
   newProject: '/projects/new',
+  /** What this computer does for others. */
+  work: '/work',
+  workItem: (machineId: Id, jobId: Id) => `/work/${machineId}/${jobId}`,
   /** The project's own chat: with the Manager, or with the agent that works without the team. */
   lead: (projectId: Id) => `/projects/${projectId}`,
   board: (projectId: Id) => `/projects/${projectId}/board`,

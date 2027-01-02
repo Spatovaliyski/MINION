@@ -62,12 +62,14 @@ export interface CopiesParts {
   /** The folder for everything of other computers. */
   folder: string;
   isConnected(machineId: Id): boolean;
+  /** That main no longer shares this project with this computer. */
+  onForget(machineId: Id, projectId: Id): void;
   /** Whether that main has given this project to another one since, as the new one could prove. */
   isGivenUp(read: Reader, by: Id, projectId: Id, epoch: number): boolean;
 }
 
 /** What this computer keeps of the projects of others, as a helper. Each main has a folder of its own, also for the same project. */
-export const createCopies = ({ core, git, jobs, space, folder, isConnected, isGivenUp }: CopiesParts): Copies => {
+export const createCopies = ({ core, git, jobs, space, folder, isConnected, onForget, isGivenUp }: CopiesParts): Copies => {
   const { store, clock, log, platform } = core;
   const users = new Map<string, Set<Promise<unknown>>>();
   const leaving = new Map<string, Promise<void>>();
@@ -125,6 +127,7 @@ export const createCopies = ({ core, git, jobs, space, folder, isConnected, isGi
     );
   const forget: Copies['forget'] = (machineId, projectId) => {
     endJobs(machineId, projectId);
+    onForget(machineId, projectId);
     const key = keyOf(machineId, projectId);
     const before = shares.get(key);
     return empty(machineId, projectId, () => shares.get(key) !== before);

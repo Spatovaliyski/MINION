@@ -45,6 +45,7 @@ import { createIdentities, machineIdOf } from './identity.ts';
 import { createJobs, type Jobs } from './jobs.ts';
 import { needLinkGit } from './gitVersion.ts';
 import { lendsToOthers, machineViews, offerTo } from './lending.ts';
+import { createLentWorks } from './lentWorks.ts';
 import { createLoads, type LoadsParts } from './loads.ts';
 import { createMains } from './mains.ts';
 import { createTurns, TRANSFER_TIMING, type TransferTiming } from './packs.ts';
@@ -315,6 +316,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     log('info', `The link to another computer ended: ${why}`, { machineId: id });
     forgetOffer(id);
     jobs.look();
+    lentWorks.forget({ machineId: id });
     // First, so that the other one still hears that a handover came to nothing. And before the folder of that computer goes: what was made for a
     // project that did not arrive is listed there.
     const gone = handover.unlinked(id);
@@ -371,6 +373,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     everyMs: options.loadMs ?? LINK_LOAD_MS,
   });
   const jobs = createJobs(core, sessions);
+  const lentWorks = createLentWorks(core);
   const cutJobs = (id: Id): void => {
     jobs.cut(id);
     checksHere.cut(id);
@@ -382,11 +385,11 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
   // One for each computer, but no limit in all: one that never confirms anything would keep the others waiting.
   const sending = createTurns(Infinity);
   const space = createSpace({ core, folder, ...(keepFree !== undefined && { keepFree }), ...(freeDisk && { freeDisk }) });
-  const copies = createCopies({ core, git, jobs, space, folder, isConnected: id => sessions.state(id) === 'connected', isGivenUp: (read, by, projectId, epoch) => mains.isGivenUp(read, by, projectId, epoch) });
-  const helping = createHelping({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending, idle: of => tasksHere.idle(of) });
-  const tasksHere = createTasksHere({ core, providers, sessions, jobs, copies, folderOf: helping.folderOf, mcpUrl, onChange: jobsChanged });
+  const copies = createCopies({ core, git, jobs, space, folder, isConnected: id => sessions.state(id) === 'connected', onForget: (machineId, projectId) => lentWorks.forget({ machineId, projectId }), isGivenUp: (read, by, projectId, epoch) => mains.isGivenUp(read, by, projectId, epoch) });
+  const helping = createHelping({ core, git, gates, sessions, jobs, copies, space, folder, limits, sending, idle: of => tasksHere.idle(of), onForget: lentWorks.forget });
+  const tasksHere = createTasksHere({ core, providers, sessions, jobs, copies, folderOf: helping.folderOf, shown: lentWorks, mcpUrl, onChange: jobsChanged });
   const sharing = createSharing({ core, git, gates, sessions, jobs, folder, limits, sending, graceMs });
-  const checksHere = createChecksHere({ core, git, gates, sessions, jobs, copies, helping, agents: tasksHere, limits: machineLimits, graceMs, onChange: jobsChanged });
+  const checksHere = createChecksHere({ core, git, gates, sessions, jobs, copies, helping, agents: tasksHere, shown: lentWorks, limits: machineLimits, graceMs, onChange: jobsChanged });
   const timing = { ...LINK_TIMING, ...options.timing };
   const asMain = {
     core,
@@ -466,6 +469,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
         emitMachine(w, id, 'machine.paired');
       });
       forgetOffer(id);
+      lentWorks.forget({ machineId: id });
       void sessions.cut(id, linkMessage('error', { code: 'busy' }));
       log('info', 'Linked with another computer', { machineId: id });
       door.welcome(channel.socket, pin);
@@ -582,6 +586,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     ...sharing.handlers,
     ...handover.handlers,
     ...mains.handlers,
+    ...lentWorks.handlers,
     deleteProjectCopy: async ({ params: { id, projectId } }) => {
       await copies.discard(id, projectId);
       return { ok: true };
@@ -744,6 +749,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
         await checksHere.settled();
         await tasksHere.settled();
         await helping.settled();
+        lentWorks.stop();
       }),
   };
   options.onCreated?.(link);

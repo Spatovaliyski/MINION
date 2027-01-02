@@ -45,6 +45,7 @@ export * from './phone.ts';
 export * from './home.ts';
 export * from './link.ts';
 export * from './linkMessages.ts';
+export * from './lentWork.ts';
 export * from './handover.ts';
 export * from './installing.ts';
 export * from './desktop.ts';

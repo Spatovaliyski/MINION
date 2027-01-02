@@ -16,6 +16,7 @@ import { Activity, Monitor, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { accountStatus } from 'utils/accounts';
+import { runsForOthers } from 'utils/lentWork';
 import { paths } from 'utils/paths';
 import { formatGigabytes, usedShare } from 'utils/quantity';
 import { formatReset } from 'utils/resetTime';
@@ -28,7 +29,7 @@ function Machine({ system }: { system: SystemView | null }) {
   const { t } = useTranslation();
   const { connection } = useConnection();
   const { machines } = useMachines();
-  const forOthers = machines.reduce((sum, { running }) => sum + running.here, 0);
+  const forOthers = runsForOthers(machines);
   if (!system) return <Skeleton shape="block" />;
 
   const { computerName, cpuPct, ramTotal, ramFree, diskFree, slots, resourceBlock } = system;
@@ -59,7 +60,11 @@ function Machine({ system }: { system: SystemView | null }) {
         <Activity size={14} strokeWidth={1.75} aria-hidden />
         {t('rail.slots', { inUse: slots.worker.inUse, total: slots.worker.total })}
       </div>
-      {forOthers > 0 && <div className={cssClasses.note}>{t('linked.rail.for_others', { count: forOthers })}</div>}
+      {forOthers > 0 && (
+        <Link to={paths.work} className={classnames(cssClasses.note, cssClasses['for-others'])}>
+          {t('linked.rail.for_others', { count: forOthers })}
+        </Link>
+      )}
     </div>
   );
 }

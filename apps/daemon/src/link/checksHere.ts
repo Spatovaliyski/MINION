@@ -29,6 +29,7 @@ import { cutStart } from '../tasks/text.ts';
 import { shortName, type Copies, type CopyPlace } from './copies.ts';
 import type { Helping } from './helping.ts';
 import type { JobRef, Jobs } from './jobs.ts';
+import type { LentWorks } from './lentWorks.ts';
 import { failureOf, jobFailure } from './problems.ts';
 import type { Sessions } from './sessions.ts';
 import type { TasksHere } from './tasksHere.ts';
@@ -63,6 +64,8 @@ export interface ChecksHereParts {
   copies: Copies;
   helping: Helping;
   agents: Pick<TasksHere, 'accountFor' | 'idle' | 'isBusy' | 'go' | 'cut'>;
+  /** For the page of this computer. */
+  shown: Pick<LentWorks, 'accepted' | 'checks' | 'check' | 'ended'>;
   limits(): MachineLimits;
   /** How long a main may be away. By then it has given the work up as well. */
   graceMs: Ms;
@@ -88,7 +91,7 @@ interface Running {
 
 const keyOf = ({ machineId, jobId }: JobRef): string => `${machineId}/${jobId}`;
 
-export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, helping, agents, limits, graceMs, onChange }: ChecksHereParts): ChecksHere => {
+export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, helping, agents, shown, limits, graceMs, onChange }: ChecksHereParts): ChecksHere => {
   const { store, clock, newId, log, platform } = core;
   const setUp = createPreparation({ platform, git });
   const running = new Map<string, Running>();
@@ -145,6 +148,7 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
       });
       w.updateRemoteJob(machineId, jobId, { state: 'running', lastSeq: seq });
     });
+    shown.accepted(ref, work.kind === 'check' ? null : (work.title ?? null));
     jobs.onOver(ref, () => over(ref, epoch));
     jobs.say(ref, 'job.accepted', {});
     onChange(machineId);
@@ -154,6 +158,7 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
   const over = (ref: JobRef, epoch: number): void => {
     const check = running.get(keyOf(ref));
     check?.stop.abort(new OrcError('stale', 'This work is no longer wanted'));
+    shown.ended(ref, check?.end ?? null);
     onChange(ref.machineId);
     // Only then, because the main may begin it again itself as soon as it hears this.
     void Promise.all([check?.quiet, agents.idle(ref)]).then(() => tell(ref.machineId, linkMessage('job.gone', { jobId: ref.jobId, epoch })));
@@ -183,6 +188,7 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
     }
   };
   const say = (check: Running, said: Said): void => {
+    if (said.name === 'check.gate') shown.check(check.ref, said.body.gate, said.body.status);
     check.unsure.push({ said, seq: 0 });
     sayAll(check);
   };
@@ -275,6 +281,7 @@ export const createChecksHere = ({ core, git, gates, sessions, jobs, copies, hel
     const quiet = Promise.withResolvers<void>();
     const check: Running = { ref, stop: new AbortController(), isHeard: true, unsure: [], end: null, quiet: quiet.promise };
     running.set(key, check);
+    shown.checks(ref, message.gates);
     const { signal } = check.stop;
     const work = copies
       // The copy isn't deleted before this has ended, folders included.

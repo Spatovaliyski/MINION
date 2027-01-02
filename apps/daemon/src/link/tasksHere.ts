@@ -47,6 +47,7 @@ import type { Copies } from './copies.ts';
 import type { Helping } from './helping.ts';
 import type { JobRef, Jobs } from './jobs.ts';
 import { accountKeyOf } from './lending.ts';
+import type { LentWorks } from './lentWorks.ts';
 import { createOutbox, type Outbox } from './outbox.ts';
 import type { Sessions } from './sessions.ts';
 
@@ -98,6 +99,8 @@ export interface TasksHereParts {
   jobs: Jobs;
   copies: Pick<Copies, 'use' | 'placeOf'>;
   folderOf: Helping['folderOf'];
+  /** For the page of this computer. It gets what the main gets, and never changes that. */
+  shown: Pick<LentWorks, 'started' | 'heard' | 'doing' | 'asks' | 'answered'>;
   mcpUrl(): string;
   /** What runs here for this main has changed. */
   onChange(machineId: Id): void;
@@ -126,7 +129,7 @@ interface Running {
 const keyOf = ({ machineId, jobId }: JobRef): string => `${machineId}/${jobId}`;
 const failed = (kind: Extract<DoneEvent, { outcome: 'error' }>['kind'], text: string): DoneEvent => ({ type: 'done', outcome: 'error', kind, text });
 
-export const createTasksHere = ({ core, providers, sessions, jobs, copies, folderOf, mcpUrl, onChange }: TasksHereParts): TasksHere => {
+export const createTasksHere = ({ core, providers, sessions, jobs, copies, folderOf, shown, mcpUrl, onChange }: TasksHereParts): TasksHere => {
   const { store, clock, newId, log, platform, dataDir } = core;
   const { read } = store;
   const turns = new Map<string, Running>();
@@ -152,7 +155,9 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
       log('warn', 'An event of an agent has a form that the main would refuse, so it was left out', { type: event.type });
       if (event.type !== 'done') return;
     }
-    say(turn, 'turn.event', { turnId: turn.start.turnId, event: parsed.success ? parsed.data : { type: 'done', outcome: 'error', kind: 'process', text: 'The agent ended in a way that could not be passed on' } });
+    const sent: LinkAgentEvent = parsed.success ? parsed.data : { type: 'done', outcome: 'error', kind: 'process', text: 'The agent ended in a way that could not be passed on' };
+    say(turn, 'turn.event', { turnId: turn.start.turnId, event: sent });
+    shown.heard(turn.ref, sent);
   };
   const flushTexts = (turn: Running): void => {
     clearTimeout(turn.textTimer);
@@ -189,6 +194,7 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
     }
     // A list that is held back is a sign of life as well.
     if (event.type === 'todo') turn.todo.heard(event);
+    if (event.type === 'activity') shown.doing(turn.ref, event.activity);
     // What a command prints stays on this computer.
     if (event.type === 'alive' || event.type === 'todo' || event.type === 'output' || event.type === 'activity') {
       if (performance.now() - turn.aliveAt < ALIVE_MS) return;
@@ -254,9 +260,9 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
   const ask = (turn: Running, { title, detail, signal }: ApprovalRequest): Promise<ApprovalAnswer> => {
     const over = AbortSignal.any([signal, turn.stop.signal]);
     if (over.aborted || turn.isOver) return Promise.resolve('deny');
-    const shown = redactDeep(detail);
+    const safe = redactDeep(detail);
     if (turn.asks.size >= LINK_MAX_OPEN_ASKS) return Promise.resolve({ refused: 'Too many requests are open. Wait for the answers first.' });
-    if (JSON.stringify(shown).length > MAX_ASK_CHARS) return Promise.resolve({ refused: 'It is too long for somebody to decide about it. Do it in smaller steps.' });
+    if (JSON.stringify(safe).length > MAX_ASK_CHARS) return Promise.resolve({ refused: 'It is too long for somebody to decide about it. Do it in smaller steps.' });
     flushTexts(turn);
     const askId = newId();
     const { turnId } = turn.start;
@@ -264,6 +270,7 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
       const answer = (given: ApprovalAnswer): void => {
         if (!turn.asks.delete(askId)) return;
         over.removeEventListener('abort', onGone);
+        shown.answered(turn.ref, askId);
         resolve(given);
       };
       const onGone = (): void => {
@@ -273,7 +280,9 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
       };
       turn.asks.set(askId, answer);
       over.addEventListener('abort', onGone, { once: true });
-      say(turn, 'turn.ask', { turnId, askId, title: cut(redact(title), MAX_TITLE), detail: shown });
+      const asked = cut(redact(title), MAX_TITLE);
+      shown.asks(turn.ref, askId, asked);
+      say(turn, 'turn.ask', { turnId, askId, title: asked, detail: safe });
     });
   };
 
@@ -433,6 +442,7 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
     turns.set(key, turn);
     tokens.set(turn.tokenHash, turn);
     store.tx(w => w.updateRemoteJob(machineId, jobId, { turnId: start.turnId }));
+    shown.started(ref, start.turnId);
     jobs.onOver(ref, () => {
       turn.stop.abort();
       if (turns.get(key) === turn) void turn.quiet.then(() => turns.get(key) === turn && turns.delete(key));

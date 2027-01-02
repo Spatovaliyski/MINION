@@ -26,6 +26,7 @@ import { installableSchema, installSchema } from './installing.ts';
 import { projectConfigSchema, reviewFlagSchema } from './gates.ts';
 import { GATE_TAIL_LINES, MAX_PICTURES, MAX_VIDEO_SHEETS, OWNER_TESTING_DEFAULT_MINUTES, OWNER_TESTING_MAX_MINUTES, TASK_BRIEF_MAX_CHARS, TIMELINE_PAGE_DEFAULT, TIMELINE_PAGE_MAX } from './limits.ts';
 import { handoverReviewSchema } from './handover.ts';
+import { lentWorkListSchema, lentWorkPageSchema } from './lentWork.ts';
 import {
   findingSchema,
   handoverViewSchema,
@@ -798,6 +799,17 @@ export const routes = {
     access: 'local',
     params: z.object({ id: idSchema, projectId: idSchema }),
     response: ok,
+  }),
+  /** What runs here for other computers, and what ended lately. Only to look at: nothing here changes, answers or stops it, because its main decides. */
+  listLentWork: route({ method: 'GET', path: '/api/lent-work', access: 'device', response: lentWorkListSchema }),
+  /** What its agent does. `after`: the `revision` of the last answer, to get only what is new. `not_found` once nothing of it is kept any more. */
+  getLentWork: route({
+    method: 'GET',
+    path: '/api/lent-work/:id/:jobId',
+    access: 'device',
+    params: z.object({ id: idSchema, jobId: idSchema }),
+    query: z.object({ after: queryNumber().nonnegative().default(0) }),
+    response: lentWorkPageSchema,
   }),
   /**
    * The helpers of a project, all of them, and which checks they may run. One that is left out deletes its copy.

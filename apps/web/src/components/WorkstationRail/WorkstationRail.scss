@@ -76,6 +76,20 @@
   font-size: $font-sm;
 }
 
+.for-others {
+  align-self: flex-start;
+
+  &:hover {
+    color: $color-ink;
+  }
+
+  @include touch {
+    display: flex;
+    align-items: center;
+    min-height: $touch-target;
+  }
+}
+
 .alarm {
   color: $color-danger-ink;
   font-weight: $weight-medium;

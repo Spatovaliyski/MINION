@@ -1,0 +1,69 @@
+@use 'styles/variables' as *;
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: $space-sm $space-lg;
+  padding: $space-md $space-lg;
+  border-radius: $radius-lg;
+  color: $color-ink;
+  text-decoration: none;
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  @include compact {
+    flex-wrap: wrap;
+  }
+}
+
+.about {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $text-gap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  // Beside the arrow, which stays in the first line.
+  @include compact {
+    flex-basis: calc(100% - #{$space-2xl + $space-lg});
+  }
+}
+
+.title {
+  font-weight: $weight-medium;
+}
+
+.note {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.state {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: $text-gap;
+  max-width: 50%;
+
+  @include compact {
+    flex: 1 1 100%;
+    align-items: flex-start;
+    order: 1;
+    max-width: 100%;
+  }
+}
+
+.word {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.icon {
+  flex: none;
+  color: $color-ink-muted;
+}

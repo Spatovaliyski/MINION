@@ -18,7 +18,7 @@ const all = Object.entries(routes) as [RouteName, RouteDef][];
 const namesOf = (access: RouteDef['access']) => all.filter(([, r]) => r.access === access).map(([name]) => name).sort();
 /** For the page of this computer. A linked computer can call no route at all. */
 const LINK_ROUTES = {
-  device: ['linkState', 'listHandovers'],
+  device: ['getLentWork', 'linkState', 'listHandovers', 'listLentWork'],
   local: [
     'acceptHandover', 'cancelHandover', 'cancelLinkPairing', 'chooseMain', 'confirmHandover', 'confirmLinkPairing', 'continueHere', 'createLinkPairing', 'deleteProjectCopy',
     'findMachines', 'foundMachines', 'joinLink', 'linkPairing', 'proposeHandover', 'recoverMain', 'rejectLinkPairing', 'renewLinkIdentity', 'reviewHandover', 'setLending',

@@ -26,6 +26,8 @@ export const LINK_MAX_GREETING_BYTES = 16 * 1024;
 /** Of a project and of a role, as others get them. `plainNameOf` makes an own one fit. */
 export const MAX_SHARED_NAME = 200;
 export const MAX_SHARED_TITLE = 40;
+/** Of a task, for the page of the helper. */
+export const MAX_SHARED_TASK_TITLE = 200;
 /** Of one helper for one main. */
 export const LINK_MAX_OPEN_JOBS = 16;
 
@@ -81,7 +83,14 @@ export const linkFilePathSchema = z
 /** What a helper must know of a piece of work to decide whether it lends for it. */
 export const offeredWorkSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('check') }),
-  z.strictObject({ kind: z.enum(['report', 'change']), taskId: idSchema, role: roleNameSchema, accountKey: accountKeySchema }),
+  z.strictObject({
+    kind: z.enum(['report', 'change']),
+    taskId: idSchema,
+    role: roleNameSchema,
+    accountKey: accountKeySchema,
+    /** Only so that the owner of the helper sees what runs there. Decides nothing. */
+    title: plainNameSchema(MAX_SHARED_TASK_TITLE).optional(),
+  }),
 ]);
 export type OfferedWork = z.infer<typeof offeredWorkSchema>;
 
