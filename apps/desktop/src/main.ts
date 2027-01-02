@@ -9,6 +9,7 @@ import { readChoice, writeChoice, type Choice } from './choice.ts';
 import { createCheckAnswers } from './checkAnswers.ts';
 import { DaemonError, startDaemon } from './daemonClient.ts';
 import { localDaemon } from './localDaemon.ts';
+import { createLook, OWN_PROCESS_FRAMES } from './look.ts';
 import { createFolderPicker } from './folderPicker.ts';
 import { createNotices } from './notices.ts';
 import { createPageMenu, type Question } from './pageMenu.ts';
@@ -18,6 +19,8 @@ import { createRetry } from './retry.ts';
 import { shellPath } from './shellPath.ts';
 import { texts } from './texts.ts';
 import { keepsRoom, overlayOf, titleBarOf } from './titleBar.ts';
+import { hasUnsaved } from './unsaved.ts';
+import { createWatch } from './watch.ts';
 import { createUpdates, type CheckResult, type RelaunchAnswer, type Updates } from './updates.ts';
 
 /** Written in by scripts/build.mjs. */
@@ -65,9 +68,14 @@ let isReady = false;
 /** The window was asked for while there was none to give yet. */
 let isWanted = false;
 let quitting = false;
+/** The app itself puts another page into the window. Whether that is fine was asked before. */
+let isReplacing = false;
 
+app.commandLine.appendSwitch('disable-features', OWN_PROCESS_FRAMES);
+const look = createLook({ BrowserWindow, session });
+const watch = createWatch({ BrowserWindow, session });
 const local = localDaemon(
-  onCrash => startDaemon({ node, entry, env: process.env, onCrash }),
+  onCrash => startDaemon({ node, entry, env: process.env, onCrash, onLook: wanted => look(wanted), onWatch: watch }),
   details => {
     dialog.showErrorBox(texts.stoppedTitle, details);
     app.quit();
@@ -110,6 +118,23 @@ const hidePage = () => {
   if (!shown.isFullScreen()) return shown.hide();
   shown.once('leave-full-screen', () => shown.hide());
   shown.setFullScreen(false);
+};
+
+const unsavedBox = { type: 'warning' as const, message: texts.unsavedQuestion, detail: texts.unsavedDetail, buttons: [texts.leave, texts.keepEditing], defaultId: 1, cancelId: 1, noLink: true };
+
+let leaving: Promise<boolean> | null = null;
+/** Asks the owner before something that isn't saved is lost. To be called while it can still be saved, so before the daemon stops. */
+const mayLeave = (): Promise<boolean> => {
+  const work = async () => {
+    const shown = window;
+    if (!shown || !isLoaded || !(await hasUnsaved(shown.webContents)) || shown.isDestroyed()) return true;
+    bringUp(shown);
+    return (await dialog.showMessageBox(shown, unsavedBox)).response === 0;
+  };
+  leaving ??= work().finally(() => {
+    leaving = null;
+  });
+  return leaving;
 };
 
 const pageWindow = (ownTitle: boolean): BrowserWindow => {
@@ -155,6 +180,10 @@ const pageWindow = (ownTitle: boolean): BrowserWindow => {
     hidePage();
     openConnect();
   });
+  // Here only a reload is left to ask about. Without an answer Electron would keep the page and say nothing.
+  contents.on('will-prevent-unload', event => {
+    if (quitting || isReplacing || dialog.showMessageBoxSync(created, unsavedBox) === 0) event.preventDefault();
+  });
   // Closing only hides it: the agents go on, and the tray brings the window back.
   created.on('close', event => {
     if (quitting) return;
@@ -171,6 +200,7 @@ const pageWindow = (ownTitle: boolean): BrowserWindow => {
 const load = async (url: string, visible: boolean, ownTitle: boolean): Promise<string | null> => {
   origin = new URL(url).origin;
   const shown = pageWindow(ownTitle);
+  isReplacing = true;
   try {
     await shown.loadURL(url);
   } catch (error) {
@@ -181,6 +211,8 @@ const load = async (url: string, visible: boolean, ownTitle: boolean): Promise<s
       if (!shown.isFullScreen()) shown.hide();
       return texts.loadFailed(origin, errno, code);
     }
+  } finally {
+    isReplacing = false;
   }
   isLoaded = true;
   if (visible) bringUp(shown);
@@ -289,6 +321,7 @@ const choose = async (next: Choice, startUrl?: string): Promise<string | null> =
   isBusy = true;
   const wasVisible = window?.isVisible() ?? false;
   try {
+    if (!(await mayLeave())) return null;
     if (next.mode === 'remote' && local.isActive() && !(await isNothingLost()) && !(await mayStopAgents())) return null;
     const failure = await display(next, true, startUrl);
     if (quitting) return null;
@@ -444,6 +477,7 @@ const watchForUpdates = (): Updates =>
     system: isMac() ? systemUpdater : null,
     workingAgents: local.workingAgents,
     ask: askRelaunch,
+    mayLeave,
     tell: createCheckAnswers({ ipcMain, minion: minionPage, bringUp, showDialog: showCheckResult }),
     prepare: async () => {
       // From here on nothing may start the daemon again.
@@ -524,7 +558,14 @@ if (!app.requestSingleInstanceLock()) {
   // The tray keeps it alive.
   app.on('window-all-closed', () => {});
   app.on('before-quit', event => {
-    quitting = true;
+    if (!quitting) {
+      event.preventDefault();
+      return void mayLeave().then(may => {
+        if (!may) return;
+        quitting = true;
+        app.quit();
+      });
+    }
     if (!local.isActive()) return;
     event.preventDefault();
     void local.stop().finally(() => app.quit());

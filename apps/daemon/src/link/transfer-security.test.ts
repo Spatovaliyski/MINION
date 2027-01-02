@@ -118,8 +118,8 @@ describe('commits of a hostile helper', () => {
     await eventually('the main to ask', async () => count(raw, 'commit') === 3);
     late.say('pack.begin', { head: good });
     pc.app.store.tx(w => {
-      const { correctivePasses, errorCount, nudges, interruptions, mergeRecorded } = w.task(late.taskId)!;
-      w.applyTransition(late.taskId, 'running', { state: 'review', correctivePasses, errorCount, nudges, interruptions, mergeRecorded }, Date.now());
+      const { correctivePasses, conflicts, errorCount, nudges, interruptions, mergeRecorded } = w.task(late.taskId)!;
+      w.applyTransition(late.taskId, 'running', { state: 'review', correctivePasses, conflicts, errorCount, nudges, interruptions, mergeRecorded }, Date.now());
       w.emit({ type: 'task.updated', payload: { task: w.taskView(late.taskId)! }, projectId: project.id, at: Date.now() });
     });
     expect(await lost).toBe('stale');

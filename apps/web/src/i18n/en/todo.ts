@@ -1,8 +1,8 @@
 /** What an agent has planned for its work. */
 export default {
   title: 'Steps',
+  show: 'Show all steps',
   line: '{{place}} of {{total}} · {{step}}',
-  place: '{{place}} of {{total}}',
   done: '{{done}} of {{total}} done',
   /** For screen readers, when the step changes. */
   now: 'Now: {{step}}',

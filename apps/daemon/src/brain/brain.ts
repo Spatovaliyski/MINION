@@ -6,6 +6,7 @@ import type { Core } from '../core.ts';
 import { needMainProject, needProject, startsHere } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
+import { outdatedNotes } from '../memory/life.ts';
 import { modelOf, storedEntries, updateIndex, type StoredEntry } from './run.ts';
 import { createTaskFinder } from './tasks.ts';
 
@@ -13,7 +14,7 @@ import { createTaskFinder } from './tasks.ts';
 const CHECK_MS: Ms = 60_000;
 /** A commit that could not be indexed is tried again after this, or at once when the owner asks. */
 const RETRY_MS: Ms = 10 * 60_000;
-/** One holds every path of its project. It is made again from the database in well under a second. */
+/** One holds every path of its project, and a list every entry. It is made again from the database in well under a second. */
 const MAX_MODELS = 4;
 const MAX_NODE_FILES = 200;
 /** As many as the context pack looks at. */
@@ -28,6 +29,11 @@ export interface Known {
 export interface Brain {
   /** Files with the symbols and headings that fit, best first. Throws `unavailable` before the first index. */
   search(projectId: Id, query: string, limit?: number): ProjectSearchHit[];
+  /**
+   * All files of a project. The same array as long as the index is the same, because what is worked out from it is kept with it.
+   * Throws `unavailable` before the first index.
+   */
+  entries(projectId: Id): { sha: Sha; entries: readonly StoredEntry[] };
   /** For a new session. Never fails, because an agent can also work without it. Not inside a transaction: it may start a run. */
   lookUp(projectId: Id, about: string): Promise<Known>;
   /** Null before the first index: a session doesn't wait for it. */
@@ -55,6 +61,7 @@ export const createBrain = ({ store, clock, log }: Core, git: Pick<GitPort, 'hea
   const failures = new Map<Id, { sha: Sha | null; at: Ms }>();
   /** The last used one is last. */
   const models = new Map<Id, { name: string; model: Promise<ProjectModel | null> }>();
+  const lists = new Map<Id, { sha: Sha; indexedAt: Ms | null; entries: readonly StoredEntry[] }>();
   const tasksFor = createTaskFinder(store.read, committed);
 
   const isThere = (projectId: Id): boolean => store.read.project(projectId)?.archivedAt === null;
@@ -84,8 +91,11 @@ export const createBrain = ({ store, clock, log }: Core, git: Pick<GitPort, 'hea
       // Looked up now and not when it was asked for, so the newest commit wins.
       const sha = (current.sha = await git.head(root, baseBranch));
       control.signal.throwIfAborted();
-      const { model, problems, manual, stats } = await updateIndex(store, committed, { projectId, projectName: name, root, sha, signal: control.signal });
+      const before = store.read.brainStatus(projectId).indexedAt;
+      const { model, problems, manual, stats, paths } = await updateIndex(store, committed, { projectId, projectName: name, root, sha, signal: control.signal });
       failures.delete(projectId);
+      const outdated = before === null ? [] : outdatedNotes(store.read, projectId, paths, before);
+      if (outdated.length > 0) store.tx(w => w.markNotes(outdated, { isOutdated: true }));
       setStatus(projectId, { state: 'ready', sha, indexedAt: clock(), error: null, problems, manual });
       remember(projectId, name, Promise.resolve(model));
       log('info', `Indexed ${name}`, { ...stats, ms: Math.round(performance.now() - startedAt) });
@@ -125,7 +135,7 @@ export const createBrain = ({ store, clock, log }: Core, git: Pick<GitPort, 'hea
 
   const forget = (projectId: Id): void => {
     wanted.delete(projectId);
-    for (const map of [checks, failures, models]) map.delete(projectId);
+    for (const map of [checks, failures, models, lists]) map.delete(projectId);
     if (run?.projectId === projectId) run.control.abort();
   };
 
@@ -226,6 +236,23 @@ export const createBrain = ({ store, clock, log }: Core, git: Pick<GitPort, 'hea
     return rankHits(query, rows, limit);
   };
 
+  const notIndexed = () => new OrcError('unavailable', 'This project has not been indexed yet, so it cannot be searched. Look at its files instead');
+
+  const entriesOf: Brain['entries'] = projectId => {
+    needProject(store.read, projectId);
+    void check(projectId);
+    const { sha, indexedAt } = store.read.brainStatus(projectId);
+    if (sha === null) throw notIndexed();
+    const known = lists.get(projectId);
+    const isSame = known?.sha === sha && known.indexedAt === indexedAt;
+    const list = isSame ? known : { sha, indexedAt, entries: storedEntries(store.read, projectId).filter(({ version }) => version === INDEX_VERSION) };
+    lists.delete(projectId);
+    lists.set(projectId, list);
+    const [oldest] = lists.keys();
+    if (lists.size > MAX_MODELS) lists.delete(oldest!);
+    return list;
+  };
+
   const hitsFor: Brain['hits'] = (projectId, text) => find(projectId, text, MAX_HITS).map(({ path }) => path);
 
   const toHit = ({ path, symbols, headings }: RankedHit): ProjectSearchHit => ({
@@ -236,9 +263,10 @@ export const createBrain = ({ store, clock, log }: Core, git: Pick<GitPort, 'hea
   return {
     search: (projectId, query, limit = 20) => {
       const hits = find(projectId, query, limit).map(toHit);
-      if (!isIndexed(projectId)) throw new OrcError('unavailable', 'This project has not been indexed yet, so it cannot be searched. Look at its files instead');
+      if (!isIndexed(projectId)) throw notIndexed();
       return hits;
     },
+    entries: entriesOf,
     lookUp: async (projectId, about) => {
       try {
         return { model: await modelFor(projectId), hits: hitsFor(projectId, about) };

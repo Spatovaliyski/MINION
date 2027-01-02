@@ -1,4 +1,4 @@
-import type { TimelineItem } from '@orc/contracts';
+import { SHOWN_PICTURE, type TimelineItem } from '@orc/contracts';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../../../testing/app';
 import { failWith, type Answers } from '../../../../../testing/daemon';
@@ -224,25 +224,89 @@ describe('Transcript', () => {
     expect(element.textContent).toContain('Hello there');
     expect(screen.getByText('session.badge.needs_review')).toBeTruthy();
     expect(screen.getByText('session.live.thinking')).toBeTruthy();
-    expect(screen.getByText(/^1:\d\d$/)).toBeTruthy();
+    expect(screen.getByText('session.live.whole_turn')).toBeTruthy();
   });
 
   it('should fold many tool calls and open them on request', async () => {
     const tools = Array.from({ length: 12 }, (_, index): TimelineItem => ({
-      kind: 'tool', seq: index + 1, at: T0, turnId: 'turn1', callId: `c${index}`, name: 'Read', summary: `file ${index}`, status: 'ok',
+      kind: 'tool', seq: index + 1, at: T0, turnId: 'turn9', callId: `c${index}`, name: 'Read', summary: `file ${index}`, status: 'ok',
     }));
-    await setup(tools);
-    expect(screen.queryByText('Read · file 0')).toBeNull();
-    expect(screen.getByText('Read · file 11')).toBeTruthy();
+    await setup(tools, running);
+    expect(screen.queryByText('session.does.read · file 0')).toBeNull();
+    expect(screen.getByText('session.does.read · file 11')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'session.steps' }));
 
-    expect(screen.getByText('Read · file 0')).toBeTruthy();
+    expect(screen.getByText('session.does.read · file 0')).toBeTruthy();
+  });
+
+  it('should fold the work of a turn when it ends, and open it on request', async () => {
+    const begun: TimelineItem = { kind: 'turn', seq: 1, at: T0, turnId: 'turn9', state: 'running', errorKind: null, reason: null, endedAt: null };
+    const step: TimelineItem = { kind: 'tool', seq: 2, at: T0, turnId: 'turn9', callId: 'c1', name: 'Bash', summary: 'pnpm test', status: 'running' };
+    const { daemon } = await setup([begun, step], running);
+    catchUp(daemon);
+    // Once, at the end of the turn.
+    expect(screen.getAllByText('session.does.run · pnpm test')).toHaveLength(1);
+
+    act(() => daemon.sendEvents(event(1001, 'turn.tool', { turnId: 'turn9', callId: 'c1', name: 'Bash', summary: '', phase: 'end', ok: true })));
+    await settle();
+    expect(screen.getByText('session.live.thinking')).toBeTruthy();
+    expect(screen.getByText('session.does.run · pnpm test')).toBeTruthy();
+
+    act(() => daemon.sendEvents(event(1002, 'turn.ended', { turnId: 'turn9', sessionId: 's1', outcome: 'ok' })));
+    await settle();
+    expect(screen.queryByText('session.live.thinking')).toBeNull();
+    expect(screen.queryByText('session.does.run · pnpm test')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'session.worked' }));
+    expect(screen.getByText('session.does.run · pnpm test')).toBeTruthy();
+  });
+
+  it('should open what a command printed, and say so when it is gone', async () => {
+    const step = (callId: string): TimelineItem => ({ kind: 'tool', seq: 5, at: T0, turnId: 'turn9', callId, name: 'Bash', summary: callId, status: 'ok', hasOutput: true });
+    await setup([step('c1'), step('c2')], {
+      ...running,
+      'GET /api/turns/turn9/steps/c1/output': { text: '3 tests passed', isCut: true, isLive: false },
+      'GET /api/turns/turn9/steps/c2/output': failWith('expired'),
+    });
+    const [first, second] = screen.getAllByRole('button', { name: 'session.output.open' });
+
+    fireEvent.click(first!);
+    fireEvent.click(second!);
+    await settle();
+
+    expect(screen.getByRole('region', { name: 'session.output.label' }).textContent).toBe('3 tests passed');
+    expect(screen.getByText('session.output.cut')).toBeTruthy();
+    expect(screen.getByText('session.output.load_failed')).toBeTruthy();
+  });
+
+  it('should say how far each message of the owner is', async () => {
+    const said = (seq: number, o: object): TimelineItem => ({ kind: 'message', seq, at: T0, message: message({ id: `m${seq}`, body: `m${seq}`, ...o }) });
+    await setup([said(1, { deliveredTurn: 'turn1' }), said(2, { deliveredTurn: 'turn1', passed: 'sent' }), said(3, { deliveredTurn: 'turn9', passed: 'sent' }), said(4, {})], running);
+    const states = screen.getAllByRole('article').map(article => /session\.receipt\.[a-z_]+/.exec(article.textContent!)![0]);
+    expect(states).toEqual(['session.receipt.read', 'session.receipt.unsure', 'session.receipt.given', 'session.receipt.waiting_why']);
+  });
+
+  it('should show a question of a worker with its answer in one row, and the tasks below the message they came from', async () => {
+    const goal = message({ id: 'goal', body: 'A login page' });
+    const asked = message({ id: 'm2', sender: 'task:t1', sessionId: 's2', taskId: 't1', body: 'Which colour?\n\nQuestion id: q1' });
+    const { daemon } = await setup([{ kind: 'message', seq: 1, at: T0, message: goal }, { kind: 'message', seq: 2, at: T0, message: asked }], {
+      'GET /api/projects/p1/snapshot': snapshot({ sessions: [session()], roles: [role(), role({ name: 'frontend', title: 'Pixel' })], tasks: [task({ goalId: 'goal' })] }),
+    });
+    catchUp(daemon);
+    const made = within(screen.getByRole('list', { name: 'session.goal_tasks' }));
+    expect(made.getByRole('link').textContent).toContain('Pixel');
+    expect(screen.getByText('session.talk.no_answer')).toBeTruthy();
+
+    act(() => daemon.sendEvents(event(1001, 'question.answered', { question: question({ audience: 'lead', askedBy: 'task:t1', body: 'Which colour?', answer: 'Blue, as in the logo' }) })));
+    await settle();
+    fireEvent.click(screen.getByText('Blue, as in the logo').closest('button')!);
+    expect(screen.getByText('Which colour?')).toBeTruthy();
+    expect(screen.getByText('session.talk.about')).toBeTruthy();
   });
 
   it('should tell what the app reported in one line, with the task and the rest on request', async () => {
     const report = message({ sender: 'system', taskId: 't1', badge: 'needs_review', body: 'Task t1 is finished and waits for your review. Its title:\n> Search\nIts worker says:\n> Done' });
-    const step: TimelineItem = { kind: 'tool', seq: 2, at: T0, turnId: 'turn1', callId: 'c1', name: 'mcp__orc__get_board', summary: '', status: 'ok' };
+    const step: TimelineItem = { kind: 'tool', seq: 2, at: T0, turnId: 'turn1', callId: 'c1', name: 'mcp__orc__get_board', summary: '', status: 'failed' };
     await setup([{ kind: 'message', seq: 1, at: T0, message: report }, step], { 'GET /api/projects/p1/snapshot': snapshot({ sessions: [session()], tasks: [task({ id: 't1', title: 'Search' })] }) });
 
     expect(screen.getByText('"Search" is finished and waits for your review.')).toBeTruthy();
@@ -254,8 +318,8 @@ describe('Transcript', () => {
   });
 
   it('should open the picture that a step read, and leave the line alone once it is gone', async () => {
-    const step = (callId: string, summary: string, o: object = {}): TimelineItem => ({ kind: 'tool', seq: 5, at: T0, turnId: 'turn1', callId, name: 'Read', summary, status: 'ok', ...o });
-    await setup([step('c1', 'raw/sheet.png', { picture: { id: 'seen', type: 'image/png', bytes: 40 } }), step('c2', 'README.md')]);
+    const step = (callId: string, summary: string, o: object = {}): TimelineItem => ({ kind: 'tool', seq: 5, at: T0, turnId: 'turn9', callId, name: 'Read', summary, status: 'ok', ...o });
+    await setup([step('c1', 'raw/sheet.png', { picture: { id: 'seen', type: 'image/png', bytes: 40 } }), step('c2', 'README.md')], running);
     expect(screen.getAllByRole('img')).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'raw/sheet.png' }));
@@ -264,8 +328,13 @@ describe('Transcript', () => {
     fireEvent.error(screen.getAllByRole('img')[0]!);
     await settle();
     expect(screen.queryByRole('img')).toBeNull();
-    expect(screen.getByText('Read · raw/sheet.png')).toBeTruthy();
-    expect(screen.getByText('Read · README.md')).toBeTruthy();
+    expect(screen.getByText('session.does.read · raw/sheet.png')).toBeTruthy();
+    expect(screen.getByText('session.does.read · README.md')).toBeTruthy();
+  });
+
+  it('should show a picture that the agent put into its message', async () => {
+    await setup([{ kind: 'tool', seq: 5, at: T0, turnId: 'turn9', callId: 'c1', name: SHOWN_PICTURE, summary: 'The page', status: 'ok', picture: { id: 'shown', type: 'image/png', bytes: 40 } }]);
+    expect(screen.getByRole('img', { name: 'The page' }).getAttribute('src')).toBe('/api/pictures/shown');
   });
 
   it('should show the pictures of a message, without an empty text beside them', async () => {
@@ -281,7 +350,7 @@ describe('Transcript', () => {
     await setup([], { 'GET /api/projects/p1/snapshot': snapshot({ sessions: [], leadSessionId: null, queuedMessages: [message({ sessionId: null, body: 'First goal' })] }) });
 
     expect(screen.getByText('First goal')).toBeTruthy();
-    expect(screen.getByText('session.queued')).toBeTruthy();
+    expect(screen.getByText('session.receipt.waiting')).toBeTruthy();
   });
 
   it('should call every agent what the owner named it, with its provider', async () => {

@@ -1,7 +1,8 @@
 import { newCommand, textWord, Unreadable, type Command, type Link, type Part, type Step, type Word } from './script.ts';
 
 const SPACE = /[ \t\r]/;
-const ENDS_WORD = /[\s;&|<>()]/;
+// Only these. To Bash, every other space of Unicode is a letter.
+const ENDS_WORD = /[ \t\r\n;&|<>()]/;
 const VARIABLE = /[A-Za-z_]\w*|[0-9@*#?$!-]/y;
 const ESCAPES: Record<string, string> = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
 const NUMBERED = /\\(?:x([\da-f]{1,2})|u([\da-f]{1,4})|U([\da-f]{1,8})|([0-7]{1,3})|([\s\S]))/gi;
@@ -61,7 +62,7 @@ class Reader {
     let cases = 0;
     let command = newCommand(';');
     const end = (link: Link) => {
-      if (command.words.length + command.redirects.length > 0) steps.push(command);
+      if (command.words.length + command.redirects.length > 0 || command.reads) steps.push(command);
       command = newCommand(link);
     };
 
@@ -111,7 +112,9 @@ class Reader {
           this.#arrow(command);
           continue;
         }
+        const start = this.#at;
         const word = this.#word();
+        if (this.#at === start) throw new Unreadable('A sign that has no meaning here');
         const [first] = word.parts;
         const isPlain = word.parts.length === 1 && first?.kind === 'text' && !first.quoted;
         if (isPlain && first.value === 'case') cases += 1;
@@ -145,8 +148,11 @@ class Reader {
       const word = this.#nextWord();
       const end = word.parts.map(part => (part.kind === 'text' ? part.value : '')).join('');
       this.#docs.push({ end, isIndented, isPlain: word.parts.some(part => part.kind === 'text' && part.quoted), command });
-    } else if (this.#take('<&') || this.#take('<>') || this.#take('<')) {
+    } else if (this.#take('<&')) {
       this.#nextWord();
+      command.readsFile = true;
+    } else if (this.#take('<>') || this.#take('<')) {
+      command.reads = this.#nextWord();
       command.readsFile = true;
     } else if (this.#take('>>')) this.#redirect(command, '>>');
     else if (this.#take('>|')) this.#redirect(command, '>');

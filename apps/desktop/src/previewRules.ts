@@ -1,8 +1,7 @@
 /** What the preview of the owner's app may do. The page in it is treated like any page of the web. */
+import { LOOPBACK } from '@orc/contracts';
 
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
-/** Names and addresses under which a program on this computer is reached. */
-const LOOPBACK = /^(localhost\.?|.+\.localhost\.?|127(\.\d+){3}|0\.0\.0\.0|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\])$/i;
 /** Enough to tell which page it was. An address can be made as long as a page likes. */
 const SHOWN_ADDRESS_CHARS = 200;
 
@@ -39,6 +38,13 @@ export const isMinionAddress = (address: string, minionOrigin: string): boolean 
 
 /** Every request of the previewed page. It has no cookie of MINION, and it gets no way to knock there either. */
 export const mayRequest = (address: string, minionOrigin: string): boolean => /^(https?|wss?|data|blob):/i.test(address) && !isMinionAddress(address, minionOrigin);
+
+/** Every request of a page that an agent looks at. It stays on this computer, so that an agent without the internet doesn't get out through it, and away from MINION. */
+export const mayLook = (address: string, ownPorts: readonly number[]): boolean => {
+  if (/^(data|blob):/i.test(address)) return true;
+  const url = parse(address);
+  return url !== null && /^(https?|wss?):$/.test(url.protocol) && LOOPBACK.test(url.hostname) && !ownPorts.includes(Number(portOf(url)));
+};
 
 /** Where the page may go by itself. A frame inside it may also hold what never leaves the page. */
 export const mayNavigate = (address: string, isMainFrame: boolean, minionOrigin: string): boolean => {

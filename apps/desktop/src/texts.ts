@@ -41,6 +41,10 @@ export const texts = {
   cancel: 'Cancel',
   useThisQuestion: 'Use this computer?',
   useThisDetail: `This window stops showing the other computer. ${APP_NAME} and its agents start here.`,
+  unsavedQuestion: 'Leave without saving?',
+  unsavedDetail: 'A file in the editor has changes that are not saved. They will be lost.',
+  leave: 'Leave without saving',
+  keepEditing: 'Keep editing',
   quitQuestion: `Quit ${APP_NAME} on this computer?`,
   quitDetail: 'The agents on the other computer keep running.',
   badAddress: 'Use the https address that the other computer shows, or paste its pairing link.',
@@ -69,6 +73,16 @@ export const texts = {
   previewMarkAgain: 'Click the spot in the picture again.',
   previewElsewhere: `${APP_NAME} shows another computer now. Open the preview again from your project.`,
   previewNotTaken: `${APP_NAME} didn't take it. Look at its message box, then try again.`,
+  // The next nine are read by an agent.
+  lookNothing: (address: string, name: string): string => `Can't open ${address}: ${name}. Is the program running?`,
+  lookTooLong: 'The page took too long',
+  lookLeaves: (address: string): string => `The page leads to ${address}. Only pages on this PC can be looked at.`,
+  lookBlocked: (address: string): string => `Not loaded here, where only this PC can be reached: ${address}`,
+  lookElsewhere: 'You can only look at a page on this PC, and not at MINION itself',
+  lookBusy: 'Too many pages are being looked at. Try again in a moment.',
+  watchNothing: 'The video could not be read',
+  watchTooLong: 'Reading the video took too long',
+  watchBusy: 'Another video is being read right now. Try again in a moment.',
   /** Goes into the message to the agent, so it is one short line besides what the owner wrote. */
   markText: (note: string, fromLeft: number, fromTop: number, address: string): string => {
     const where = `(The spot ringed in the picture is ${fromLeft}% from the left and ${fromTop}% from the top of ${address})`;

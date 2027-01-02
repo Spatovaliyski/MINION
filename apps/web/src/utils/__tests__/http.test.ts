@@ -1,4 +1,5 @@
 import { OrcError } from '@orc/contracts';
+import { VideosService } from 'services/Videos';
 import { HttpClient } from 'utils/http';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -78,6 +79,50 @@ describe('HttpClient', () => {
     fetchMock.mockImplementation(respond);
 
     expect((await failure(new HttpClient().get('/api/x'))).code).toBe(code);
+  });
+
+  it('should send a whole file, say how far it is, and stop when it is told to', async () => {
+    class Request {
+      static last: Request;
+      upload: { onprogress?: (event: { loaded: number; total: number }) => void } = {};
+      headers: Record<string, string> = {};
+      onload = () => {};
+      onerror = () => {};
+      onabort = () => {};
+      onloadend = () => {};
+      status = 200;
+      responseText = '{"id":"v"}';
+      constructor() {
+        Request.last = this;
+      }
+      open = vi.fn();
+      setRequestHeader = (name: string, value: string) => void (this.headers[name] = value);
+      send = vi.fn();
+      abort = () => this.onabort();
+    }
+    vi.stubGlobal('XMLHttpRequest', Request);
+    const service = new VideosService('');
+    const onProgress = vi.fn();
+    const file = new Blob(['video']);
+    const sent = service.upload('a b', file, { onProgress });
+    Request.last.upload.onprogress!({ loaded: 1, total: 4 });
+    Request.last.onload();
+    expect(await sent).toEqual({ id: 'v' });
+    expect(Request.last.open).toHaveBeenCalledWith('POST', '/api/projects/a%20b/videos');
+    expect(Request.last.headers).toEqual({ 'content-type': 'application/octet-stream' });
+    expect(Request.last.send).toHaveBeenCalledWith(file);
+    expect(onProgress).toHaveBeenCalledWith(0.25);
+
+    const refused = service.upload('a', file, {});
+    Object.assign(Request.last, { status: 400, responseText: JSON.stringify({ error: { code: 'invalid', message: 'No video' } }) });
+    Request.last.onload();
+    await expect(refused).rejects.toMatchObject({ code: 'invalid' });
+
+    const stop = new AbortController();
+    const stopped = service.upload('a', file, { signal: stop.signal });
+    stop.abort();
+    await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
+    vi.unstubAllGlobals();
   });
 
   it('should not call a request the caller aborted offline', async () => {

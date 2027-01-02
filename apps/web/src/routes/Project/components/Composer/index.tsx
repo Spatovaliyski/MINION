@@ -4,20 +4,21 @@ import { PictureThumbnails } from 'components/PictureThumbnails';
 import { IconButton } from 'components/ui/IconButton';
 import { SegmentedControl } from 'components/ui/SegmentedControl';
 import { useDraft } from 'hooks/useDraft';
+import { useDroppedFiles } from 'hooks/useDroppedFiles';
 import { useConnection } from 'hooks/useLive';
 import { useMediaQuery } from 'hooks/useMediaQuery';
 import { usePictures } from 'hooks/usePictures';
 import { useSendMessage } from 'hooks/useSendMessage';
 import { useSessionControls } from 'hooks/useSessionControls';
 import classnames from 'classnames';
-import { ArrowUp, Info, Square } from 'lucide-react';
+import { ArrowUp, ImagePlus, Info, Square } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 import type { SessionsService } from 'services/Sessions';
 import { focusIfLost } from 'utils/focus';
 import { wantsComposer } from 'utils/paths';
-import { uploadOf } from 'utils/pictures';
+import { attachedOf, isPreparing, shownPictures } from 'utils/pictures';
 import type { LeadNaming } from 'utils/roleChats';
 import { isCommandEnter } from 'utils/shortcuts';
 import { PreviewButton } from '../PreviewButton';
@@ -26,22 +27,22 @@ import cssClasses from './Composer.scss';
 type Mode = SessionsService.Mode;
 type Kind = 'lead' | 'worker' | 'role' | 'direct';
 
-/** Nothing runs until you write, or nothing can be sent. The other hints only say when it is read. */
-const WARNINGS: ReadonlySet<string> = new Set(['composer.hint.idle_lead', 'composer.offline']);
+/** Nothing can be sent. The other hints only say when it is read. */
+const WARNINGS: ReadonlySet<string> = new Set(['composer.offline']);
 
 const kindOf = (to: AgentAddress): Kind => (to === 'lead' ? 'lead' : to === roleAddress(DIRECT_ROLE) ? 'direct' : taskIdOf(to) !== null ? 'worker' : 'role');
 
 /**
  * When the message will be read, which depends on what the agent does now, or what else sending it
- * does. Null when there is nothing to warn of: the Manager reads at once while its workers work.
+ * does. Null when there is nothing to say: the Manager reads at once while other things go on.
  */
-const hintOf = ({ kind, isRunning, isWaiting, hasWorkers, hasQuestion, mode, taskState }: HintInput) => {
+const hintOf = ({ kind, isRunning, isWaiting, isBusy, hasQuestion, mode, taskState }: HintInput) => {
   if (isRunning && mode === 'interrupt') return 'composer.hint.interrupt';
-  if (isRunning) return `composer.hint.queue_${kind}`;
+  if (isRunning) return `composer.hint.${mode}_${kind}`;
   if (taskState === 'review' || taskState === 'merging') return `composer.hint.${taskState}`;
   if (isWaiting) return 'composer.hint.waiting';
   if (hasQuestion) return 'composer.hint.question';
-  if (kind === 'lead' && hasWorkers) return null;
+  if (kind === 'lead' && isBusy) return null;
   return `composer.hint.idle_${kind}`;
 };
 
@@ -49,24 +50,26 @@ interface HintInput extends Pick<Composer.Props, 'isWaiting' | 'taskState'> {
   kind: Kind;
   isRunning: boolean;
   mode: Mode;
-  hasWorkers: boolean;
+  isBusy: boolean;
   hasQuestion: boolean;
 }
 
 /** Writes to one agent. Mount it with a `key` per recipient: each has its own unsent text. */
-export function Composer({ projectId, to, naming, picker, approvals, runningSessionId, isWaiting, hasWorkers = false, hasQuestion = false, isFirst = false, isBlocked = false, taskState, goOn, note, handle, onAnswerKeys, onSent, onSendingChange }: Composer.Props) {
+export function Composer({ projectId, to, naming, picker, approvals, runningSessionId, isWaiting, isBusy = false, hasQuestion = false, isFirst = false, isBlocked = false, taskState, goOn, note, handle, onAnswerKeys, onSent, onSendingChange }: Composer.Props) {
   const { t } = useTranslation();
   const location = useLocation();
   const { connection } = useConnection();
   // What is written to an ended chat isn't meant for the one that is open now.
   const draftKey = goOn ? `${projectId}/${to}/${goOn.sessionId}` : `${projectId}/${to}`;
   const { text, setDraft } = useDraft(draftKey);
-  const { pictures, add, remove, target } = usePictures(draftKey);
+  const { pictures, add, remove, sent, target } = usePictures(draftKey, projectId);
+  // The whole chat takes them: nobody should have to aim at this box.
+  const isOver = useDroppedFiles(files => void add(files));
   const { sending, send } = useSendMessage(projectId, to, goOn);
   const { busy: stopping, interrupt } = useSessionControls();
   // A phone's Enter key is the only way to start a new line there.
   const isTouch = useMediaQuery('(pointer: coarse)');
-  const [mode, setMode] = React.useState<Mode>('queue');
+  const [mode, setMode] = React.useState<Mode>('now');
   const input = React.useRef<HTMLTextAreaElement>(null);
   const latest = React.useRef(text);
 
@@ -89,24 +92,28 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
   }));
 
   const isOnline = connection === 'online';
+  // With nobody at work there is no turn to wait for or to stop.
+  const isRunning = runningSessionId !== null;
+  const asked = isRunning ? mode : 'now';
   const kind = kindOf(to);
   // The daemon refuses a message to a task that is being merged.
-  const canSend = isOnline && !isBlocked && !sending && taskState !== 'merging' && (text.trim() !== '' || pictures.length > 0);
+  const isWaitingForVideo = isPreparing(pictures);
+  const canSend = isOnline && !isBlocked && !sending && !isWaitingForVideo && taskState !== 'merging' && (text.trim() !== '' || pictures.length > 0);
   // Pictures can take long on a slow network, in which nothing else would show that they are on their way.
   const isSendingPictures = sending && pictures.length > 0;
-  const usualHint = isSendingPictures ? 'composer.sending' : hintOf({ kind, isRunning: runningSessionId !== null, isWaiting, hasWorkers, hasQuestion, mode, taskState });
+  const usualHint = isSendingPictures ? 'composer.sending' : isWaitingForVideo ? 'common.pictures.wait' : hintOf({ kind, isRunning, isWaiting, isBusy, hasQuestion, mode: asked, taskState });
   // Before the first goal there is nothing to be warned of.
   const isObvious = isFirst && usualHint === 'composer.hint.idle_lead';
   const hint = !isOnline ? 'composer.offline' : isObvious ? null : usualHint;
-  const isNoted = note !== undefined && isOnline && !isSendingPictures;
+  const isNoted = note !== undefined && isOnline && !isSendingPictures && !isWaitingForVideo;
 
   const submit = async () => {
     if (!canSend) return;
-    if (!(await send(text, mode, pictures.map(uploadOf)))) return onSent?.(false);
+    if (!(await send(text, asked, attachedOf(pictures)))) return onSent?.(false);
     // What was typed or attached while it was being sent is the next message.
     if (latest.current === text) setDraft('');
-    remove(...pictures);
-    setMode('queue');
+    sent(pictures);
+    setMode('now');
     onSent?.(true);
   };
 
@@ -126,16 +133,22 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
         </p>
       </div>
       <form
-      {...target}
-      className={cssClasses.composer}
+      onPaste={target.onPaste}
+      className={classnames(cssClasses.composer, isOver && cssClasses.over)}
       onSubmit={event => {
         event.preventDefault();
         void submit();
       }}
     >
+      {isOver && (
+        <p className={cssClasses.drop}>
+          <ImagePlus size={16} strokeWidth={1.75} aria-hidden />
+          {t('common.pictures.drop')}
+        </p>
+      )}
       <PictureThumbnails
         className={cssClasses.pictures}
-        pictures={pictures.map(({ id, url }) => ({ id, src: url }))}
+        pictures={shownPictures(pictures)}
         // What is on its way can't be taken back.
         onRemove={sending ? undefined : id => remove({ id })}
       />
@@ -160,11 +173,11 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
         }}
       />
       <div className={cssClasses.footer}>
-        {/* In a chat that has ended nothing can be interrupted. */}
-        {!goOn && (
+        {isRunning && !goOn && (
           <SegmentedControl
             label={t('composer.mode')}
             options={[
+              { value: 'now', label: t('composer.now') },
               { value: 'queue', label: t('composer.queue') },
               { value: 'interrupt', label: t('composer.interrupt') },
             ]}
@@ -174,9 +187,9 @@ export function Composer({ projectId, to, naming, picker, approvals, runningSess
         )}
         <div className={cssClasses.buttons}>
           {approvals}
-          <PictureButton onPick={add} />
+          <PictureButton onPick={add} plain />
           {kind !== 'worker' && !goOn && <PreviewButton projectId={projectId} to={to} />}
-          {runningSessionId !== null && (
+          {isRunning && (
             <IconButton
               kind="stop"
               label={t('composer.stop')}
@@ -211,8 +224,8 @@ export namespace Composer {
     runningSessionId: Id | null;
     /** Something keeps the agent from starting; the page says what above the composer. */
     isWaiting: boolean;
-    /** The Manager waits for workers, so something runs and there is nothing to warn of. */
-    hasWorkers?: boolean;
+    /** Agents, checks or merges go on in the project, so it must not say that nothing runs. */
+    isBusy?: boolean;
     /** A question is in view above, which a message doesn't answer. */
     hasQuestion?: boolean;
     handle?: React.Ref<Handle>;

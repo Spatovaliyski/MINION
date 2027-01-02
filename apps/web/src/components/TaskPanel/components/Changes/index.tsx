@@ -1,7 +1,8 @@
-import type { DiffFile, Id, ReviewFlag, Sha } from '@orc/contracts';
+import type { DiffFile, DiffPage, ErrorCode, Id, ReviewFlag, Sha } from '@orc/contracts';
 import { Button } from 'components/ui/Button';
 import { Skeleton } from 'components/ui/Skeleton';
 import { useTaskDiff, type TaskDiff } from 'hooks/useTaskDiff';
+import { useTaskWork } from 'hooks/useTaskWork';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CommentPlace, LineComment } from 'utils/lineComments';
@@ -41,23 +42,23 @@ function File({ file, flags, isShown, onShow }: { file: DiffFile; flags: readonl
   );
 }
 
-/** What the agent changed: the files, and the unified diff of one or all of them, with the owner's comments. */
-export function Changes({ taskId, sha, onNewer, comments, canComment, onWrite, onRemove }: Changes.Props) {
+/** Lines were counted, but the PC sent none of them. */
+const isHeldBack = (file: DiffFile | undefined, { patch, nextCursor }: Pick<DiffPage, 'patch' | 'nextCursor'>): boolean => !!file && (file.added ?? 0) + (file.removed ?? 0) > 0 && patch === '' && !nextCursor;
+
+/** The files, and the unified diff of one or all of them, with the owner's comments. */
+function View({ source: { diff, loading, error, loadingMore, loadMore }, path, setPath, comments, canComment, onWrite, onRemove }: ViewProps) {
   const { t } = useTranslation();
-  const [path, setPath] = React.useState<string | null>(null);
-  const { diff, loading, error, loadingMore, loadMore } = useTaskDiff(taskId, sha, path);
   // Reading another file must not make the list of files disappear.
-  const [files, setFiles] = React.useState<Pick<TaskDiff, 'headSha' | 'files' | 'flags'> | null>(null);
+  const [files, setFiles] = React.useState<Pick<TaskDiff, 'headSha' | 'files'> & Partial<Pick<TaskDiff, 'flags'>> | null>(null);
 
   React.useEffect(() => {
     if (!diff) return;
     setFiles(diff);
-    if (diff.headSha !== sha) onNewer(diff.headSha);
     // Another commit may not contain the file that was open.
     if (path !== null && !diff.files.some(file => file.path === path)) setPath(null);
-  }, [diff, sha, path, onNewer]);
+  }, [diff, path, setPath]);
 
-  if (sha === null || error === 'not_found') return <p className={cssClasses.message}>{t('taskPanel.changes.none')}</p>;
+  if (error === 'not_found') return <p className={cssClasses.message}>{t('taskPanel.changes.none')}</p>;
   if (error && !diff) return <p className={cssClasses.message}>{t(error === 'stale' ? 'taskPanel.newer' : 'taskPanel.changes.failed')}</p>;
   if (!files) {
     return (
@@ -84,7 +85,7 @@ export function Changes({ taskId, sha, onNewer, comments, canComment, onWrite, o
           <File
             key={file.path}
             file={file}
-            flags={files.flags.filter(flag => flag.path === file.path)}
+            flags={files.flags?.filter(flag => flag.path === file.path) ?? []}
             isShown={path === file.path || files.files.length === 1}
             onShow={() => setPath(file.path)}
           />
@@ -97,6 +98,7 @@ export function Changes({ taskId, sha, onNewer, comments, canComment, onWrite, o
       ) : (
         diff && (
           <>
+            {isHeldBack(files.files.length === 1 ? files.files[0] : files.files.find(file => file.path === path), diff) && <p className={cssClasses.message}>{t('taskPanel.changes.secret')}</p>}
             {hint && <p className={cssClasses.message}>{t(hint)}</p>}
             <Patch
               patch={diff.patch}
@@ -117,6 +119,44 @@ export function Changes({ taskId, sha, onNewer, comments, canComment, onWrite, o
         </Button>
       )}
     </div>
+  );
+}
+
+interface ViewProps extends Pick<Changes.Props, 'comments' | 'canComment' | 'onWrite' | 'onRemove'> {
+  source: { diff: (Omit<DiffPage, 'baseSha'> & { flags?: ReviewFlag[] }) | null; loading: boolean; error: ErrorCode | null; loadingMore: boolean; loadMore: () => Promise<void> };
+  /** Null for all files. */
+  path: string | null;
+  setPath: (path: string | null) => void;
+}
+
+/** What the agent handed in, at one commit. */
+export function Changes({ taskId, sha, onNewer, ...rest }: Changes.Props) {
+  const { t } = useTranslation();
+  const [path, setPath] = React.useState<string | null>(null);
+  const source = useTaskDiff(taskId, sha, path);
+  const { diff } = source;
+
+  React.useEffect(() => {
+    if (diff && diff.headSha !== sha) onNewer(diff.headSha);
+  }, [diff, sha, onNewer]);
+
+  if (sha === null) return <p className={cssClasses.message}>{t('taskPanel.changes.none')}</p>;
+  return <View source={source} path={path} setPath={setPath} {...rest} />;
+}
+
+const NO_COMMENTS: readonly LineComment[] = [];
+const nothing = () => {};
+
+/** What the agent has changed so far, while it works. Only to look at: the next moment it can be something else. */
+export function WorkChanges({ taskId }: { taskId: Id }) {
+  const { t } = useTranslation();
+  const [path, setPath] = React.useState<string | null>(null);
+  const source = useTaskWork(taskId, path);
+  return (
+    <>
+      <p className={cssClasses.draft}>{t('taskPanel.changes.draft')}</p>
+      <View source={source} path={path} setPath={setPath} comments={NO_COMMENTS} canComment={false} onWrite={nothing} onRemove={nothing} />
+    </>
   );
 }
 

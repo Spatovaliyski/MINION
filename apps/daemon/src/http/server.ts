@@ -11,7 +11,13 @@ import {
   EVENTS_PATH,
   HOME_CERTIFICATE_PATH,
   PICTURE_PATH,
+  TERMINAL_PATH,
+  MAX_VIDEO_BYTES,
   UPLOAD_TIMEOUT_MS,
+  VIDEO_CONTENT_TYPE,
+  VIDEO_PATH,
+  VIDEO_UPLOAD_TIMEOUT_MS,
+  videoUploadSchema,
   expectedOrigin,
   MCP_PATH,
   mayUse,
@@ -30,6 +36,8 @@ import { describeError } from '../log.ts';
 import type { EventHub } from './events.ts';
 import type { Door, Handler, Handlers, Visitor } from './routes.ts';
 import type { Pictures } from '../pictures/pictures.ts';
+import type { Videos } from '../pictures/videos.ts';
+import type { Terminals } from '../terminal/terminals.ts';
 import { serveWebApp } from './static.ts';
 
 declare module 'fastify' {
@@ -52,6 +60,8 @@ const contentPolicy = (origin: string): string =>
     "script-src 'self'",
     "style-src 'self'",
     "img-src 'self' data: blob:",
+    // A video that the owner attaches: the page looks through it while it is on its way here.
+    "media-src blob:",
     "font-src 'self'",
     // Older Safari versions don't count a socket as 'self'.
     `connect-src 'self' ${origin.replace(/^http/, 'ws')}`,
@@ -121,25 +131,27 @@ export interface ServerParts {
   /** Speaks HTTPS itself. Left out: plain HTTP, which is only for this PC and for the proxy on it. */
   tls?: { key: string; cert: string };
   pictures: Pick<Pictures, 'file'>;
+  videos: Pick<Videos, 'receive'>;
+  terminals: Pick<Terminals, 'connect'>;
   /** The certificate of the home network door, for other PCs to trust. Null while there is none. */
   certificate?: () => Buffer | null;
   /** Adds the route for agents, including its rule for who may call it. */
   mcp(app: FastifyInstance): void;
 }
 
-export const createServer = async ({ core, devices, handlers, events, pictures, webDist, door, hosts, tls, certificate, mcp }: ServerParts): Promise<FastifyInstance> => {
+export const createServer = async ({ core, devices, handlers, events, pictures, videos, terminals, webDist, door, hosts, tls, certificate, mcp }: ServerParts): Promise<FastifyInstance> => {
   const { store, log } = core;
   const listener = door === 'pc' ? 'local' : 'remote';
   const allowedHosts = hosts ?? (() => store.read.settings().machine.allowedHosts);
   const app: FastifyInstance = Fastify({
     // The types tell HTTP and HTTPS servers apart, but nothing here depends on it.
-    ...((tls ? { https: { ...tls, handshakeTimeout: HANDSHAKE_TIMEOUT_MS }, requestTimeout: UPLOAD_TIMEOUT_MS } : {}) as object),
+    ...((tls ? { https: { ...tls, handshakeTimeout: HANDSHAKE_TIMEOUT_MS }, requestTimeout: VIDEO_UPLOAD_TIMEOUT_MS } : {}) as object),
     loggerInstance: loggerFor(log),
     bodyLimit: MAX_BODY_BYTES,
     forceCloseConnections: true,
     exposeHeadRoutes: false,
   });
-  // The whole request may take as long as an upload of pictures, but its headers may not.
+  // The whole request may take as long as the upload of a video, but its headers may not. Any other has the time of pictures, see below.
   if (tls) app.server.headersTimeout = HEADERS_TIMEOUT_MS;
   await app.register(cookie);
   await app.register(websocket, { options: { maxPayload: 1024, perMessageDeflate: false } });
@@ -191,6 +203,10 @@ export const createServer = async ({ core, devices, handlers, events, pictures, 
 
   app.addHook('onRequest', async (request, reply) => {
     reply.headers(HEADERS);
+    if (tls && request.routeOptions.url !== VIDEO_PATH) {
+      const late = setTimeout(() => !request.raw.complete && request.raw.socket.destroy(), UPLOAD_TIMEOUT_MS);
+      reply.raw.once('close', () => clearTimeout(late));
+    }
     // Agents have their own rule and tokens, and the route checks both itself.
     if (request.routeOptions.url === MCP_PATH) return;
     const visitor = admit(request, reply);
@@ -237,11 +253,29 @@ export const createServer = async ({ core, devices, handlers, events, pictures, 
     handler: (socket, request) => events.connect(socket, request.query, request.visitor as Visitor),
   });
 
+  app.route<{ Params: { id: string } }>({
+    method: 'GET',
+    url: TERMINAL_PATH,
+    config: { access: 'local' },
+    websocket: true,
+    handler: (socket, request) => terminals.connect(socket, request.params.id, request.visitor as Visitor),
+  });
+
   app.get<{ Params: { id: string } }>(PICTURE_PATH, { config: { access: 'device' } }, (request, reply) => {
     const picture = pictures.file(request.params.id);
     if (!picture) return reply.callNotFound();
     // Somebody else's bytes: nothing in them may run, also when they are opened on their own.
     return reply.type(picture.type).header('content-disposition', 'inline').header('content-security-policy', "default-src 'none'; sandbox").send(picture.data);
+  });
+
+  // On its own, so that no other route takes a body like this one: it goes to the disk as it comes in, and never into the memory.
+  await app.register(async alone => {
+    alone.removeAllContentTypeParsers();
+    alone.addContentTypeParser(VIDEO_CONTENT_TYPE, (_request, body, done) => done(null, body));
+    alone.post<{ Params: { id: string } }>(VIDEO_PATH, { config: { access: 'device' }, bodyLimit: MAX_VIDEO_BYTES }, async request => {
+      const length = request.headers['content-length'];
+      return videoUploadSchema.parse(await videos.receive(request.params.id, request.raw, length === undefined ? null : Number(length)));
+    });
   });
 
   app.get(HOME_CERTIFICATE_PATH, { config: { access: 'public' } }, (_, reply) => {

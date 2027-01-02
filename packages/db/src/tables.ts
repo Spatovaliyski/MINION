@@ -30,6 +30,7 @@ import {
   type RemoteJobRecord,
   type RoleChatView,
   type SeenPictureRecord,
+  type VideoRecord,
   type SessionRecord,
   type SessionView,
   type TaskRecord,
@@ -43,10 +44,10 @@ import { defineTable, type Table } from './sql.ts';
 export const projectsTable = defineTable<ProjectRecord>(
   'projects',
   [
-    'id', 'name', 'rootPath', 'baseBranch', 'mode', 'mergePolicy', 'pushPolicy', 'leadReviews', 'approvalMode', 'agentTodos', 'maxTurnsPerHour', 'leadPausedReason',
+    'id', 'name', 'rootPath', 'baseBranch', 'mode', 'mergePolicy', 'pushPolicy', 'leadReviews', 'freshReview', 'approvalMode', 'agentTodos', 'maxTurnsPerHour', 'leadPausedReason',
     'leadWait', 'leadNotBefore', 'config', 'rules', 'copyFiles', 'mainState', 'mainMachineId', 'mainEpoch', 'helperGates', 'createdAt', 'archivedAt',
   ],
-  { json: ['leadWait', 'config', 'copyFiles', 'helperGates'], bool: ['leadReviews', 'agentTodos'] },
+  { json: ['leadWait', 'config', 'copyFiles', 'helperGates'], bool: ['leadReviews', 'freshReview', 'agentTodos'] },
 );
 
 export const accountsTable = defineTable<AccountRecord>(
@@ -63,11 +64,11 @@ export const accountsTable = defineTable<AccountRecord>(
 export const tasksTable = defineTable<Omit<TaskRecord, 'dependsOn' | 'makers'>>(
   'tasks',
   [
-    'id', 'projectId', 'role', 'kind', 'title', 'brief', 'acceptance', 'state', 'priority', 'model', 'effort', 'planAfter', 'leadReviews', 'mayPush', 'correctivePasses',
+    'id', 'projectId', 'role', 'kind', 'title', 'brief', 'acceptance', 'state', 'stateSince', 'priority', 'backlog', 'clearedAt', 'model', 'effort', 'planAfter', 'leadReviews', 'mayPush', 'correctivePasses',
     'errorCount', 'nudges', 'interruptions', 'mergeRecorded', 'notBefore', 'branch', 'worktree', 'baseSha', 'headSha', 'submission', 'mergeSha',
-    'mergeBaseSha', 'stackSha', 'stackBaseSha', 'stackTopSha', 'setbacks', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'machineId', 'runEpoch', 'fromHelper', 'createdAt', 'updatedAt',
+    'mergeBaseSha', 'stackSha', 'stackBaseSha', 'stackTopSha', 'setbacks', 'flags', 'handoff', 'wait', 'waitUntil', 'progressNote', 'lastError', 'machineId', 'runEpoch', 'fromHelper', 'mergeYes', 'takesBack', 'conflicts', 'facts', 'conflict', 'bringing', 'createdAt', 'updatedAt',
   ],
-  { json: ['submission', 'setbacks', 'flags', 'handoff', 'wait'], bool: ['mergeRecorded', 'planAfter', 'leadReviews', 'mayPush', 'fromHelper'] },
+  { json: ['submission', 'setbacks', 'flags', 'handoff', 'wait', 'mergeYes', 'facts', 'conflict'], bool: ['mergeRecorded', 'planAfter', 'leadReviews', 'mayPush', 'fromHelper', 'backlog'] },
 );
 
 export const sessionsTable = defineTable<SessionRecord>(
@@ -83,9 +84,9 @@ export const turnsTable = defineTable<TurnRecord>(
   'turns',
   [
     'id', 'sessionId', 'prompt', 'setup', 'state', 'errorKind', 'reason', 'costUsd', 'inputTokens', 'cachedTokens', 'cacheWriteTokens', 'outputTokens',
-    'machineId', 'startedAt', 'endedAt',
+    'machineId', 'startedAt', 'firstOutputAt', 'toolUse', 'endedAt',
   ],
-  { json: ['setup'] },
+  { json: ['setup', 'toolUse'] },
 );
 
 type MessageRow = Omit<MessageRecord, 'source'> & { sourceTurn: Id | null; sourceBlock: string | null };
@@ -93,23 +94,28 @@ export const messagesTable = defineTable<MessageRow>(
   'messages',
   [
     'id', 'idempotencyKey', 'projectId', 'taskId', 'sessionId', 'sender', 'recipient', 'body', 'badge', 'sourceTurn',
-    'sourceBlock', 'wakes', 'attempts', 'deliveredTurn', 'createdAt',
+    'sourceBlock', 'wakes', 'attempts', 'deliveredTurn', 'passed', 'createdAt',
   ],
   { bool: ['wakes'] },
 );
 
 export const picturesTable = defineTable<PictureRecord>('pictures', [
-  'id', 'projectId', 'messageId', 'taskId', 'type', 'bytes', 'givenSession', 'failures',
-]);
+  'id', 'projectId', 'messageId', 'taskId', 'type', 'bytes', 'givenSession', 'failures', 'videoId', 'moments',
+], { json: ['moments'] });
+
+export const videosTable = defineTable<VideoRecord>('videos', ['id', 'projectId', 'type', 'bytes', 'createdAt', 'facts'], { json: ['facts'] });
 
 export const seenPicturesTable = defineTable<SeenPictureRecord>('seen_pictures', ['id', 'projectId', 'sessionId', 'type', 'bytes', 'createdAt']);
 
 /** The pictures of a row as JSON, for a subquery. NULL when it has none. */
 const picturesOf = (condition: string): string =>
-  `(SELECT iif(count(*) = 0, NULL, json_group_array(json_object('id', p.id, 'type', p.type, 'bytes', p.bytes) ORDER BY p.rowid))
-    FROM pictures p WHERE ${condition})`;
+  `(SELECT iif(count(*) = 0, NULL, json_group_array(json_object('id', p.id, 'type', p.type, 'bytes', p.bytes, 'video', iif(v.facts IS NULL, NULL, json_object('id', v.id, 'durationMs', v.facts ->> 'durationMs', 'moments', json(coalesce(p.moments, '[]'))))) ORDER BY p.rowid))
+    FROM pictures p LEFT JOIN videos v ON v.id = p.video_id WHERE ${condition})`;
+/** Those of a task, for its page. */
+export const TASK_PICTURES = `SELECT ${picturesOf('p.task_id = @id')} AS pictures`;
 export const MESSAGE_SELECT = `SELECT ${messagesTable.select('m')}, ${picturesOf('p.message_id = m.id')} AS pictures FROM messages m`;
-export const decodePictures = (json: unknown): PictureView[] | null => (typeof json === 'string' ? (JSON.parse(json) as PictureView[]) : null);
+export const decodePictures = (json: unknown): PictureView[] | null => 
+  typeof json === 'string' ? (JSON.parse(json) as (PictureView & { video: PictureView['video'] | null })[]).map(({ video, ...picture }) => ({ ...picture, ...(video && { video }) })) : null;
 
 export const questionsTable = defineTable<QuestionRecord>(
   'questions',
@@ -167,9 +173,9 @@ export const devicesTable = defineTable<DeviceRecord>('devices', [
   'id', 'name', 'kind', 'tokenHash', 'createdAt', 'lastSeenAt', 'revokedAt',
 ]);
 
-export const notesTable = defineTable<Note>('notes', ['id', 'projectId', 'text', 'author', 'pinned', 'approved', 'createdAt', 'updatedAt'], {
-  json: ['author'],
-  bool: ['pinned', 'approved'],
+export const notesTable = defineTable<Note>('notes', ['id', 'projectId', 'text', 'author', 'pinned', 'approved', 'createdAt', 'updatedAt', 'files', 'isOutdated', 'usedAt', 'retiredAt'], {
+  json: ['author', 'files'],
+  bool: ['pinned', 'approved', 'isOutdated'],
 });
 
 // Other computers ---------------------------------------------------------------------------
@@ -239,9 +245,9 @@ export const releasesTable = defineTable<ReleaseRecord>('handover_releases', [
 
 // Tasks and sessions come with what their views need, so that lists take one query -----------
 
-export type TaskRow = TaskRecord & { reportsToOwner: boolean; isLeadsReview: boolean; openSessionId: Id | null; openAccountId: Id | null; usage: TokenUse | null };
+export type TaskRow = TaskRecord & { reportsToOwner: boolean; isLeadsReview: boolean; goalId: Id | null; openSessionId: Id | null; openAccountId: Id | null; usage: TokenUse | null };
 export const TASK_SELECT = `
-  SELECT ${tasksTable.select('t')},
+  SELECT ${tasksTable.select('t')}, t.goal_id AS goalId,
     (SELECT json_group_array(d.depends_on ORDER BY d.rowid) FROM task_deps d WHERE d.task_id = t.id) AS dependsOn,
     (SELECT json_group_array(k.machine_id ORDER BY k.rowid) FROM task_makers k WHERE k.task_id = t.id) AS makers,
     coalesce((SELECT r.reports_to = 'owner' FROM roles r WHERE r.project_id = t.project_id AND r.name = t.role), 0) AS reportsToOwner,
@@ -260,7 +266,7 @@ export const decodeTask = (row: unknown): TaskRow => {
   task.usage = JSON.parse((task.usage as unknown as string | null) ?? 'null');
   return task;
 };
-export const taskRecordOf = ({ reportsToOwner: _r, isLeadsReview: _l, openSessionId: _s, openAccountId: _a, usage: _u, ...task }: TaskRow): TaskRecord => task;
+export const taskRecordOf = ({ reportsToOwner: _r, isLeadsReview: _l, goalId: _g, openSessionId: _s, openAccountId: _a, usage: _u, ...task }: TaskRow): TaskRecord => task;
 
 /** `setup`: undefined when its last turn is from before that was kept, as in `SessionView`. */
 export type SessionRow = SessionRecord & { runningId: Id | null; runningSince: number | null; setup: TurnSetup | null | undefined };
@@ -277,11 +283,11 @@ export const decodeSession = (row: unknown): SessionRow => {
 };
 export const sessionRecordOf = ({ runningId: _r, runningSince: _t, setup: _u, ...session }: SessionRow): SessionRecord => session;
 
-export type ProjectRow = ProjectRecord & { merged: number; total: number; roleChats: RoleChatView[]; helpers: ProjectHelper[]; doneGoalId: Id | null };
+export type ProjectRow = ProjectRecord & { merged: number; total: number; roleChats: RoleChatView[]; helpers: ProjectHelper[]; goalId: Id | null; doneGoalId: Id | null };
 export const PROJECT_SELECT = `
-  SELECT ${projectsTable.select('p')}, p.done_goal_id AS doneGoalId,
-    (SELECT count(*) FROM tasks t WHERE t.project_id = p.id AND t.state IN ('merged','accepted')) AS merged,
-    (SELECT count(*) FROM tasks t WHERE t.project_id = p.id AND t.state NOT IN ('closed','cancelled')) AS total,
+  SELECT ${projectsTable.select('p')}, p.goal_id AS goalId, p.done_goal_id AS doneGoalId,
+    (SELECT count(*) FROM tasks t WHERE t.project_id = p.id AND t.state IN ('merged','accepted') AND t.cleared_at IS NULL) AS merged,
+    (SELECT count(*) FROM tasks t WHERE t.project_id = p.id AND t.state NOT IN ('closed','cancelled') AND t.backlog = 0 AND t.cleared_at IS NULL) AS total,
     (SELECT json_group_array(json_object('role', c.role, 'title', (SELECT r.title FROM roles r WHERE r.project_id = c.project_id AND r.name = c.role), 'pausedReason', c.paused_reason, 'wait', json(c.wait)) ORDER BY c.rowid)
      FROM role_chats c WHERE c.project_id = p.id AND (c.paused_reason IS NOT NULL OR c.wait <> '[]')) AS roleChats,
     (SELECT json_group_array(json_object('machineId', h.machine_id, 'sendIgnoredFiles', json(iif(h.send_ignored, 'true', 'false'))) ORDER BY h.rowid)
@@ -293,7 +299,7 @@ export const decodeProject = (row: unknown): ProjectRow => {
   project.helpers = JSON.parse(project.helpers as unknown as string);
   return project;
 };
-export const projectRecordOf = ({ merged: _m, total: _t, roleChats: _c, helpers: _h, doneGoalId: _d, ...project }: ProjectRow): ProjectRecord => project;
+export const projectRecordOf = ({ merged: _m, total: _t, roleChats: _c, helpers: _h, goalId: _g, doneGoalId: _d, ...project }: ProjectRow): ProjectRecord => project;
 
 export const decodeMessage = (row: unknown): MessageRecord => {
   const { sourceTurn, sourceBlock, ...message } = messagesTable.decode(row);
@@ -314,6 +320,7 @@ export const projectViewOf = (p: ProjectRow): ProjectView => ({
   mergePolicy: p.mergePolicy,
   pushPolicy: p.pushPolicy,
   leadReviews: p.leadReviews,
+  freshReview: p.freshReview,
   approvalMode: p.approvalMode,
   agentTodos: p.agentTodos,
   maxTurnsPerHour: p.maxTurnsPerHour,
@@ -323,6 +330,7 @@ export const projectViewOf = (p: ProjectRow): ProjectView => ({
   config: p.config,
   copyFiles: p.copyFiles,
   progress: { merged: p.merged, total: p.total },
+  goalId: p.goalId,
   doneGoalId: p.doneGoalId,
   ...((p.mainState !== 'here' || p.mainEpoch > 1) && { main: { state: p.mainState, machineId: p.mainMachineId, epoch: p.mainEpoch } }),
   ...(p.helpers.length > 0 && { helpers: p.helpers }),
@@ -359,8 +367,12 @@ export const taskViewOf = (t: TaskRow): TaskView => ({
   role: t.role,
   kind: t.kind,
   title: t.title,
+  goalId: t.goalId,
   state: t.state,
+  stateSince: t.stateSince,
   priority: t.priority,
+  ...(t.backlog && { backlog: true as const }),
+  ...(t.clearedAt !== null && { clearedAt: t.clearedAt }),
   reportsToOwner: t.reportsToOwner,
   leadReviews: t.isLeadsReview,
   mayPush: t.mayPush,
@@ -385,6 +397,10 @@ export const taskViewOf = (t: TaskRow): TaskView => ({
   usage: t.usage,
   ...(t.machineId !== null && { machineId: t.machineId }),
   ...(t.makers.length > 0 && { makers: t.makers }),
+  ...(t.mergeYes !== null && { mergeYes: t.mergeYes }),
+  ...(t.takesBack !== null && { takesBack: t.takesBack }),
+  ...(t.facts !== null && { facts: t.facts }),
+  ...(t.conflict !== null && { conflict: t.conflict }),
   createdAt: t.createdAt,
   updatedAt: t.updatedAt,
 });
@@ -408,6 +424,7 @@ export const sessionViewOf = (s: SessionRow): SessionView => ({
 
 export const messageViewOf = (m: MessageRecord): MessageView => ({
   id: m.id,
+  passed: m.passed,
   projectId: m.projectId,
   taskId: m.taskId,
   sessionId: m.sessionId,

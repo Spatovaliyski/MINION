@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import type { DaemonFailure, FromDaemon, ToDaemon } from '@orc/contracts';
+import type { DaemonFailure, FromDaemon, LookedPage, ToDaemon, VideoLook, VideoSeen } from '@orc/contracts';
+import type { Look } from './look.ts';
 
 /** Ending the running turns takes a moment. After this the daemon is ended the hard way. */
 const STOP_TIMEOUT_MS = 30_000;
@@ -33,10 +34,14 @@ export interface DaemonStart {
   env: NodeJS.ProcessEnv;
   /** It ended without being asked to. */
   onCrash(details: string): void;
+  /** An agent wants to see a page. */
+  onLook(wanted: Look): Promise<LookedPage | { problem: string }>;
+  /** An agent wants to see more of a video. */
+  onWatch(wanted: VideoLook): Promise<VideoSeen | { problem: string }>;
   stopTimeoutMs?: number;
 }
 
-export const startDaemon = ({ node, entry, env, onCrash, stopTimeoutMs = STOP_TIMEOUT_MS }: DaemonStart): Promise<Daemon> =>
+export const startDaemon = ({ node, entry, env, onCrash, onLook, onWatch, stopTimeoutMs = STOP_TIMEOUT_MS }: DaemonStart): Promise<Daemon> =>
   new Promise((resolve, reject) => {
     const child = spawn(node, [entry], { env, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true });
     let errors = '';
@@ -90,6 +95,14 @@ export const startDaemon = ({ node, entry, env, onCrash, stopTimeoutMs = STOP_TI
       if (answer.type === 'failed') return fail(new DaemonError(answer.reason, answer.message));
       if (answer.type === 'link') return waiting.shift()?.(answer.url);
       if (answer.type === 'working') return counting.shift()?.(answer.agents);
+      if (answer.type === 'look') {
+        const { id, ...wanted } = answer;
+        return void onLook(wanted).then(page => send({ type: 'looked', id, page }));
+      }
+      if (answer.type === 'watch') {
+        const { id, wanted } = answer;
+        return void onWatch(wanted).then(seen => send({ type: 'watched', id, seen }));
+      }
       if (state !== 'starting') return;
       state = 'running';
       clearTimeout(tooLong);

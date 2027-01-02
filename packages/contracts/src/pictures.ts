@@ -85,8 +85,17 @@ export const newPicturesSchema = z
 /** A request with pictures is far larger than any other. */
 export const MAX_PICTURE_BODY_BYTES = base64Length(MAX_PICTURES_BYTES) + 1024 * 1024;
 
-export const pictureViewSchema = z.object({ id: idSchema, type: pictureTypeSchema, bytes: z.number().int().positive() });
+export const pictureViewSchema = z.object({
+  id: idSchema,
+  type: pictureTypeSchema,
+  bytes: z.number().int().positive(),
+  /** It is a sheet with moments of this video. All sheets of one video stand side by side. */
+  video: z.object({ id: idSchema, durationMs: z.number().int().positive(), moments: z.array(z.number().int().nonnegative()) }).optional(),
+});
 export type PictureView = z.infer<typeof pictureViewSchema>;
+
+/** In place of the name of a tool: the agent wrote `![what](file)` into its message, and this is a copy of that file. */
+export const SHOWN_PICTURE = 'shown_picture';
 
 /** Where a paired device reads a picture. */
 export const PICTURE_PATH = '/api/pictures/:id';

@@ -58,6 +58,31 @@ export interface Managed {
   kill(): Promise<void>;
 }
 
+export interface PtyOptions {
+  /** An absolute path. The name of the folder is never part of a command. */
+  cwd: string;
+  columns: number;
+  rows: number;
+  /** What the program writes for its screen, with the codes in it, and never half a character. */
+  onData(text: string): void;
+}
+
+/** A shell with a screen of its own. The owner types into it, and nobody else. */
+export interface Pty {
+  /** Such as "PowerShell" or "zsh". */
+  shell: string;
+  write(text: string): void;
+  /** The last size counts. Ignored after the end. */
+  resize(columns: number, rows: number): void;
+  /** The program waits too, as soon as what the system keeps for it is full. */
+  pause(): void;
+  resume(): void;
+  /** Never rejects. Resolves after the last output, with 128 and the signal when one ended it, as shells say it. */
+  exit: Promise<number>;
+  /** Ends everything that was started in it, also when the shell has already exited. Resolves when it is gone. */
+  kill(): Promise<void>;
+}
+
 export interface CommandResult extends Exit {
   stdout: string;
   stderr: string;
@@ -145,6 +170,11 @@ export interface Platform {
   openFolder(folder: string, entry: FolderEntry): Promise<void>;
   /** Opens a visible terminal window that runs this command. */
   openTerminal(exe: string, args: string[], options: { cwd: string; env: Record<string, string> }): Promise<void>;
+  /**
+   * The owner's shell, inside this app. It gets the owner's own environment as `openFolder` does, and is recorded and
+   * ended as a program of this app. `unavailable` when it can't be started.
+   */
+  openShell(options: PtyOptions): Promise<Pty>;
   /** Returns the function that lets the computer sleep again. */
   keepAwake(): () => void;
 }

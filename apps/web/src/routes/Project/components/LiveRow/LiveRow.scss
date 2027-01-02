@@ -9,26 +9,9 @@
   font-size: $font-sm;
 }
 
-// The step of a turn can be a whole command: it is cut off, never wrapped.
-.step {
-  overflow: hidden;
-
-  > span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-
 // Why something waits is read as a whole.
 .reason {
   flex: 1;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-// Fixed-width digits, so the line doesn't tremble every second.
-.time {
-  flex: none;
-  color: $color-ink-muted;
-  font-variant-numeric: tabular-nums;
 }

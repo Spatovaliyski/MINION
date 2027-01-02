@@ -23,4 +23,4 @@
 - React 19 types: `React.useRef(initialValue)` always takes an argument.
 - Error codes are strings from the daemon's error body, not numbers.
 - No Zustand or TanStack Query: one event-stream provider with reader hooks.
-- Only VirtualList and Menu may set element styles, through refs; bars use native progress elements.
+- Only VirtualList, Menu, and the libraries inside TerminalPanel and the editor of FilesPanel may set element styles, through refs or style sheets made in code, because the page's CSP refuses `style` attributes; bars use native progress elements.

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { createGates } from '@orc/gates';
-import { createCommittedFiles, createGit } from '@orc/git';
+import { createCommittedFiles, createGit, type Git } from '@orc/git';
 import { APP_NAME, APP_SLUG, LINK_ENABLED, LOCAL_HOST_NAME, type Clock, type Log, type Ms, type Platform, type ProviderAdapter, type ProviderDeps, type ProviderId, type Store } from '@orc/contracts';
 import { openStore } from '@orc/db';
 import { mcpRoute, runTool } from '@orc/mcp';
@@ -10,6 +10,7 @@ import { createPlatform } from '@orc/platform';
 import { createDevices } from './access/devices.ts';
 import { createAccounts } from './accounts/accounts.ts';
 import { createBrain } from './brain/brain.ts';
+import { createExplorer } from './brain/explorer.ts';
 import { dataFolder, DEFAULT_PORT, DEV_WEB_PORT, type Config } from './config.ts';
 import type { Core } from './core.ts';
 import { createDemo } from './demo.ts';
@@ -33,10 +34,14 @@ import { needProgram } from './machine/setup.ts';
 import { createStorage, type StorageOptions } from './machine/storage.ts';
 import { startUpkeep } from './machine/upkeep.ts';
 import { createOpening } from './opening/opening.ts';
+import { findFfmpeg, watchWithFfmpeg } from './pictures/ffmpeg.ts';
 import { createPictures } from './pictures/pictures.ts';
+import { createVideos, type VideosOptions } from './pictures/videos.ts';
 import { placesOf, type TurnProviders } from './places.ts';
+import type { Looking } from './looking.ts';
 import { createNotes } from './memory/notes.ts';
 import { createMerging } from './merging/merging.ts';
+import { createBrowsing } from './projects/browsing.ts';
 import { createCloning } from './projects/cloning.ts';
 import { createFirstCommit } from './projects/firstCommit.ts';
 import { createConfigReader } from './projects/projectConfig.ts';
@@ -49,14 +54,19 @@ import { createTailscale } from './phone/tailscale.ts';
 import { createPushing } from './pushing/pushing.ts';
 import { createProposals } from './proposal/propose.ts';
 import { recover } from './recovery.ts';
+import { createBranchFacts } from './tasks/facts.ts';
 import { createTasks } from './tasks/tasks.ts';
+import { createWork } from './tasks/work.ts';
 import { createTeam, teamOfAll } from './team/team.ts';
+import { createTerminals } from './terminal/terminals.ts';
 import { createApprovals } from './turns/approvals.ts';
-import { createDangerCheck } from './turns/danger.ts';
+import { createCommandChecks } from './turns/danger.ts';
 import { createDispatcher } from './turns/dispatcher.ts';
+import { createOutputs } from './turns/outputs.ts';
 import { createRunner } from './turns/runner.ts';
 import { createTextStream } from './turns/texts.ts';
 import { VERSION } from './version.ts';
+import type { Watching } from './watching.ts';
 
 /** What tests put in place of the real thing. */
 export interface Overrides {
@@ -71,6 +81,13 @@ export interface Overrides {
   storage?: StorageOptions;
   /** After this long without a sign of life a turn is ended. */
   silenceMs?: Ms;
+  /** In place of the setting, for one command of a worker. */
+  commandMs?: Ms;
+  /** Left out: no agent can look at a page. */
+  looking?: Looking;
+  /** Left out: only ffmpeg can read videos, where there is one. */
+  watching?: Watching;
+  videos?: VideosOptions;
   /** Where the app runs from. */
   appFolder?: string;
   /** After this long the suggestion of a team goes on without the agent. */
@@ -100,12 +117,12 @@ const realProviders = async ({ platform, dataDir, log, ...core }: Core): Promise
   const [{ createClaudeProvider }, { createCodexProvider }] = await Promise.all([import('@orc/provider-claude'), import('@orc/provider-codex')]);
   const scratchDir = scratchFolder(dataDir);
   mkdirSync(scratchDir, { recursive: true });
-  const checkCommand = createDangerCheck({ platform, dataDir });
+  const checks = createCommandChecks({ platform, dataDir });
   const deps = (name: ProviderId): ProviderDeps => ({
     platform,
     program: () => needProgram({ platform, dataDir, log, ...core }, name),
     scratchDir,
-    checkCommand,
+    ...checks,
     log,
   });
   return {
@@ -162,7 +179,17 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     const accounts = createAccounts(core, providers, { ...(overrides.lookEveryMs !== undefined && { lookEveryMs: overrides.lookEveryMs }) });
     undo.push(accounts.stop);
     const gitPath = () => store.read.settings().machine.programs.git;
-    const git = createGit({ platform, gitPath });
+    const plainGit = createGit({ platform, gitPath });
+    const git: Git = {
+      ...plainGit,
+      // For whoever removes one: Windows keeps a folder that a shell stands in. One with work in it stays, and so do its terminals.
+      removeWorktree: async (repo, dir) => {
+        const mayGo = terminals.hasIn(dir) && (await plainGit.status(dir).then(({ dirty }) => dirty.length === 0, () => true));
+        if (mayGo) await terminals.endIn(dir);
+        return plainGit.removeWorktree(repo, dir);
+      },
+    };
+    const terminals = createTerminals(core, plainGit);
     const committed = createCommittedFiles({ platform, gitPath });
     const brain = createBrain(core, git, committed);
     undo.push(brain.stop);
@@ -180,10 +207,19 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
       ...(overrides.storage && { options: overrides.storage }),
     });
     const resources = createResources(core, lookAgain, storage.exceededGb);
-    const approvals = createApprovals(core);
-    const pictures = createPictures(core);
+    const approvals = createApprovals(core, { changedFiles: async cwd => (await git.status(cwd)).dirty });
+    const ffmpeg = findFfmpeg(platform.minimalEnv());
+    const watchers = [...(overrides.watching ? [overrides.watching] : []), ...(ffmpeg === null ? [] : [watchWithFfmpeg(platform, ffmpeg, dataDir)])];
+    const videos = createVideos(core, watchers, id => pictures.file(id)?.data ?? null, overrides.videos);
+    const pictures = createPictures(core, videos.canSee);
+    const sweepFiles = () => {
+      pictures.sweep();
+      videos.sweep();
+    };
+    const outputs = createOutputs(core);
     const runner = createRunner({
       core,
+      outputs,
       providersOn: placesOf<TurnProviders>(providers, () => link?.tasks.providers ?? null),
       approvals,
       pictures,
@@ -191,12 +227,15 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
       mcpUrl: () => `http://127.0.0.1:${port}/mcp`,
       onCount: agents => awake.update({ agents }),
       ...(overrides.silenceMs !== undefined && { silenceMs: overrides.silenceMs }),
+      ...(overrides.commandMs !== undefined && { commandMs: overrides.commandMs }),
     });
     const gates = createGates({ platform });
     const readConfig = createConfigReader(git, gates);
     const notes = createNotes(core);
     const merging = createMerging({ core, git, committed, gates, readConfig, limits: resources.limits, helpers: () => link?.checks ?? null });
+    const branchFacts = createBranchFacts(core, git);
     const pushing = createPushing(core, git);
+    const work = createWork(core, git);
     const tasks = createTasks({ core, runner, git, gates, notes, brain, pictures, readConfig, merging, pushing, elsewhere: () => link?.tasks ?? null });
     /** With what linked computers lend. */
     const allLimits = () => (link ? { ...resources.limits(), helpers: link.tasks.offers() } : resources.limits());
@@ -256,7 +295,8 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
       newCode: devices.newHomeCode,
       ...(overrides.home && { options: overrides.home }),
     });
-    const team = createTeam(core, tasks, notes, brain, pushing, approvals, allLimits);
+    const looking = overrides.looking ? { ...overrides.looking, ownPorts: () => [port, config.phonePort ?? remotePortFor(config.port), homePortFor(config.port), linkPortFor(config.port)] } : null;
+    const team = createTeam(core, tasks, notes, brain, createExplorer(core, git, committed, brain), pushing, approvals, pictures, videos, allLimits, looking);
     /** It is there also while the owner has it off, but opens nothing then. Null in a version without it, whose routes answer `unavailable`. */
     const link: Link | null = LINK_ENABLED
       ? createLink({
@@ -288,6 +328,8 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
       devices,
       events,
       pictures,
+      videos,
+      terminals,
       webDist: config.webDist,
       certificate: home.certificate,
       handlers: mergeHandlers(
@@ -301,16 +343,21 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
         projects.handlers,
         cloning.handlers,
         createOpening(core, git),
+        terminals.handlers,
+        createBrowsing(core, git, committed, work, brain),
         createFirstCommit(core, git, overrides.appFolder).handlers,
         proposals.handlers,
         brain.handlers,
         createRoles(core, lead, tasks),
         accounts.handlers,
         lead.handlers,
+        videos.handlers,
         notes.handlers,
         tasks.handlers,
+        work.handlers,
         merging.handlers,
         pushing.handlers,
+        outputs.handlers,
         { ...approvals.handlers, decideApproval: tasks.decideApproval(pushing.decide(approvals.handlers.decideApproval)) },
       ),
     };
@@ -323,7 +370,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     // Before it: closing waits for the requests that are still answered.
     undo.push(proposals.stop, cloning.stop, installs.stop);
     // An open socket would keep the server from closing.
-    undo.push(events.stop);
+    undo.push(events.stop, terminals.stop);
     await server.listen({ host: '127.0.0.1', port: config.port });
     const { port } = server.server.address() as AddressInfo;
     lock.announce({ pid: process.pid, port });
@@ -339,8 +386,8 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     // Last, because from here on agents run and need everything above.
     await resources.start();
     // Those of what was deleted just before the app stopped.
-    pictures.sweep();
-    undo.push(resources.stop, startUpkeep(core, pictures.sweep));
+    sweepFiles();
+    undo.push(resources.stop, startUpkeep(core, sweepFiles, notes.tidy));
     // Switching it off or on also counts for agents that already work.
     undo.push(
       store.subscribe(events => {
@@ -350,12 +397,13 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
     accounts.start();
     undo.push(() => tasks.stop(() => runner.stopAll(`${APP_NAME} was closed`)));
     tasks.start();
-    undo.push(pushing.stop, merging.stop);
+    undo.push(pushing.stop, merging.stop, branchFacts.stop);
     pushing.start();
     merging.start();
+    branchFacts.start();
     brain.start();
     dispatcher.start();
-    undo.push(dispatcher.stop, watchQuota(core), watchGoals(core), approvals.watch());
+    undo.push(dispatcher.stop, watchQuota(core), watchGoals(core), approvals.watch(), tasks.questions.watch(), tasks.review.watch());
     storage.start();
     undo.push(storage.stop);
 

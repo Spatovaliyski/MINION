@@ -69,6 +69,18 @@
   }
 }
 
+// Pressed, and waiting to be sent together with the other answers.
+.pressed {
+  border-color: $color-accent-bar;
+  background: $color-hover;
+}
+
+.mark {
+  flex: none;
+  align-self: center;
+  color: $color-accent-ink;
+}
+
 .box {
   flex: none;
   width: $radio-size;

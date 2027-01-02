@@ -55,7 +55,7 @@ describe.skipIf(!exe)(`installed Codex ${exe?.version ?? '(not found)'}`, { time
     await expect(b.codex.readQuota(b.account)).rejects.toMatchObject({ code: 'unauthorized' });
     expect(readFileSync(join(b.account.homeDir, 'config.toml'), 'utf8')).toContain('cli_auth_credentials_store = "file"');
     expect(existsSync(join(b.account.homeDir, 'auth.json'))).toBe(false);
-    const account = new CodexAccount({ platform: b.platform, program: async () => exe!, scratchDir: b.cwd, checkCommand: () => null, log: () => {} }, b.account);
+    const account = new CodexAccount({ platform: b.platform, program: async () => exe!, scratchDir: b.cwd, checkCommand: () => null, isHarmless: () => false, log: () => {} }, b.account);
     await expect(account.use(requireFileStore)).resolves.toBeUndefined();
     await account.dispose();
   });

@@ -21,6 +21,11 @@ const bareCommand = (fields: Json): string => {
   return (actions.length === 1 ? text(record(actions[0]).command) : null) ?? text(fields.command) ?? '';
 };
 
+/** The tools of MINION that answer with pictures, of which the chat shows the first. */
+const isLook = ({ server, tool }: Json): boolean => server === MCP_SERVER_NAME && (tool === 'look_at_page' || tool === 'see_video');
+/** The page, or the stretch of the video. */
+const lookedAt = (args: Json): string => text(args.address) ?? [text(args.from), text(args.to)].filter(Boolean).join(' – ');
+
 /** Null for items that aren't tools, and for kinds this version doesn't know. */
 export const toolOf = (item: ThreadItem, cwd: string): { name: string; summary: string } | null => {
   const { type, fields } = item;
@@ -30,7 +35,7 @@ export const toolOf = (item: ThreadItem, cwd: string): { name: string; summary: 
     case 'fileChange':
       return { name: 'apply_patch', summary: oneLine(readChanges(fields.changes).map(({ path }) => shorten(path, cwd)).join(', ')) };
     case 'mcpToolCall':
-      return { name: `mcp__${text(fields.server) ?? 'unknown'}__${text(fields.tool) ?? 'unknown'}`, summary: '' };
+      return { name: `mcp__${text(fields.server) ?? 'unknown'}__${text(fields.tool) ?? 'unknown'}`, summary: isLook(fields) ? oneLine(lookedAt(record(fields.arguments))) : '' };
     case 'dynamicToolCall':
       return { name: text(fields.tool) ?? 'tool', summary: '' };
     case 'webSearch':
@@ -68,7 +73,8 @@ export const toolEvent = (item: ThreadItem, cwd: string, phase: 'start' | 'end',
   const event = { type: 'tool', callId: item.id, ...tool, phase } as const;
   if (phase === 'start') return event;
   const isOk = ok ?? succeeded(item);
-  return { ...event, ok: isOk, ...(isOk && whatWasRead(item)) };
+  const output = outputOf(item, isOk);
+  return { ...event, ok: isOk, ...(isOk && whatWasRead(item)), ...(output && { output }) };
 };
 
 /**
@@ -78,11 +84,17 @@ export const toolEvent = (item: ThreadItem, cwd: string, phase: 'start' | 'end',
 const whatWasRead = ({ type, fields }: ThreadItem): { picture?: SeenPicture; skills?: string[] } => {
   const path = type === 'imageView' ? text(fields.path) : null;
   if (path) return { picture: { path } };
+  const data = type === 'mcpToolCall' && isLook(fields) ? text(list(record(fields.result).content).map(record).find(part => part.type === 'image')?.data) : null;
+  if (data) return { picture: { data } };
   if (type !== 'commandExecution') return {};
   const read = list(fields.commandActions).map(record).filter(action => action.type === 'read');
   const skills = read.flatMap(action => skillOfPath(text(action.path) ?? '') ?? []);
   return skills.length > 0 ? { skills } : {};
 };
+
+/** What a command printed, or why another tool failed. */
+const outputOf = ({ type, fields }: ThreadItem, isOk: boolean): string =>
+  (type === 'commandExecution' ? text(fields.aggregatedOutput) : isOk ? null : text(record(fields.error).message)) ?? '';
 
 const succeeded = ({ fields }: ThreadItem): boolean => {
   const { status, success, error } = fields;
@@ -120,7 +132,7 @@ export const commandApproval = (params: Json): { title: string; detail: TurnAppr
   // Without the command nobody can judge the request, so show everything that came with it.
   return command === null
     ? { title, detail: { kind: 'tool', name: 'shell', input: params } }
-    : { title, detail: { kind: 'command', command, cwd: text(params.cwd), ...(isPlainCommand(params) ? { shell: 'codex' as const } : {}) } };
+    : { title, detail: { kind: 'command', command, cwd: text(params.cwd), ...(isPlainCommand(params) ? { shell: 'codex' as const } : {}), ...(reason ? { says: reason } : {}) } };
 };
 
 /** The request itself names no file. They are in the item it belongs to. */

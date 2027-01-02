@@ -81,7 +81,8 @@ export function Shortcuts({ children }: Shortcuts.Props) {
       if (event.repeat) return;
       return setOpen(open === 'search' ? null : 'search');
     }
-    if (isInDialog || isTyping(event.target)) return;
+    // Its path also leads into an editor, which hides its inside from the page.
+    if (isInDialog || isTyping(event.composedPath()[0] ?? null)) return;
     // One letter must not throw away a setup that is half done.
     if (shortcut === 'next' && pathname === paths.newProject) return;
     event.preventDefault();

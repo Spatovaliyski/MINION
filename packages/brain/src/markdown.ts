@@ -46,9 +46,9 @@ export function* readMarkdown(lines: readonly string[], out: Collector): Steps<s
     const heading = /^ {0,3}(#{1,6})[ \t]/.exec(line);
     if (heading) {
       endParagraph();
-      out.heading(clean(text.slice(heading[1]!.length)), heading[1]!.length, i + 1);
+      out.heading(cleanHeading(text.slice(heading[1]!.length)), heading[1]!.length, i + 1);
     } else if (paragraph.length === 1 && /^(?:=+|-{2,})$/.test(text)) {
-      out.heading(clean(paragraph[0]!), text[0] === '=' ? 1 : 2, i);
+      out.heading(cleanHeading(paragraph[0]!), text[0] === '=' ? 1 : 2, i);
       paragraph = [];
     } else if (text === '') endParagraph();
     else if (paragraph.length < 12) paragraph.push(text);
@@ -57,7 +57,7 @@ export function* readMarkdown(lines: readonly string[], out: Collector): Steps<s
   return intro;
 }
 
-const clean = (text: string): string => oneLine(plain(text).replace(/[ \t]#+[ \t]*$/, ''), MAX_HEADING);
+export const cleanHeading = (text: string): string => oneLine(plain(text).replace(/[ \t]#+[ \t]*$/, ''), MAX_HEADING);
 
 /** Without link targets, emphasis and code marks. */
 const plain = (text: string): string =>

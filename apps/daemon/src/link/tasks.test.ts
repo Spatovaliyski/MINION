@@ -28,6 +28,24 @@ const picture = (bytes: number): string => {
 };
 
 describe('a task on a helper', () => {
+  it('can search the project there, and hears where something is', async () => {
+    const { pc, mac, project } = await startWorkers({ files: { 'hours.ts': 'export const openingHours = () => 9;\n' } });
+    await eventually('the index', async () => pc.app.store.read.brainStatus(project.id).state === 'ready');
+    const { promise: access, resolve } = Promise.withResolvers<{ url: string; token: string }>();
+    const { run } = mac.fakes.claude;
+    mac.fakes.claude.run = (request, approve) => (resolve(request.mcp!), run(request, approve));
+    mac.scripts.push(workOn('Look', ...hang));
+    addTask(pc, project.id, 'Look');
+    await eventually('the agent', async () => turnsOn(mac).length === 1);
+    const { url, token } = await access;
+    const answer = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_project', arguments: { query: 'openingHours' } } }),
+    });
+    expect(JSON.parse(((await answer.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text)).toEqual({ files: [{ path: 'hours.ts', matches: ['1: openingHours'] }] });
+  });
+
   it('sends pictures both ways: those of the owner, and what the agent looked at', async () => {
     const { pc, mac, project } = await startWorkers();
     const [given, seen] = [picture(700_000), picture(600_000)];

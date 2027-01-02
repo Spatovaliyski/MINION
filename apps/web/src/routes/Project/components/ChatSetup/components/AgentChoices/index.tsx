@@ -76,7 +76,7 @@ export namespace AgentChoices {
   export interface Props {
     role: Role;
     accounts: readonly AccountView[];
-    /** In equal shares, so that they line up with those above and below. */
+    /** Each in a column of the list around it, so that they line up with those above and below. */
     inColumns?: boolean;
     disabled: boolean;
     /** The whole role with what was chosen, to be saved at once. */

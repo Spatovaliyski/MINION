@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { LOCAL_HOST_NAME, MCP_PATH, routes, SOCKET_CLOSE_UNAUTHORIZED, type RouteName } from '@orc/contracts';
+import { LOCAL_HOST_NAME, MCP_PATH, routes, SOCKET_CLOSE_UNAUTHORIZED, terminalSocketPath, type RouteName } from '@orc/contracts';
 import { browserOn, send } from '../testing/bench.ts';
 import { HOST } from './testing/fake-tailscale.ts';
 import { startPhoneBench, type PhoneBench } from './testing/phone-bench.ts';
@@ -71,12 +71,14 @@ describe('the remote port', () => {
 
   it('lets a phone use no route that belongs to the PC', async () => {
     const names = (Object.keys(routes) as RouteName[]).filter(name => routes[name].access === 'local');
-    expect(names).toEqual(expect.arrayContaining(['createPairing', 'turnOnPhoneAccess', 'turnOffPhoneAccess', 'updateMachineSettings', 'revokeDevice', 'getOpening', 'openProject']));
+    expect(names).toEqual(expect.arrayContaining(['createPairing', 'turnOnPhoneAccess', 'turnOffPhoneAccess', 'updateMachineSettings', 'revokeDevice', 'getOpening', 'openProject', 'listTerminals', 'openTerminal', 'closeTerminal']));
     for (const name of names) {
       const { method, path } = routes[name];
       const answer = await bench.fromOutside({ method, path: path.replace(/:\w+/g, 'x'), cookie: phone, body: method === 'GET' ? undefined : {} });
       expect(answer.status, name).toBe(403);
     }
+    const upgrade = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' };
+    expect((await bench.fromOutside({ path: terminalSocketPath('x'), cookie: phone, origin: `https://${HOST}`, headers: upgrade })).status).toBe(403);
     expect((await bench.access()).state).toBe('on');
   });
 

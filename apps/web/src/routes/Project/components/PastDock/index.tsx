@@ -1,5 +1,5 @@
 import type { AccountView, AgentAddress, SessionView, TaskView } from '@orc/contracts';
-import { ApprovalMenu } from 'components/ApprovalMenu';
+import { AutonomyMenu } from 'components/AutonomyMenu';
 import { Button } from 'components/ui/Button';
 import { useContinuation } from 'hooks/useContinuation';
 import { useFilledTask } from 'hooks/useFilledTask';
@@ -80,7 +80,7 @@ function PastChat({ data, accounts, session, to }: { data: ProjectData; accounts
       projectId={projectId}
       to={to}
       naming={leadNaming(data.roles, t)}
-      approvals={<ApprovalMenu project={data.project} isFolding />}
+      approvals={<AutonomyMenu project={data.project} />}
       runningSessionId={null}
       isWaiting={false}
       goOn={{ sessionId: session.id, as }}
@@ -105,7 +105,7 @@ export function PastDock({ data, accounts, session, task, to }: PastDock.Props) 
       projectId={data.project.id}
       to={to}
       naming={leadNaming(data.roles, t)}
-      approvals={<ApprovalMenu project={data.project} isFolding />}
+      approvals={<AutonomyMenu project={data.project} />}
       runningSessionId={null}
       isWaiting={false}
       note={t('composer.past.task_open')}

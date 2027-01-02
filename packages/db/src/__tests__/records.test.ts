@@ -223,7 +223,7 @@ describe('notes', () => {
       w.createNote(newNote('n1', { projectId: null, author: agent, approved: false }));
       w.updateNote('n1', { approved: true, text: undefined }, NOW + 1);
     });
-    expect(store.read.note('n1')).toEqual(newNote('n1', { projectId: null, author: agent, updatedAt: NOW + 1 }));
+    expect(store.read.note('n1')).toEqual(newNote('n1', { projectId: null, author: agent, updatedAt: NOW + 1, usedAt: NOW + 1 }));
     store.tx(w => w.updateNote('n1', { text: 'New', pinned: true }, NOW + 2));
     expect(store.read.note('n1')).toMatchObject({ text: 'New', pinned: true, author: agent, createdAt: NOW, updatedAt: NOW + 2 });
     store.tx(w => w.deleteNote('n1'));
@@ -987,7 +987,7 @@ describe('machine', () => {
     const store = open();
     // What a version without that setting has stored.
     store.tx(w => w.saveSettings({ general: { workerSlots: 3, leadSlots: 1, sessionAffinityMinutes: 10, keepAwake: false } }));
-    expect(store.read.settings().general).toEqual({ workerSlots: 3, leadSlots: 1, sessionAffinityMinutes: 10, keepAwake: false, diskLimitGb: DEFAULT_SETTINGS.general.diskLimitGb });
+    expect(store.read.settings().general).toEqual({ workerSlots: 3, leadSlots: 1, sessionAffinityMinutes: 10, keepAwake: false, diskLimitGb: DEFAULT_SETTINGS.general.diskLimitGb, commandMinutes: DEFAULT_SETTINGS.general.commandMinutes });
     store.tx(w => w.saveSettings({ general: { diskLimitGb: null } }));
     store.tx(w => w.saveSettings({ general: { keepAwake: true } }));
     expect(store.read.settings().general).toMatchObject({ workerSlots: 3, diskLimitGb: null });
@@ -1087,6 +1087,40 @@ describe('pictures', () => {
     expect(store.read.picture('one')).toMatchObject({ projectId: 'p1', givenSession: 's1', failures: 1 });
     store.tx(w => w.archiveProject('p1', NOW));
     expect(store.read.picture('one')).toBeNull();
+  });
+
+  it('of a video belong together, and its file stays for as long as one is left', () => {
+    const store = seeded();
+    store.tx(w => w.createSession(newSession('l1', null)));
+    const sheet = (id: string, moments: number[], video = 'v1') => ({ ...picture(id), video: { id: video, durationMs: 9_000, moments } });
+    const facts = { durationMs: 9_000, width: 100, height: 50, everyMs: 100 };
+    const file = (id: string, createdAt: number) => ({ id, projectId: 'p1', type: 'video/mp4' as const, bytes: 5, createdAt });
+    store.tx(w => {
+      w.saveVideo(file('v1', NOW - 5));
+      w.saveVideo(file('v2', NOW - 5));
+      w.saveVideo(file('v3', NOW));
+      w.describeVideo('v1', facts);
+      // What came with the first message counts.
+      w.describeVideo('v1', { ...facts, durationMs: 1 });
+      w.createMessage(newMessage('m1', { pictures: [picture('plain'), sheet('one', [0, 500]), sheet('two', [900])] }));
+      w.createTask(newTask('t1', { pictures: [sheet('copy', [0, 500])] }));
+    });
+    expect(store.read.message('m1')?.pictures).toEqual([picture('plain'), sheet('one', [0, 500]), sheet('two', [900])]);
+    expect(store.read.videoSheets('v1').map(({ id, moments }) => [id, moments])).toEqual([['one', [0, 500]], ['two', [900]]]);
+    expect(store.read.video('v1')).toEqual({ ...file('v1', NOW - 5), facts });
+    expect(store.read.sessionVideos('l1')).toEqual([]);
+    store.tx(w => w.startTurn({ id: 'x1', sessionId: 'l1', prompt: 'x', startedAt: NOW, messageIds: ['m1'] }));
+    expect(store.read.sessionVideos('l1').map(({ id }) => id)).toEqual(['v1']);
+
+    store.tx(w => w.dropVideos(NOW));
+    expect(store.read.videoIds().toSorted()).toEqual(['v1', 'v3']);
+    store.tx(w => {
+      w.discardVideo('v1');
+      w.discardVideo('v3');
+    });
+    expect(store.read.videoIds()).toEqual(['v1']);
+    store.tx(w => w.archiveProject('p1', NOW));
+    expect(store.read.video('v1')).toBeNull();
   });
 
   it('leave messages and tasks without any as they were', () => {

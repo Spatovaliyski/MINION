@@ -1,8 +1,8 @@
 import { existsSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCommandCheck } from '@orc/core';
-import type { CheckCommand } from '@orc/contracts';
+import { createCommandCheck, createHarmlessCheck, type Surroundings } from '@orc/core';
+import type { CheckCommand, ProviderDeps } from '@orc/contracts';
 import type { Core } from '../core.ts';
 
 /** Where a path leads, with links followed as far as it exists. */
@@ -19,10 +19,10 @@ const realPath = (given: string): string => {
   }
 };
 
-/** The check of every command, with what it has to know of this computer. */
-export const createDangerCheck = ({ platform, dataDir }: Pick<Core, 'platform' | 'dataDir'>, home = os.homedir(), userTempDir = os.tmpdir()): CheckCommand => {
+/** What the checks of commands have to know of this computer. */
+const surroundings = ({ platform, dataDir }: Pick<Core, 'platform' | 'dataDir'>, home = os.homedir(), userTempDir = os.tmpdir()): Surroundings => {
   const env = Object.fromEntries(Object.entries(platform.minimalEnv()).map(([name, value]) => [name.toUpperCase(), value]));
-  return createCommandCheck({
+  return {
     isWindows: path.sep === '\\',
     home,
     userTempDir,
@@ -31,5 +31,13 @@ export const createDangerCheck = ({ platform, dataDir }: Pick<Core, 'platform' |
     env,
     realPath,
     exists: place => /^[\\/]{2}/.test(place) || existsSync(place),
-  });
+  };
+};
+
+export const createDangerCheck = (...of: Parameters<typeof surroundings>): CheckCommand => createCommandCheck(surroundings(...of));
+
+/** What every adapter asks about a command. */
+export const createCommandChecks = (...of: Parameters<typeof surroundings>): Pick<ProviderDeps, 'checkCommand' | 'isHarmless'> => {
+  const world = surroundings(...of);
+  return { checkCommand: createCommandCheck(world), isHarmless: createHarmlessCheck(world) };
 };

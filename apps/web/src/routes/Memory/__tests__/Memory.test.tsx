@@ -15,6 +15,10 @@ const note = (o: Partial<Note> = {}): Note => ({
   approved: true,
   createdAt: T0,
   updatedAt: T0,
+  files: [],
+  isOutdated: false,
+  usedAt: T0,
+  retiredAt: null,
   ...o,
 });
 const agent: Note['author'] = { by: 'agent', role: 'Developer', projectId: 'p1', taskId: 't1' };
@@ -36,6 +40,16 @@ afterEach(() => {
 });
 
 describe('Memory', () => {
+  it('should keep retired notes apart and bring one back', async () => {
+    const { daemon } = await open([note(), note({ id: 'n2', text: 'Old port.', author: agent, retiredAt: T0, isOutdated: true })], { 'PATCH /api/notes/n2': note({ id: 'n2' }) });
+    const retired = screen.getByRole('region', { name: 'memory.retired' });
+    within(retired).getByText('Old port.');
+    within(retired).getByText('memory.outdated');
+    expect(within(retired).queryByText('Tests run with npm test.')).toBeNull();
+    await click(within(retired).getByRole('button', { name: 'memory.bring_back' }));
+    expect(daemon.changes()).toEqual([{ call: 'PATCH /api/notes/n2', body: { retired: false } }]);
+  });
+
   it('should say who wrote each note, with a link to the task', async () => {
     await open([note(), note({ id: 'n2', text: 'Port 0 in tests.', author: agent })]);
 

@@ -7,8 +7,10 @@ import { TaskProgress } from 'components/TaskProgress';
 import { TaskState } from 'components/TaskState';
 import { Button } from 'components/ui/Button';
 import { Card } from 'components/ui/Card';
+import { useConnection } from 'hooks/useLive';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
+import { goingStatus, goingText } from 'utils/going';
 import type { ManagerState } from 'utils/managerState';
 import { FOCUS_COMPOSER, paths } from 'utils/paths';
 import { lineText, waitLines, type Line } from 'utils/taskLine';
@@ -16,10 +18,8 @@ import type { ShownStatus, TaskStatus } from 'utils/taskStatus';
 import cssClasses from './ManagerCard.scss';
 
 /** The Manager is no task, but it shows its state like one: the same icon and colour say whose move it is. */
-const STATUS: Record<ManagerState['kind'], ShownStatus> = {
+const STATUS: Record<Exclude<ManagerState['kind'], 'busy'>, ShownStatus> = {
   working: 'working',
-  // Waiting for its workers is an agent's move too.
-  workers: 'working',
   paused: 'needs_you',
   waiting: 'waiting',
   idle: 'waiting',
@@ -35,7 +35,12 @@ const linesOf = (state: ManagerState, now: Ms): Line[] => {
 export function ManagerCard({ projectId, name, state, account, choice, contacts, statuses, now, isCompact }: ManagerCard.Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const word = state.kind === 'workers' ? t('teamMap.state.workers', { count: state.count }) : t(`teamMap.state.${state.kind}`);
+  const isAway = useConnection().connection === 'offline';
+  // What it waits for says whose move it is.
+  const isBusy = state.kind === 'busy';
+  const isUnknown = isAway && (isBusy || state.kind === 'working');
+  const word = isUnknown ? t('teamMap.state.away') : isBusy ? t('teamMap.state.busy', { what: goingText(state.going, t) }) : t(`teamMap.state.${state.kind}`);
+  const since = state.kind === 'working' ? state.since : isBusy ? state.going.since : null;
 
   return (
     <Card className={cssClasses.card} data-manager>
@@ -44,8 +49,8 @@ export function ManagerCard({ projectId, name, state, account, choice, contacts,
         <div className={cssClasses.about}>
           <h3 className={cssClasses.name}>{name}</h3>
           <div className={cssClasses.state}>
-            <TaskState status={STATUS[state.kind]} label={word} />
-            {state.kind === 'working' && <Elapsed since={state.since} label={t('board.working_for')} inMinutes />}
+            <TaskState status={isUnknown ? 'waiting' : isBusy ? goingStatus(state.going) : STATUS[state.kind]} label={word} isMoving={isBusy} isStill={isAway} className={cssClasses.word} />
+            {since !== null && !isAway && <Elapsed since={since} label={t(isBusy ? 'board.for' : 'board.working_for')} inMinutes />}
           </div>
         </div>
         {/* A phone has no room for it, but it must say that the Manager can't work. */}
@@ -62,7 +67,7 @@ export function ManagerCard({ projectId, name, state, account, choice, contacts,
         </p>
       ))}
       {contacts.length > 0 && <p className={cssClasses.contacts}>{t('teamMap.contacts', { names: contacts.map(({ title }) => title).join(', ') })}</p>}
-      <TaskProgress statuses={statuses} variant="wide" className={cssClasses.progress} />
+      <TaskProgress statuses={statuses} isAway={isAway} variant="wide" className={cssClasses.progress} />
     </Card>
   );
 }

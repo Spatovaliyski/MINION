@@ -1,4 +1,5 @@
 import {
+  MAX_CONFLICTS,
   MAX_CORRECTIVE_PASSES,
   MAX_ERROR_RETRIES,
   MAX_NUDGES,
@@ -30,6 +31,12 @@ const correct = (task: TaskCore, retry: Effect[], givenUp: Effect[]): Step =>
     ? { ok: true, next: { ...task, state: 'ready', correctivePasses: task.correctivePasses + 1 }, effects: retry }
     : { ok: true, next: { ...task, state: 'needs_owner' }, effects: givenUp };
 
+/** As `correct`, with a limit of its own: a conflict says nothing against the work. */
+const conflicted = (task: TaskCore): Step =>
+  task.conflicts < MAX_CONFLICTS
+    ? { ok: true, next: { ...task, state: 'ready', conflicts: task.conflicts + 1 }, effects: [WAKE_TASK] }
+    : { ok: true, next: { ...task, state: 'needs_owner' }, effects: [WAKE_LEAD] };
+
 const cancel = (task: TaskCore, ...stop: Effect[]): Step => ({
   ok: true,
   next: { ...task, state: 'cancelled' },
@@ -40,6 +47,9 @@ const fromRunning = (task: TaskCore, event: TaskEvent): Step => {
   switch (event.t) {
     case 'submitted':
       return { ok: true, next: { ...task, state: 'verifying', errorCount: 0, nudges: 0, interruptions: 0 }, effects: [{ e: 'run_gates' }] };
+    case 'merge_conflict':
+      // It handed its work in, and the newest base branch didn't fit.
+      return conflicted({ ...task, errorCount: 0, nudges: 0, interruptions: 0 });
     case 'reported':
       return { ok: true, next: { ...task, state: 'review', errorCount: 0, nudges: 0, interruptions: 0 }, effects: [WAKE_LEAD] };
     case 'submitted_unread':
@@ -131,6 +141,7 @@ const fromMerging = (task: TaskCore, event: TaskEvent): Step => {
     case 'merge_recorded':
       return { ok: true, next: { ...task, mergeRecorded: true }, effects: [] };
     case 'merge_conflict':
+      return conflicted(task);
     case 'gates_failed':
       return correct(task, [WAKE_TASK], [WAKE_LEAD]);
     case 'checks_unavailable':
@@ -159,6 +170,7 @@ export const transition: Transition = (task, event) => {
   switch (task.state) {
     case 'ready':
       if (event.t === 'dispatched') return { ok: true, next: { ...task, state: 'running' }, effects: [] };
+      if (event.t === 'taken_back') return { ok: true, next: { ...task, state: 'verifying' }, effects: [{ e: 'run_gates' }] };
       return event.t === 'cancelled' ? cancel(task) : ILLEGAL;
     case 'running':
       return fromRunning(task, event);
@@ -169,8 +181,8 @@ export const transition: Transition = (task, event) => {
     case 'merging':
       return fromMerging(task, event);
     case 'needs_owner':
-      if (event.t === 'owner_answered') {
-        return { ok: true, next: { ...task, state: 'ready', correctivePasses: 0, errorCount: 0, nudges: 0, interruptions: 0 }, effects: [WAKE_TASK] };
+      if (event.t === 'owner_answered' || event.t === 'lead_freed') {
+        return { ok: true, next: { ...task, state: 'ready', correctivePasses: 0, conflicts: 0, errorCount: 0, nudges: 0, interruptions: 0 }, effects: [WAKE_TASK] };
       }
       return event.t === 'cancelled' ? cancel(task) : ILLEGAL;
     case 'merged':

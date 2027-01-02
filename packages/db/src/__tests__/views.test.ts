@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AUTO_MODEL, eventSchemas, overviewSchema, projectSnapshotSchema, taskDetailSchema, timelinePageSchema, type Candidate, type MachineLimits, type Store, type TimelineItem,
+  AUTO_MODEL, eventSchemas, overviewSchema, projectSnapshotSchema, questionLine, taskDetailSchema, timelinePageSchema, type Candidate, type MachineLimits, type Store, type TimelineItem,
 } from '@orc/contracts';
 import {
   begin, emit, HOUR, MINUTE, move, newAccount, newHold, newProject, newSession, newTask, NOW, say, seeded, SHA, SHA2, startTurn, text,
@@ -22,6 +22,24 @@ const lines = (store: Store, sessionId: string, page: { before?: number; limit: 
   timelinePageSchema.parse(store.read.timeline(sessionId, page)).items.map(short);
 
 describe('timeline', () => {
+  it('has the answer with the message that brought the question, unless the writer only claims to have asked it', () => {
+    const store = seeded();
+    store.tx(w => {
+      w.createSession(newSession('l1', null));
+      w.createTask(newTask('t9'));
+      w.createSession(newSession('s9', 't9'));
+      begin(w, 'u9', 's9');
+      w.createQuestion({ id: 'q9', projectId: 'p1', sessionId: 's9', turnId: 'u9', audience: 'lead', askedBy: 'task:t9', body: 'Which colour?', options: [], createdAt: NOW });
+      say(w, 'm1', { sender: 'task:t9', recipient: 'lead', body: `Which colour?\n\n${questionLine('q9')}` });
+      say(w, 'm2', { sender: 'task:t1', recipient: 'lead', body: `Mine\n\n${questionLine('q9')}` });
+      begin(w, 'u1', 'l1', ['m1', 'm2']);
+    });
+    const questions = () => store.read.timeline('l1', { limit: 50 }).items.flatMap(item => (item.kind === 'message' ? [item.question?.answer] : []));
+    expect(questions()).toEqual([undefined, undefined]);
+    store.tx(w => w.answerQuestion('q9', 'Blue', NOW));
+    expect(questions()).toEqual(['Blue', undefined]);
+  });
+
   const withLead = () => {
     const store = seeded();
     store.tx(w => w.createSession(newSession('l1', null)));
@@ -192,6 +210,22 @@ describe('scheduler input', () => {
       unmergedDeps: [{ id: 'gone', title: 'Task gone', state: 'cancelled' }],
     });
     expect(candidate(store, 't2')).toMatchObject({ notBefore: null, boundAccountId: null, holds: [{ id: 'all' }], unmergedDeps: [] });
+  });
+
+  it('leaves parked and cleared tasks out of what is counted', () => {
+    const store = seeded();
+    const progress = () => store.read.projectView('p1')?.progress;
+    const before = progress()!;
+    store.tx(w => {
+      w.createTask(newTask('parked', { backlog: true }));
+      w.createTask(newTask('merged'));
+      move(w, 'merged', 'merged');
+    });
+    expect(progress()).toEqual({ merged: before.merged + 1, total: before.total + 1 });
+    expect(store.read.schedulerInput(NOW, machine).candidates.find(({ id }) => id === 'parked')).toMatchObject({ backlog: true });
+    store.tx(w => w.updateTask('merged', { clearedAt: NOW }, NOW));
+    expect(progress()).toEqual(before);
+    expect(store.read.taskView('merged')).toMatchObject({ clearedAt: NOW, state: 'merged' });
   });
 
   it('offers a lead only when a message wakes it and it is not running', () => {

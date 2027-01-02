@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { allowedHostSchema, deviceViewSchema, oneTimeCodeSchema, pairingSchema, type RouteAccess } from './access.ts';
+import { toolOutputSchema } from './activity.ts';
 import { cloneSchema, firstCommitSchema } from './adding.ts';
 import { commandRuleSchema } from './commands.ts';
 import {
   agentAddressSchema,
   approvalModeSchema,
+  autonomySchema,
   authKindSchema,
   idSchema,
   mergePolicySchema,
@@ -16,11 +18,13 @@ import {
   taskKindSchema,
   textSchema,
 } from './common.ts';
+import { awaySchema } from './away.ts';
 import { brainNodeDetailSchema, brainStatusSchema, projectGraphSchema, searchHitSchema } from './brain.ts';
+import { fileTreeSchema, MAX_SHOWN_FILE_CHARS, savedFileSchema, saveFileSchema, shownFileSchema, symbolPlaceSchema } from './folder.ts';
 import { diffPageSchema } from './git.ts';
 import { installableSchema, installSchema } from './installing.ts';
 import { projectConfigSchema, reviewFlagSchema } from './gates.ts';
-import { GATE_TAIL_LINES, MAX_PICTURES, OWNER_TESTING_DEFAULT_MINUTES, OWNER_TESTING_MAX_MINUTES, TASK_BRIEF_MAX_CHARS, TIMELINE_PAGE_DEFAULT, TIMELINE_PAGE_MAX } from './limits.ts';
+import { GATE_TAIL_LINES, MAX_PICTURES, MAX_VIDEO_SHEETS, OWNER_TESTING_DEFAULT_MINUTES, OWNER_TESTING_MAX_MINUTES, TASK_BRIEF_MAX_CHARS, TIMELINE_PAGE_DEFAULT, TIMELINE_PAGE_MAX } from './limits.ts';
 import { handoverReviewSchema } from './handover.ts';
 import {
   findingSchema,
@@ -40,9 +44,11 @@ import { homeNetworkSchema, homePairingSchema, typedCodeSchema } from './home.ts
 import { openingSchema, openRequestSchema } from './opening.ts';
 import { phoneAccessSchema } from './phone.ts';
 import { MAX_PICTURE_BODY_BYTES, newPicturesSchema } from './pictures.ts';
+import { newVideoSchema } from './videos.ts';
 import { earlierRoleSchema, MAX_GOAL, newTeamSchema, projectScanSchema, proposalAccountSchema, teamProposalSchema } from './proposal.ts';
 import { pushChoiceSchema, pushViewSchema } from './push.ts';
 import { questionAnswerSchema } from './question.ts';
+import { openTerminalSchema, terminalViewSchema } from './terminal.ts';
 import { roleInputSchema, roleSchema } from './roles.ts';
 import { generalSettingsPatchSchema, machineSettingsPatchSchema, settingsSchema } from './settings.ts';
 import {
@@ -119,6 +125,11 @@ export const taskActionSchema = z.discriminatedUnion('action', [
   /** Accepts the result of a task in `review` that has no commit. `rule_broken` for one that has something to merge. */
   z.strictObject({ action: z.literal('close') }),
   z.strictObject({ action: z.literal('retry_merge') }),
+  /**
+   * Of a merged task: makes a task that takes its changes out again, and answers with that one. Counts as the owner's yes to exactly that
+   * commit, which lands once its checks pass. Where later work is in the way, a worker does it and the merge is decided as always.
+   */
+  z.strictObject({ action: z.literal('take_back') }),
   z.strictObject({ action: z.literal('cancel') }),
   /** Commits what is left to the task branch first, so nothing is lost. The branch stays. */
   z.strictObject({ action: z.literal('discard_worktree') }),
@@ -145,20 +156,22 @@ export const createHoldSchema = z.discriminatedUnion('kind', [
 ]);
 
 const messageShape = z.strictObject({
-  /** Made once per draft, so that sending again after a lost connection can't post it twice. */
-  idempotencyKey: z.string().min(8).max(100),
+  /** Made once per draft, so that sending again after a lost connection can't post it twice. Without a colon: MINION's own messages have one in their keys, and some of those count as a yes. */
+  idempotencyKey: z.string().min(8).max(100).regex(/^[^:]*$/),
   to: agentAddressSchema,
-  /** May be blank when there are pictures. */
+  /** May be blank when there are pictures or a video. */
   body: z.string().max(100_000),
   pictures: newPicturesSchema.optional(),
+  video: newVideoSchema.optional(),
   /**
+   * now: read during the current turn, after the agent's current step, or else at the start of the next one.
    * queue: read when the current turn ends. interrupt: stops the current turn, then delivers.
-   * Both release an `owner_paused` hold on the task, or resume a paused lead or role.
+   * All release an `owner_paused` hold on the task, or resume a paused lead or role.
    * A task in `review` goes back to its worker, one that works or is checked does so instead of being
    * reviewed. Where the owner has to decide first, the message waits for the task's next turn.
    * `conflict` for a task that is being merged, or is merged, accepted, closed or cancelled.
    */
-  mode: z.enum(['queue', 'interrupt']),
+  mode: z.enum(['now', 'queue', 'interrupt']),
   /**
    * An ended chat of the same role. `same`: it goes on, with all that its agent remembers. `summary`: a new
    * chat starts from its handoff. The chat that is open now ends in the same step as the message is stored.
@@ -167,7 +180,7 @@ const messageShape = z.strictObject({
    */
   goOn: z.strictObject({ sessionId: idSchema, as: z.enum(['same', 'summary']) }).optional(),
 });
-export const sendMessageSchema = messageShape.refine(({ body, pictures }) => body.trim() !== '' || pictures !== undefined, { path: ['body'], message: 'Must not be empty' });
+export const sendMessageSchema = messageShape.refine(({ body, pictures, video }) => body.trim() !== '' || pictures !== undefined || video !== undefined, { path: ['body'], message: 'Must not be empty' });
 
 /**
  * Why nobody can go on with an ended chat. `task`: it belongs to a task. `role_gone`, `role_off`: its role was
@@ -192,13 +205,14 @@ export type Continuation = z.infer<typeof continuationSchema>;
 export const editMessageSchema = z
   .strictObject({
     body: messageShape.shape.body,
-    /** Those of its pictures that stay. The others go. */
-    keepPictures: z.array(idSchema).max(MAX_PICTURES),
+    /** Those of its pictures that stay, sheets of its video too. The others go. */
+    keepPictures: z.array(idSchema).max(MAX_PICTURES + MAX_VIDEO_SHEETS),
     /** New ones, which come after those that stay. */
     pictures: newPicturesSchema.optional(),
+    /** Only when it has none that stays. */
+    video: newVideoSchema.optional(),
   })
-  .refine(({ body, keepPictures, pictures }) => body.trim() !== '' || keepPictures.length > 0 || pictures !== undefined, { path: ['body'], message: 'Must not be empty' })
-  .refine(({ keepPictures, pictures = [] }) => keepPictures.length + pictures.length <= MAX_PICTURES, { path: ['pictures'], message: 'Too many pictures' });
+  .refine(({ body, keepPictures, pictures, video }) => body.trim() !== '' || keepPictures.length > 0 || pictures !== undefined || video !== undefined, { path: ['body'], message: 'Must not be empty' });
 
 export const routes = {
   // Access ------------------------------------------------------------------
@@ -431,7 +445,7 @@ export const routes = {
     /**
      * The approval mode has its own route, because only the PC may change it. For the same reason another
      * device can only set the merge policy to `manual` and the push policy to `ask`: anything else is `forbidden`. With another merge policy,
-     * it can't set `leadReviews` to true either, here and for a task.
+     * it can't set `leadReviews` to true either, here and for a task. And never `freshReview`.
      */
     body: atLeastOne(
       z.strictObject({
@@ -442,6 +456,7 @@ export const routes = {
         pushPolicy: pushPolicySchema.optional(),
         /** Counts at once for all open tasks without a choice of their own, also for those in review. */
         leadReviews: z.boolean().optional(),
+        freshReview: z.boolean().optional(),
         /** Counts from the next turn of each agent. */
         agentTodos: z.boolean().optional(),
         maxTurnsPerHour: z.number().int().min(1).max(1000).optional(),
@@ -458,6 +473,18 @@ export const routes = {
     access: 'local',
     params: byId,
     body: z.strictObject({ mode: approvalModeSchema }),
+    response: projectViewSchema,
+  }),
+  /**
+   * Sets the approval mode, the merge policy and who reviews, all at once, see `AUTONOMY`. Another device can only choose `ask`:
+   * anything else is `forbidden`. Counts at once for work in review, and for agents from their next turn.
+   */
+  setAutonomy: route({
+    method: 'PUT',
+    path: '/api/projects/:id/autonomy',
+    access: 'device',
+    params: byId,
+    body: z.strictObject({ level: autonomySchema }),
     response: projectViewSchema,
   }),
   /** Which ignored files new worktrees get. Local, because agents can then read them. Replaces the list. */
@@ -568,18 +595,66 @@ export const routes = {
     body: z.strictObject({ projectId: idSchema.nullable(), text: noteTextSchema, pinned: z.boolean().optional() }),
     response: noteSchema,
   }),
-  /** `approved` accepts a proposal. Editing a note keeps its author. */
+  /** `approved` accepts a proposal, `retired` brings one back. Editing a note keeps its author. */
   updateNote: route({
     method: 'PATCH',
     path: '/api/notes/:id',
     access: 'device',
     params: byId,
-    body: atLeastOne(z.strictObject({ text: noteTextSchema.optional(), pinned: z.boolean().optional(), approved: z.literal(true).optional() })),
+    body: atLeastOne(z.strictObject({ text: noteTextSchema.optional(), pinned: z.boolean().optional(), approved: z.literal(true).optional(), retired: z.literal(false).optional() })),
     response: noteSchema,
   }),
   deleteNote: route({ method: 'DELETE', path: '/api/notes/:id', access: 'device', params: byId, response: ok }),
 
+  // Terminals, on the PC only -----------------------------------------------
+  listTerminals: route({ method: 'GET', path: '/api/projects/:id/terminals', access: 'local', params: byId, response: z.array(terminalViewSchema) }),
+  /** `conflict` when there are `MAX_TERMINALS` already. Input and output go through the socket at `TERMINAL_PATH`. */
+  openTerminal: route({ method: 'POST', path: '/api/projects/:id/terminals', access: 'local', params: byId, body: openTerminalSchema, response: terminalViewSchema }),
+  /** Ends what runs in it. */
+  closeTerminal: route({ method: 'DELETE', path: '/api/terminals/:id', access: 'local', params: byId, response: ok }),
+
   // Brain -------------------------------------------------------------------
+  /** Of the project, or with `taskId` of the work of that task. */
+  projectFiles: route({
+    method: 'GET',
+    path: '/api/projects/:id/files',
+    access: 'device',
+    params: byId,
+    query: z.object({ taskId: idSchema.optional() }),
+    response: fileTreeSchema,
+  }),
+  /** `tree`: the `sha` of the files that the reader sees, which saves looking for them again. `not_found` when it isn't there. */
+  projectFile: route({
+    method: 'GET',
+    path: '/api/projects/:id/file',
+    access: 'device',
+    params: byId,
+    query: z.object({ taskId: idSchema.optional(), tree: shaSchema.optional(), path: z.string().min(1).max(1_000) }),
+    response: shownFileSchema,
+  }),
+  /**
+   * Writes a file that is there, in the project's folder or that of a task. `stale` with a SavedFile when it is no longer the one the
+   * owner saw, `rule_broken` for what `projectFile` calls read-only, `unavailable` when another program holds it.
+   */
+  saveFile: route({
+    method: 'PUT',
+    path: '/api/projects/:id/file',
+    access: 'local',
+    params: byId,
+    body: saveFileSchema.extend({ taskId: idSchema.optional() }),
+    // JSON writes some characters with six.
+    maxBytes: 6 * MAX_SHOWN_FILE_CHARS + 10_000,
+    response: savedFileSchema,
+  }),
+  /** Where something of exactly this name is defined, as far as the index knows. Empty before the first index. */
+  projectSymbol: route({
+    method: 'GET',
+    path: '/api/projects/:id/symbol',
+    access: 'device',
+    params: byId,
+    query: z.object({ name: z.string().min(1).max(200) }),
+    response: z.array(symbolPlaceSchema),
+  }),
   projectGraph: route({
     method: 'GET',
     path: '/api/projects/:id/brain',
@@ -813,6 +888,8 @@ export const routes = {
     maxBytes: MAX_PICTURE_BODY_BYTES,
     response: messageViewSchema,
   }),
+  /** One that was sent to `VIDEO_PATH` and is no longer wanted. Does nothing to one that came with a message or a task. */
+  discardVideo: route({ method: 'DELETE', path: '/api/projects/:id/videos/:videoId', access: 'device', params: z.object({ id: idSchema, videoId: idSchema }), response: ok }),
   resumeLead: route({
     method: 'POST',
     path: '/api/projects/:id/lead/resume',
@@ -901,6 +978,18 @@ export const routes = {
     body: questionAnswerSchema,
     response: questionViewSchema,
   }),
+  /**
+   * Several at once, so that whoever asked reads all of them in one turn. `answered`: those that took the answer. The others had one
+   * already. `conflict` when that goes for all of them. One that can't be chosen is `invalid`, and then none is stored.
+   */
+  answerQuestions: route({
+    method: 'POST',
+    path: '/api/projects/:id/answers',
+    access: 'device',
+    params: byId,
+    body: z.strictObject({ answers: z.array(z.strictObject({ questionId: idSchema, given: questionAnswerSchema })).min(1).max(100) }),
+    response: z.object({ answered: z.array(idSchema) }),
+  }),
 
   // Tasks -------------------------------------------------------------------
   createTask: route({
@@ -923,8 +1012,11 @@ export const routes = {
       effort: effortSchema.optional(),
       /** Left out: as in the project. */
       leadReviews: z.boolean().optional(),
+      /** Parks it, so that nothing starts it. */
+      backlog: z.boolean().optional(),
       /** For its worker, such as how something should look. */
       pictures: newPicturesSchema.optional(),
+      video: newVideoSchema.optional(),
     }),
     maxBytes: MAX_PICTURE_BODY_BYTES,
     response: taskViewSchema,
@@ -942,9 +1034,20 @@ export const routes = {
         brief: textSchema(20_000).optional(),
         /** The project's own value takes the task's choice back. */
         leadReviews: z.boolean().optional(),
+        /** Into the backlog or out of it. `conflict` for a task that isn't `ready`. */
+        backlog: z.boolean().optional(),
       }),
     ),
     response: taskViewSchema,
+  }),
+  /** Takes ended tasks off the board, or puts them back. Without `taskIds` all of them. Nothing of them is deleted. */
+  clearTasks: route({
+    method: 'POST',
+    path: '/api/projects/:id/tasks/clear',
+    access: 'device',
+    params: byId,
+    body: z.strictObject({ cleared: z.boolean(), taskIds: z.array(idSchema).min(1).max(500).optional() }),
+    response: z.object({ count: z.number().int().nonnegative() }),
   }),
   taskAction: route({
     method: 'POST',
@@ -963,6 +1066,18 @@ export const routes = {
     query: z.object({ path: z.string().min(1).optional(), cursor: z.string().min(1).optional() }),
     response: diffPageSchema.extend({ flags: z.array(reviewFlagSchema) }),
   }),
+  /**
+   * The same with what its agent hasn't handed in yet, so nothing of it can be approved: `headSha` is no commit here.
+   * `not_found` while the task has no folder on this computer.
+   */
+  taskWork: route({
+    method: 'GET',
+    path: '/api/tasks/:id/work',
+    access: 'device',
+    params: byId,
+    query: z.object({ path: z.string().min(1).optional(), cursor: z.string().min(1).optional() }),
+    response: diffPageSchema,
+  }),
   gateRunLog: route({
     method: 'GET',
     path: '/api/gate-runs/:id/log',
@@ -971,6 +1086,18 @@ export const routes = {
     query: z.object({ tail: queryNumber().min(1).max(5000).default(GATE_TAIL_LINES) }),
     response: z.object({ run: gateRunViewSchema, lines: z.array(z.string()), truncated: z.boolean() }),
   }),
+
+  /** The end of what a step printed. `expired` once it has been deleted. */
+  toolOutput: route({
+    method: 'GET',
+    path: '/api/turns/:id/steps/:callId/output',
+    access: 'device',
+    params: byId.extend({ callId: z.string().min(1).max(300) }),
+    response: toolOutputSchema,
+  }),
+
+  /** What went on in a project without the owner since then. */
+  away: route({ method: 'GET', path: '/api/projects/:id/away', access: 'device', params: byId, query: z.object({ since: queryNumber().nonnegative() }), response: awaySchema }),
 
   // Holds and approvals -----------------------------------------------------
   createHold: route({ method: 'POST', path: '/api/holds', access: 'device', body: createHoldSchema, response: holdViewSchema }),

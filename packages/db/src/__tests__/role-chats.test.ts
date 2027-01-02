@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { MESSAGE_BATCH_MS, projectViewSchema, roleChatId, type Store } from '@orc/contracts';
+import { MESSAGE_BATCH_MS, projectViewSchema, REVIEWER_ROLE, roleChatId, type Store } from '@orc/contracts';
 import { migrate, migrations } from '../migrations.ts';
 import { codeOf, move, newMessage, newSession, newTask, NOW, open, seeded, startTurn, tempDir } from './fixture.ts';
 
@@ -133,6 +133,15 @@ describe('scheduling the conversation with a role', () => {
     const store = seeded();
     store.tx(w => w.createMessage(newMessage('m1', { sender: 'system', recipient: 'role:coder' })));
     expect(candidates(store)).toMatchObject([{ notBefore: { at: NOW + MESSAGE_BATCH_MS, why: 'batching' } }]);
+  });
+
+  it('starts a review at once, because each change is read by itself', () => {
+    const store = seeded();
+    store.tx(w => {
+      w.saveRole('p1', REVIEWER_ROLE, { title: 'Reviewer', access: 'read', instructions: '', bindings: [] });
+      w.createMessage(newMessage('m1', { sender: 'system', recipient: `role:${REVIEWER_ROLE}` }));
+    });
+    expect(candidates(store)).toMatchObject([{ id: roleChatId('p1', REVIEWER_ROLE), notBefore: null }]);
   });
 
   it('forgets the messages and the conversation of a deleted role, also when another one gets its name', () => {

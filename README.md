@@ -94,7 +94,7 @@ Choose a folder, paste its path, or clone a repository and say where to store it
 
 ### A board that says whose move it is
 
-Every task shows its state and the reason it waits: for you, for another task, for an answer or for a usage limit.
+Every task shows its state and the reason it waits: for you, for another task, for an answer or for a usage limit. What nobody should start yet lies in the backlog, and finished tasks can be taken off the board.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.webp">
@@ -200,9 +200,11 @@ Only Claude accounts can be lent. Codex accounts can't be lent yet. This feature
 
 - **One agent alone.** Switch the chat from Team to Agent for a plain Claude Code or Codex session.
 - **Several projects at once**, each with its own Manager and team.
-- **Three approval modes.** Agents ask you, the provider's own safety check decides, or they get full access.
+- **You choose how much goes on without you.** "Ask me", "Manager decides" or "On its own". Protected files, releases and commands that could destroy something stay yours, and nothing waits all night: what nobody answers is declined, and the work goes on.
+- **Talk to an agent while it works.** It reads your message after its current step.
 - **Tokens in view.** See what a goal cost in tokens.
-- **Pictures.** Paste a screenshot into a message, or mark a spot in your running app from the desktop app.
+- **Files and a terminal beside the chat.** Browse and edit the project or the work of a task.
+- **Pictures and videos.** Paste a screenshot, attach a screen recording that agents can look through, or mark a spot in your running app from the desktop app.
 
 ## How it works
 
@@ -217,7 +219,7 @@ flowchart LR
     Codex --> Trees
     Trees --> Gates{"Your checks"}
     Gates -- fail --> Daemon
-    Gates -- pass --> Review["Manager's review<br>and your approval"]
+    Gates -- pass --> Review["Review<br>and your approval"]
     Review --> Last{"All checks<br>on the merge"}
     Last -- fail --> Daemon
     Last -- pass --> Main["Base branch"]
@@ -226,7 +228,7 @@ flowchart LR
 1. **Plan.** The Manager reads the project and creates tasks with a role, acceptance criteria and dependencies. It can't edit files.
 2. **Work.** A scheduler starts each task when its dependencies, an account and a worker slot are free.
 3. **Check.** MINION commits the result and runs your checks, or only the quick ones, in a fresh worktree, not in the one the agent used.
-4. **Review.** The Manager reads the diff, then you do. You can switch the Manager's review off.
+4. **Review.** A reviewer reads the diff in a session of its own, then you do. Where it isn't sure, the Manager decides what comes next. You can switch this review off.
 5. **Merge.** The work is merged with the latest base branch. That result has to pass all checks before it lands. Only a commit that has already passed all of them isn't checked again.
 
 The agents talk to MINION through [MCP](https://modelcontextprotocol.io) tools such as `create_task`, `get_diff`, `search_project` and `submit_result`.
@@ -243,7 +245,7 @@ Put a `minion.json` in the root of your project and commit it to the base branch
     { "name": "typecheck", "run": "pnpm typecheck", "timeoutSec": 180 },
     { "name": "test", "run": "pnpm test", "timeoutSec": 600, "exclusive": true }
   ],
-  "protectedPaths": [".github/**", "**/.env*", "package.json"]
+  "protectedPaths": ["package.json", "db/migrations/**"]
 }
 ```
 
@@ -254,7 +256,7 @@ Put a `minion.json` in the root of your project and commit it to the base branch
 | `gates` | The checks. Each one is a command that has to exit with 0 |
 | `exclusive` | Only one such check runs on the computer at a time |
 | `beforeReview` | `false`: the check runs only before the merge, not before the review. `true` if left out |
-| `protectedPaths` | Changes here always need your approval. So do changes to `minion.json`, `AGENTS.md`, `CLAUDE.md`, `.ai`, `.claude`, `.agents` and every `SKILL.md`, listed or not |
+| `protectedPaths` | Changes here always need your approval. So do changes to `minion.json`, rules for agents (such as `AGENTS.md`, `CLAUDE.md`, `.ai`, `.claude` and every `SKILL.md`), workflows such as `.github`, `.env` files and keys, listed or not |
 
 Without a `minion.json`, or without checks in it, every merge needs you.
 
@@ -334,7 +336,7 @@ A pnpm monorepo in TypeScript. The page is React and Vite, the daemon is Fastify
 | `packages/db`, `git`, `gates`, `platform` | Storage, Git, checks, processes |
 | `packages/provider-claude`, `provider-codex` | The real agents |
 | `packages/provider-fake` | The simulated agents of the demo and the tests |
-| `packages/brain`, `mcp`, `graph-view` | Project index, tools for agents, graph |
+| `packages/brain`, `mcp`, `graph-view`, `video` | Project index, tools for agents, graph, looking through videos |
 
 </details>
 

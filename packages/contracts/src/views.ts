@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { turnActivitySchema } from './activity.ts';
 import {
   accountStatusSchema,
   agentAddressSchema,
@@ -25,8 +26,11 @@ import {
   tokenUseSchema,
   turnStateSchema,
   contextUseSchema,
+  type Id,
 } from './common.ts';
 import { approvalViewSchema } from './approval.ts';
+import { mergeYesSchema } from './away.ts';
+import { branchFactsSchema, taskConflictSchema } from './branch.ts';
 import { brainStatusSchema } from './brain.ts';
 import { reviewFlagSchema } from './gates.ts';
 import { projectHelperSchema, projectMainSchema } from './link.ts';
@@ -73,6 +77,8 @@ export const projectViewSchema = z.object({
   pushPolicy: pushPolicySchema,
   /** False: the owner reviews the results, whatever the policy says. A task can differ, see `TaskView.leadReviews`. */
   leadReviews: z.boolean(),
+  /** See `ProjectRecord.freshReview`. */
+  freshReview: z.boolean(),
   approvalMode: approvalModeSchema,
   /** Whether its agents get a tool for a to-do list and are asked to keep one. */
   agentTodos: z.boolean(),
@@ -87,6 +93,8 @@ export const projectViewSchema = z.object({
   copyFiles: z.array(z.string()),
   /** Counted from tasks. `merged` has accepted reports too. `total` leaves out cancelled and closed ones, which never bring a result. */
   progress: z.object({ merged: z.number().int(), total: z.number().int() }),
+  /** The goal that new work of the Manager is part of, by the id of its message. Null before the first one. See `Reader.projectUsage`. */
+  goalId: idSchema.nullable(),
   /** The goal that came to its end last, by the id of its message. Null before the first one. See `Writer.finishGoals`. */
   doneGoalId: idSchema.nullable(),
   /** Which computer decides. Left out: this one, and it always did. */
@@ -131,8 +139,16 @@ export const taskViewSchema = z.object({
   role: z.string(),
   kind: taskKindSchema,
   title: z.string(),
+  /** As `ProjectView.goalId`. Null for one that the Manager didn't create for a goal. */
+  goalId: idSchema.nullable(),
   state: taskStateSchema,
+  /** Since when it has been in this state. */
+  stateSince: msSchema,
   priority: z.number().int(),
+  /** Parked: nothing starts it until it is taken out. Left out: it isn't. */
+  backlog: z.literal(true).optional(),
+  /** The owner has taken it off the board, which only ended tasks are. */
+  clearedAt: msSchema.optional(),
   /** From its role: the owner reviews it and answers it, not the Manager. */
   reportsToOwner: z.boolean(),
   /** False: the owner has chosen to review it, for this task or for the whole project. Says nothing about a role that reports to the owner. */
@@ -172,6 +188,14 @@ export const taskViewSchema = z.object({
   machineId: idSchema.optional(),
   /** The helpers that made commits of it. Left out: all of it was made here. Until it is approved, its code runs on none but them. */
   makers: z.array(idSchema).optional(),
+  /** Who agreed to its merge. Left out: nobody yet, or it isn't known. */
+  mergeYes: mergeYesSchema.optional(),
+  /** The merged task that this one takes back. */
+  takesBack: idSchema.optional(),
+  /** Left out: no commit, or they aren't counted yet. */
+  facts: branchFactsSchema.optional(),
+  /** Its latest conflict with the base branch, resolved or not. */
+  conflict: taskConflictSchema.optional(),
   createdAt: msSchema,
   updatedAt: msSchema,
 });
@@ -200,6 +224,10 @@ export const sessionViewSchema = z.object({
 });
 export type SessionView = z.infer<typeof sessionViewSchema>;
 
+/** It was given to a turn that was running already. `sent`: whether the agent has it is not confirmed, and it is never sent again by itself. */
+export const messagePassedSchema = z.enum(['sent', 'read']);
+export type MessagePassed = z.infer<typeof messagePassedSchema>;
+
 export const messageViewSchema = z.object({
   id: idSchema,
   projectId: idSchema,
@@ -220,6 +248,8 @@ export const messageViewSchema = z.object({
    * ok. Always null for messages to the owner.
    */
   deliveredTurn: idSchema.nullable(),
+  /** Null: it came with the start of a turn, or waits. */
+  passed: messagePassedSchema.nullable(),
   createdAt: msSchema,
   /** Left out when there are none. */
   pictures: z.array(pictureViewSchema).optional(),
@@ -250,6 +280,12 @@ export const questionViewSchema = z.object({
   answeredAt: msSchema.nullable(),
 });
 export type QuestionView = z.infer<typeof questionViewSchema>;
+
+/** Ends the letter that brings a worker's question to the Manager, which answers by this id. */
+export const questionLine = (id: Id): string => `Question id: ${id}`;
+/** The question that a letter to the Manager brings, if it does. */
+export const questionIn = ({ recipient, sender, body }: Pick<MessageView, 'recipient' | 'sender' | 'body'>): Id | null =>
+  recipient === 'lead' && sender !== 'owner' && sender !== 'system' ? (/\n\nQuestion id: ([\w-]+)$/.exec(body)?.[1] ?? null) : null;
 
 export const holdViewSchema = z
   .object({
@@ -359,7 +395,8 @@ export type ProjectUsage = z.infer<typeof projectUsageSchema>;
  */
 const row = { seq: z.number().int().positive(), at: msSchema };
 export const timelineItemSchema = z.discriminatedUnion('kind', [
-  z.object({ ...row, kind: z.literal('message'), message: messageViewSchema }),
+  /** `question`: what the message asks the Manager, as soon as it has an answer. */
+  z.object({ ...row, kind: z.literal('message'), message: messageViewSchema, question: questionViewSchema.optional() }),
   z.object({ ...row, kind: z.literal('text'), turnId: idSchema, block: z.string(), text: z.string(), final: z.boolean() }),
   z.object({
     ...row,
@@ -371,6 +408,8 @@ export const timelineItemSchema = z.discriminatedUnion('kind', [
     status: z.enum(['running', 'ok', 'failed', 'unknown']),
     /** As in `turn.tool`. */
     picture: pictureViewSchema.optional(),
+    hasOutput: z.literal(true).optional(),
+    endedAt: msSchema.optional(),
   }),
   z.object({
     ...row,
@@ -381,6 +420,8 @@ export const timelineItemSchema = z.discriminatedUnion('kind', [
     /** Why it didn't end ok. */
     reason: z.string().nullable(),
     endedAt: msSchema.nullable(),
+    /** The last one of a running turn. What the turn has written or used since then counts for more. */
+    activity: z.object({ at: msSchema, what: turnActivitySchema }).optional(),
   }),
   z.object({ ...row, kind: z.literal('approval'), approval: approvalViewSchema }),
   z.object({ ...row, kind: z.literal('question'), question: questionViewSchema }),
@@ -417,6 +458,8 @@ export const overviewSchema = z.object({
   approvals: z.array(approvalViewSchema),
   /** Unanswered and meant for the owner. */
   questions: z.array(questionViewSchema),
+  /** Those that run now. */
+  gateRuns: z.array(gateRunViewSchema),
 });
 export type Overview = z.infer<typeof overviewSchema>;
 

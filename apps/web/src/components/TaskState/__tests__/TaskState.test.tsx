@@ -33,6 +33,19 @@ describe('TaskState', () => {
     expect(container.querySelector('svg')!.classList.contains('spin')).toBe(status === 'working');
   });
 
+  it('should show a turning ring in the colour of the state while a check runs', () => {
+    const { container, rerender } = render(<TaskState status="checking" isMoving />);
+    const svg = () => container.querySelector('svg')!;
+    expect(svg().getAttribute('class')).toContain('lucide-loader-circle');
+    expect(svg().classList.contains('spin')).toBe(true);
+    expect(container.firstElementChild!.classList).toContain('pipe');
+
+    // While the PC is away, nobody knows whether it still runs.
+    rerender(<TaskState status="checking" isMoving isStill />);
+    expect(svg().getAttribute('class')).toContain('lucide-list-checks');
+    expect(svg().classList.contains('spin')).toBe(false);
+  });
+
   it('should not turn the icon where it only names the state', () => {
     const { container } = render(<TaskState status="working" isStill />);
 

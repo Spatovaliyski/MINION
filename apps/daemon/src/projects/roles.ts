@@ -1,4 +1,4 @@
-import { AUTO_EFFORT, AUTO_MODEL, DIRECT_ROLE, isOwnersRole, LEAD_ROLE, OrcError, type Id, type Ms, type Role, type RoleInput, type Writer } from '@orc/contracts';
+import { AUTO_EFFORT, AUTO_MODEL, DIRECT_ROLE, isOwnersRole, LEAD_ROLE, OrcError, REVIEWER_ROLE, type Id, type Ms, type Role, type RoleInput, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
 import { emitProject, emitRoles, need, needMainProject, needProject } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
@@ -59,6 +59,7 @@ export const createRoles = ({ store, clock, newId }: Core, chats: Pick<Lead, 'ro
       return { roles: store.read.roles(id) };
     },
     saveRole: ({ params: { id, name }, body }) => {
+      if (name === REVIEWER_ROLE) throw new OrcError('conflict', 'This name belongs to MINION. Choose another one');
       const before: Role | null = store.read.role(id, name);
       if (name === DIRECT_ROLE) need(before, 'role');
       change(id, name, w => {
@@ -76,6 +77,7 @@ export const createRoles = ({ store, clock, newId }: Core, chats: Pick<Lead, 'ro
     },
     deleteRole: ({ params: { id, name } }) => {
       if (name === DIRECT_ROLE) throw new OrcError('conflict', 'The agent that works without the team can not be deleted');
+      if (name === REVIEWER_ROLE) throw new OrcError('conflict', 'This role belongs to MINION and can not be deleted');
       change(id, name, w => {
         const at = clock();
         w.deleteRole(id, name);

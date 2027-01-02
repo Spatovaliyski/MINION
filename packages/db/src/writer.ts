@@ -63,6 +63,7 @@ import {
   releasesTable,
   remoteJobsTable,
   seenPicturesTable,
+  videosTable,
   sessionsTable,
   tasksTable,
   turnsTable,
@@ -93,7 +94,7 @@ const waitJson = (reasons: WaitReason[]): string =>
 /** `onEvent` gets every stored event; the store publishes them after the commit. */
 export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredEvent) => void): Mutations => {
   const refuseFullNotes = (projectId: Id | null): void => {
-    const count = sql.value<number>('SELECT count(*) FROM notes WHERE project_id IS @projectId AND approved = 1', { projectId }) ?? 0;
+    const count = sql.value<number>('SELECT count(*) FROM notes WHERE project_id IS @projectId AND approved = 1 AND retired_at IS NULL', { projectId }) ?? 0;
     if (count >= MAX_NOTES) throw new OrcError('rule_broken', `There are already ${MAX_NOTES} notes. Replace or delete one first`);
   };
 
@@ -103,7 +104,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
   };
 
   const savePictures = (pictures: readonly PictureView[], owner: { projectId: Id; messageId?: Id; taskId?: Id }): void => {
-    for (const { id, type, bytes } of pictures) picturesTable.insert(sql, { id, type, bytes, ...owner });
+    for (const { id, type, bytes, video } of pictures) picturesTable.insert(sql, { id, type, bytes, ...owner, ...(video && { videoId: video.id, moments: video.moments }) });
   };
 
   /** The goal that new work of the Manager is part of. */
@@ -442,7 +443,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       }
       // The Manager has heard that its goal is over. A task the owner makes now is none of it, so its end is no news.
       if (createdBy === 'owner' && read.isGoalOver(task.projectId)) sql.run('UPDATE projects SET goal_tasks = 0 WHERE id = @id', { id: task.projectId });
-      tasksTable.insert(sql, { ...task, updatedAt: task.createdAt });
+      tasksTable.insert(sql, { ...task, stateSince: task.createdAt, updatedAt: task.createdAt });
       savePictures(pictures, { projectId: task.projectId, taskId: task.id });
       saveDependencies(task.id, task.projectId, dependsOn);
       if (createdBy === 'lead') {
@@ -469,11 +470,12 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     applyTransition: (id, from, next, at) => {
       const task = need(read.task(id), 'task', id);
       if (task.state !== from) throw new OrcError('conflict', `The task is ${task.state}, no longer ${from}`);
-      const { state, correctivePasses, errorCount, nudges, interruptions, mergeRecorded } = next;
+      const { state, correctivePasses, conflicts, errorCount, nudges, interruptions, mergeRecorded } = next;
       // Wait reasons belong to the state that is left behind.
       tasksTable.update(sql, id, {
-        state, correctivePasses, errorCount, nudges, interruptions, mergeRecorded, wait: [], waitUntil: null, updatedAt: at,
-        ...(state !== from && { setbacks: {} }),
+        state, correctivePasses, conflicts, errorCount, nudges, interruptions, mergeRecorded, wait: [], waitUntil: null, updatedAt: at,
+        // Some steps leave it where it is, such as those of a merge.
+        ...(state !== from && { setbacks: {}, stateSince: at }),
       });
       if (state !== from) restartTurnCounts(task.projectId);
     },
@@ -548,6 +550,14 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       turnsTable.update(sql, turnId, { setup: next });
       return true;
     },
+    turnAnswered: (id, at) => {
+      sql.run('UPDATE turns SET first_output_at = @at WHERE id = @id AND first_output_at IS NULL', { id, at });
+    },
+    countToolUse: (id, tool, chars) => {
+      const { toolUse } = need(read.turn(id), 'turn', id);
+      const { calls, chars: before } = toolUse[tool] ?? { calls: 0, chars: 0 };
+      turnsTable.update(sql, id, { toolUse: { ...toolUse, [tool]: { calls: calls + 1, chars: before + chars } } });
+    },
     endTurn: (id, { outcome, errorKind, reason, costUsd, usage, at }) => {
       const turn = need(read.turn(id), 'turn', id);
       // A second end, such as from recovery, must not rewrite what the first one recorded.
@@ -555,7 +565,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       turnsTable.update(sql, id, { ...usage, state: outcome, errorKind, reason, costUsd, endedAt: at });
       if (outcome === 'ok') return [];
       const returned = sql.all<{ id: Id }>('SELECT id FROM messages WHERE delivered_turn = @id ORDER BY rowid', { id });
-      sql.run('UPDATE messages SET delivered_turn = NULL WHERE delivered_turn = @id', { id });
+      sql.run('UPDATE messages SET delivered_turn = NULL, passed = NULL WHERE delivered_turn = @id', { id });
       return returned.map(message => message.id);
     },
 
@@ -587,6 +597,24 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       savePictures(pictures, { projectId: message.projectId, messageId: id });
       return need(read.message(id), 'message', id);
     },
+    passMessage: (id, turnId) => {
+      if (need(read.turn(turnId), 'turn', turnId).state !== 'running') throw new OrcError('conflict', 'This turn has ended');
+      const marked = sql.run("UPDATE messages SET delivered_turn = @turnId, passed = 'sent', attempts = attempts + 1 WHERE id = @id AND delivered_turn IS NULL", { id, turnId });
+      if (marked === 0) throw new OrcError('conflict', `Message "${id}" was already given to another turn`);
+    },
+    messagePassed: (id, turnId, became) =>
+      sql.run(
+        became === 'read'
+          ? "UPDATE messages SET passed = 'read' WHERE id = @id AND delivered_turn = @turnId"
+          : 'UPDATE messages SET passed = NULL, delivered_turn = NULL, attempts = attempts - 1 WHERE id = @id AND delivered_turn = @turnId',
+        { id, turnId },
+      ) > 0,
+    saveToolOutput: ({ turnId, callId, text, isCut, at }) => {
+      sql.run('INSERT OR REPLACE INTO tool_outputs (turn_id, call_id, text, is_cut, created_at) VALUES (@turnId, @callId, @text, @isCut, @at)', { turnId, callId, text, isCut: isCut ? 1 : 0, at });
+    },
+    pruneToolOutputs: before => {
+      sql.run('DELETE FROM tool_outputs WHERE created_at < @before', { before });
+    },
     withdrawMessage: key => {
       sql.run('DELETE FROM messages WHERE idempotency_key = @key AND delivered_turn IS NULL', { key });
     },
@@ -612,6 +640,16 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     },
     picturesFailed: ids => {
       sql.run('UPDATE pictures SET failures = failures + 1 WHERE id IN (SELECT value FROM json_each(@ids))', { ids: jsonList(ids) });
+    },
+    saveVideo: video => videosTable.insert(sql, video),
+    describeVideo: (id, facts) => {
+      if (need(read.video(id), 'video', id).facts === null) videosTable.update(sql, id, { facts });
+    },
+    dropVideos: before => {
+      sql.run('DELETE FROM videos WHERE created_at < @before AND NOT EXISTS (SELECT 1 FROM pictures p WHERE p.video_id = videos.id)', { before });
+    },
+    discardVideo: id => {
+      sql.run('DELETE FROM videos WHERE id = @id AND NOT EXISTS (SELECT 1 FROM pictures p WHERE p.video_id = videos.id)', { id });
     },
     saveSeenPicture: picture => seenPicturesTable.insert(sql, picture),
     dropSeenPictures: ({ before, maxBytes }) => {
@@ -681,10 +719,14 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       else refuseFullProposals(note.projectId);
       notesTable.insert(sql, note);
     },
-    updateNote: (id, { text, pinned, approved }, at) => {
+    updateNote: (id, { text, author, files, pinned, approved }, at) => {
       const note = need(read.note(id), 'note', id);
-      if (approved && !note.approved) refuseFullNotes(note.projectId);
-      if (!notesTable.update(sql, id, { text, pinned, approved, updatedAt: at })) throw missing('note', id);
+      if ((approved && !note.approved) || note.retiredAt !== null) refuseFullNotes(note.projectId);
+      const isOutdated = text !== undefined || note.retiredAt !== null ? false : undefined;
+      if (!notesTable.update(sql, id, { text, author, files, pinned, approved, isOutdated, updatedAt: at, usedAt: at, retiredAt: null })) throw missing('note', id);
+    },
+    markNotes: (ids, mark) => {
+      for (const id of ids) if (!notesTable.update(sql, id, mark)) throw missing('note', id);
     },
     deleteNote: id => {
       if (sql.run('DELETE FROM notes WHERE id = @id', { id }) === 0) throw missing('note', id);
@@ -876,7 +918,8 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
       if (type.startsWith('turn.') && sessionId === null) throw new OrcError('internal', `"${type}" needs its session`);
 
       const rowKey = rowKeyOf(type, checked.data as typeof payload);
-      const startsRow = rowKey !== null && sql.value('SELECT 1 FROM events WHERE row_key = @rowKey LIMIT 1', { rowKey }) === undefined;
+      // What a turn does now is no row of its own, and all of it can go later.
+      const startsRow = rowKey !== null && type !== 'turn.activity' && sql.value('SELECT 1 FROM events WHERE row_key = @rowKey LIMIT 1', { rowKey }) === undefined;
       const row = { projectId, sessionId, type, payload: JSON.stringify(checked.data), at };
       sql.run(
         `INSERT INTO events (project_id, session_id, type, payload, created_at, row_key, starts_row, final)
@@ -885,7 +928,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
           ...row,
           rowKey,
           startsRow: startsRow ? 1 : 0,
-          final: type === 'turn.text' ? Number((checked.data as TurnText).final) : null,
+          final: type === 'turn.text' ? Number((checked.data as TurnText).final) : type === 'turn.activity' ? 0 : null,
         },
       );
       if (type === 'lead.resumed' && projectId !== null) restartTurnCounts(projectId);
@@ -897,7 +940,7 @@ export const createMutations = (sql: Sql, read: Reader, onEvent: (event: StoredE
     pruneTextPieces: endedBefore => {
       const gone = sql.all<{ seq: number }>(
         `DELETE FROM events WHERE final = 0 AND starts_row = 0
-           AND EXISTS (SELECT 1 FROM events whole WHERE whole.row_key = events.row_key AND whole.final = 1)
+           AND (type = 'turn.activity' OR EXISTS (SELECT 1 FROM events whole WHERE whole.row_key = events.row_key AND whole.final = 1))
            AND EXISTS (SELECT 1 FROM turns r WHERE r.id = events.payload ->> '$.turnId' AND r.ended_at < @endedBefore)
          RETURNING seq`,
         { endedBefore },

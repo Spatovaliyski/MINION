@@ -6,6 +6,7 @@ import {
   type EffortLevel,
   type EventMap,
   type EventType,
+  type GateRunView,
   type GroupUsage,
   type HandoverView,
   type HoldView,
@@ -49,6 +50,7 @@ export const project = (o: Partial<ProjectView> = {}): ProjectView => ({
   mergePolicy: 'manual',
   pushPolicy: 'ask',
   leadReviews: true,
+  freshReview: false,
   agentTodos: true,
   approvalMode: 'ask',
   maxTurnsPerHour: 30,
@@ -58,6 +60,7 @@ export const project = (o: Partial<ProjectView> = {}): ProjectView => ({
   config: { found: true, gates: ['test'], hash: 'h', error: null },
   copyFiles: [],
   progress: { merged: 3, total: 7 },
+  goalId: null,
   doneGoalId: null,
   ...o,
 });
@@ -156,7 +159,9 @@ export const task = (o: Partial<TaskView> = {}): TaskView => ({
   role: 'frontend',
   kind: 'change',
   title: 'Build the login form',
+  goalId: null,
   state: 'ready',
+  stateSince: T0,
   priority: 0,
   reportsToOwner: false,
   leadReviews: true,
@@ -185,8 +190,23 @@ export const task = (o: Partial<TaskView> = {}): TaskView => ({
   ...o,
 });
 
+export const gateRun = (o: Partial<GateRunView> = {}): GateRunView => ({
+  id: 'g1',
+  taskId: 't1',
+  phase: 'verify',
+  gate: 'test',
+  sha: 'abc1234',
+  configHash: 'h',
+  status: 'running',
+  exitCode: null,
+  startedAt: T0,
+  endedAt: null,
+  ...o,
+});
+
 export const message = (o: Partial<MessageView> = {}): MessageView => ({
   id: 'm1',
+  passed: null,
   projectId: 'p1',
   taskId: null,
   sessionId: 's1',
@@ -207,6 +227,10 @@ export const note = (o: Partial<Note> = {}): Note => ({
   author: { by: 'owner' },
   pinned: false,
   approved: true,
+  files: [],
+  isOutdated: false,
+  usedAt: 0,
+  retiredAt: null,
   createdAt: T0,
   updatedAt: T0,
   ...o,
@@ -287,6 +311,7 @@ export const overview = (o: Partial<Overview> = {}): Overview => ({
   holds: [],
   approvals: [],
   questions: [],
+  gateRuns: [],
   ...o,
 });
 

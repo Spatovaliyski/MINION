@@ -7,6 +7,10 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { routes } from 'routes';
+import { applyMotion, storedMotion } from 'utils/motion';
+
+// Before anything is drawn, so that nothing moves first.
+applyMotion(storedMotion());
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

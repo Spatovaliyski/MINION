@@ -1,10 +1,18 @@
 import type { AgentAddress, Id } from './common.ts';
+import type { VideoLook, VideoSeen } from './videos.ts';
 
 /**
  * What the desktop app and the daemon it started say to each other over Node's IPC channel.
  * Both sides are the same build, so nothing here is checked at run time.
  */
-export type ToDaemon = { type: 'link' } | { type: 'working' } | { type: 'stop' };
+export type ToDaemon =
+  | { type: 'link' }
+  | { type: 'working' }
+  | { type: 'stop' }
+  /** Answered to `look`. */
+  | { type: 'looked'; id: number; page: LookedPage | { problem: string } }
+  /** Answered to `watch`. */
+  | { type: 'watched'; id: number; seen: VideoSeen | { problem: string } };
 
 export type DaemonFailure = 'already_running' | 'port_taken' | 'other';
 
@@ -14,7 +22,46 @@ export type FromDaemon =
   | { type: 'link'; url: string }
   /** How many agents are in a turn, answered to `working`. */
   | { type: 'working'; agents: number }
-  | { type: 'failed'; reason: DaemonFailure; message: string };
+  | { type: 'failed'; reason: DaemonFailure; message: string }
+  /** An agent wants to see a page of a program on this PC. The app opens it where the owner doesn't see it, and answers with `looked`. `ownPorts`: of MINION. */
+  | { type: 'look'; id: number; address: string; isNarrow: boolean; ownPorts: number[] }
+  /** An agent wants to see more of a video that the owner attached. The app has what it takes to read one, and answers with `watched`. */
+  | { type: 'watch'; id: number; wanted: VideoLook };
+
+/** Names and addresses under which a program on this computer is reached. */
+export const LOOPBACK = /^(localhost\.?|.+\.localhost\.?|127(\.\d+){3}|0\.0\.0\.0|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\])$/i;
+
+/** The address of a page on this computer, as somebody typed it. Null for any other. Without a scheme it is plain HTTP, which a dev server speaks. */
+export const localPageAddress = (text: string): string | null => {
+  const trimmed = text.trim();
+  if (trimmed === '' || /\s/.test(trimmed)) return null;
+  const written = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+  const url = URL.canParse(written) ? new URL(written) : null;
+  return url && /^https?:$/.test(url.protocol) && url.username === '' && url.password === '' && LOOPBACK.test(url.hostname) ? url.href : null;
+};
+
+/** How a page looked a moment after it was there. All of it comes from that page, so it is as trusted as the web. */
+export interface LookedPage {
+  /** Where it ended up. */
+  address: string;
+  title: string;
+  /** What can be read on it, cut. */
+  text: string;
+  /** What it wrote to its console as errors, the first ones, cut. */
+  errors: string[];
+  /** A JPEG file in base64. */
+  picture: string;
+}
+
+/** Where the preview lies in MINION's page, in the page's own pixels, and for which chat. */
+export interface PreviewPlace {
+  projectId: Id;
+  to: AgentAddress;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 /** A spot the owner marked in the preview of their app, for a message they have not sent yet. */
 export interface PreviewMark {
@@ -86,7 +133,13 @@ export const TITLE_AREA_MARK = 'minion-title-area';
  * It can also draw the app's menu, and have the system show a notification.
  */
 export interface DesktopBridge {
+  /** In a window of its own. */
   openPreview(projectId: Id, to: AgentAddress): Promise<void>;
+  /**
+   * Puts the preview over this part of the page, and null takes it off again without closing it. The app draws it, with a
+   * bar of its own, so the page can neither see into it nor steer it. An older app leaves this out.
+   */
+  placePreview(place: PreviewPlace | null): Promise<void>;
   /** `take` answers whether the mark is now in a message box. Returns how to stop listening. */
   onMark(take: (mark: PreviewMark) => Promise<boolean>): () => void;
   /** Null while the window switches to another computer. */

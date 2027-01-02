@@ -1,15 +1,16 @@
 import { buildInstructions, buildPrompt, leadPauseReason, overloadBackoff, systemHandoff, takePictures, type Recovery, type RepoRules } from '@orc/core';
-import { agentRoleOf, askedKey, DIRECT_ROLE, isAnswerKey, isEditable, isOwnersRole, LEAD_ROLE, MAX_ERROR_RETRIES, MAX_LEAD_TURNS_IN_A_ROW, MAX_PICTURES_BYTES, OrcError, REQUEST_KEY, REVIEW_KEY, roleAddress, roleChatId, roleChatOf, roleOf, taskIdOf, type Handoff, type Id, type MachineLimits, type MessageRecord, type Ms, type ProjectRecord, type ProjectView, type Reader, type Role, type RouteRequest, type SessionRecord, type Writer } from '@orc/contracts';
+import { agentRoleOf, askedKey, DIRECT_ROLE, isAnswerKey, isEditable, isOwnersRole, LEAD_QUIET_MS, LEAD_ROLE, LEAD_SHORT_CHAT, MAX_ERROR_RETRIES, MAX_LEAD_TURNS_IN_A_ROW, MAX_PICTURES, MAX_PICTURES_BYTES, OrcError, REQUEST_KEY, REVIEW_KEY, roleAddress, roleChatId, roleChatOf, roleOf, REVIEWER_ROLE, taskIdOf, type Handoff, type Id, type MachineLimits, type MessageRecord, type Ms, type ProjectRecord, type ProjectView, type Reader, type Role, type RouteRequest, type SessionRecord, type Writer } from '@orc/contracts';
 import type { Brain, Known } from '../brain/brain.ts';
 import type { Core } from '../core.ts';
 import { emitIn, emitSession, need, needMainProject, needProject } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
 import { describeError } from '../log.ts';
 import type { Notes } from '../memory/notes.ts';
-import type { Pictures } from '../pictures/pictures.ts';
+import { videoFactsOf, type Pictures } from '../pictures/pictures.ts';
 import { effortOfTurn, modelOfTurn } from '../tasks/models.ts';
 import { messageViewOf, post } from '../tasks/post.ts';
-import { endTaskSession, isReviewedByOwner } from '../tasks/steps.ts';
+import { isPassedOn } from '../tasks/questions.ts';
+import { endTaskSession, isOver, isReviewedByOwner } from '../tasks/steps.ts';
 import type { Tasks } from '../tasks/tasks.ts';
 import { boardAnswer } from '../team/answers.ts';
 import { relationsOf, toolsFor } from '../team/tools.ts';
@@ -49,6 +50,8 @@ const isRequest = ({ idempotencyKey }: MessageRecord): boolean => idempotencyKey
 const nextFor = (role: string, messages: MessageRecord[]): { messages: MessageRecord[]; questionId: Id | null } => {
   const others = messages.filter(({ idempotencyKey }) => !idempotencyKey.startsWith(QUESTION_KEY));
   const [question] = messages;
+  // One commit, one review.
+  if (role === REVIEWER_ROLE) return { messages: messages.slice(0, 1), questionId: null };
   if (role === LEAD_ROLE) return { messages: [...messages.filter(isRequest), ...messages.filter(message => !isRequest(message))], questionId: null };
   if (others.length > 0 || !question) return { messages: others, questionId: null };
   return { messages: [question], questionId: question.idempotencyKey.slice(QUESTION_KEY.length) };
@@ -78,6 +81,9 @@ const changeOf = (session: SessionRecord, before: Role | null, after: Role): str
   return first !== null && first !== firstAccount(before) && first !== session.accountId ? `Another account was chosen for ${name}` : null;
 };
 
+/** A fresh review gets no rules of the repository and nothing anybody has noted: another task could have written those. */
+const NOTHING_KNOWN = { rules: null, known: { model: null, hits: [] } satisfies Known, at: 0 };
+
 type GoOn = NonNullable<RouteRequest<'sendMessage'>['body']['goOn']>;
 
 const leadOf = (projectId: Id): Chat => ({ projectId, role: LEAD_ROLE });
@@ -86,9 +92,9 @@ const keyOf = ({ projectId, role }: Chat): Id => roleChatId(projectId, role);
 export interface LeadParts {
   core: Core;
   runner: Runner;
-  tasks: Pick<Tasks, 'message' | 'pause' | 'questions'>;
+  tasks: Pick<Tasks, 'message' | 'pause' | 'questions' | 'review'>;
   notes: Pick<Notes, 'contextFor'>;
-  pictures: Pick<Pictures, 'keep' | 'sweep'>;
+  pictures: Pick<Pictures, 'keep' | 'sweep' | 'canSeeVideos'>;
   brain: Pick<Brain, 'lookUp'>;
   /** See readRepoRules. */
   readRules(project: ProjectRecord): Promise<RepoRules | null>;
@@ -221,6 +227,29 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
     post(w, newId, { key: catchUpKey(earlier.id, newId()), projectId, taskId: null, sessionId: id, sender: 'system', recipient: roleAddress(role), body: text, wakes: false }, at);
   };
 
+  /** Nothing in this chat with the Manager is open any more, and it costs more to go on with it than to begin anew. */
+  const isDone = (read: Reader, { projectId, role }: Chat, session: SessionRecord, at: Ms): boolean => {
+    const last = read.lastTurn(session.id);
+    if (role !== LEAD_ROLE || last?.state !== 'ok' || last.endedAt === null || at - last.endedAt <= LEAD_QUIET_MS) return false;
+    if ((session.context?.used ?? LEAD_SHORT_CHAT) < LEAD_SHORT_CHAT) return false;
+    const waits = read.pendingMessages(projectId, roleAddress(role)).some(({ wakes }) => wakes);
+    return !waits && !isGoingOn(read, session) && read.openQuestions({ projectId }).length === 0 && read.tasks({ projectId }).every(isOver);
+  };
+
+  /** Before the owner's message is stored, which then begins the new chat. The old one stays with the past ones, and the owner can go back to it. */
+  const renewDone = (w: Writer, chat: Chat, letter: { body: string; pictures?: readonly unknown[] | undefined }, at: Ms): void => {
+    const { projectId, role } = chat;
+    const session = w.openRoleSession(projectId, role);
+    if (!session || !isDone(w, chat, session, at)) return;
+    endSession(w, session, 'Nothing was open for an hour, so a new chat was started', at);
+    const id = newId();
+    w.createSession({ id, projectId, taskId: null, role, accountId: session.accountId, title: titleFrom(letter), createdAt: at });
+    w.updateSession(id, { handoff: need(w.session(session.id), 'session').handoff });
+    emitSession(w, id, at, 'session.created');
+    const body = 'This is a new chat. It starts with a summary, because nothing was open for more than an hour and the earlier chat would cost more with each message. That one is in the past sessions, where you can go on with it.';
+    post(w, newId, { key: `renewed:${id}`, projectId, taskId: null, sessionId: id, sender: 'system', recipient: 'owner', body, wakes: false }, at);
+  };
+
   const reply = (w: Writer, chat: Chat, questionId: Id, { answer, outcome, session, turnId }: TurnEnd, at: Ms): void => {
     // After any other end the question returns to the inbox. It may also have been answered by the owner meanwhile.
     if (outcome !== 'ok') return;
@@ -268,6 +297,22 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
     }
   };
 
+  /** Each has a conversation of its own, and always ends with a word on the change: its own or the question to the owner. */
+  const onReviewEnd = (chat: Chat, letter: Id) => (w: Writer, end: TurnEnd, at: Ms): void => {
+    const { session, outcome, errorKind, stoppedBy } = end;
+    dropSession(w, session, at);
+    const asked = w.message(letter);
+    if (!asked) return;
+    const { fresh } = tasks.review;
+    if (outcome === 'ok') {
+      if (fresh.isOpen(w, asked)) fresh.giveUp(w, asked, 'The fresh review ended without a verdict', at);
+    } else if (errorKind === 'overloaded') {
+      setChatNotBefore(w, chat, overloadBackoff({ earlier: asked.attempts, retryAfterMs: end.retryAfterMs, random: Math.random(), now: at }));
+    } else if (stoppedBy === 'danger' || errorKind === 'context_full' || (outcome !== 'limit' && errorKind !== 'auth' && asked.attempts > MAX_ERROR_RETRIES)) {
+      fresh.giveUp(w, asked, `The fresh review failed: ${end.reason ?? 'no reason was given'}`, at);
+    }
+  };
+
   /** When its last turns were all cut short, such as by restarts, the loop limit alone would be an untrue reason. */
   const interruptedReason = (read: Reader, chat: Chat): string | null => {
     const session = read.openRoleSession(chat.projectId, chat.role);
@@ -285,6 +330,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
     const waiting = w.pendingMessages(projectId, roleAddress(role));
     const isReview = ({ idempotencyKey }: MessageRecord): boolean => idempotencyKey.startsWith(REVIEW_KEY);
     const settled = waiting.filter((message, i) => {
+      if (role === REVIEWER_ROLE) return !tasks.review.fresh.isOpen(w, message);
       const { idempotencyKey, taskId } = message;
       if (isReview(message)) {
         const task = taskId === null ? null : w.task(taskId);
@@ -293,7 +339,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
       if (isRequest(message)) return !canLeadAnswer(w.approval(idempotencyKey.slice(REQUEST_KEY.length)));
       if (!idempotencyKey.startsWith(QUESTION_KEY)) return false;
       const question = w.question(idempotencyKey.slice(QUESTION_KEY.length));
-      return !question || question.answeredAt !== null || question.audience !== 'lead' || (question.askedRole ?? LEAD_ROLE) !== role;
+      return !question || question.answeredAt !== null || (question.askedRole ?? LEAD_ROLE) !== role || (question.audience !== 'lead' && !isPassedOn(w, question));
     });
     for (const { idempotencyKey } of settled) w.withdrawMessage(idempotencyKey);
     return settled.length > 0;
@@ -301,10 +347,11 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
 
   const start = (chat: Chat, accountId: Id): void => {
     const { projectId, role: roleName } = chat;
-    const ready = fetched.get(keyOf(chat));
+    const isReviewer = roleName === REVIEWER_ROLE;
+    const ready = isReviewer ? NOTHING_KNOWN : fetched.get(keyOf(chat));
     if (ready === 'reading') return;
     // Old ones are left over from a turn that had to wait after all.
-    if (ready === undefined || clock() - ready.at > FRESH_MS) return fetchFor(chat);
+    if (ready === undefined || (!isReviewer && clock() - ready.at > FRESH_MS)) return fetchFor(chat);
     fetched.delete(keyOf(chat));
     const launch = store.tx(w => {
       const at = clock();
@@ -314,7 +361,8 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
         return null;
       }
       const { turnsInARow: turns, answersInARow } = chatState(w, chat);
-      const tired = leadPauseReason(turns, chatName(w, chat), answersInARow);
+      // Each of its turns is about another commit, and the corrective passes of a task end those.
+      const tired = isReviewer ? null : leadPauseReason(turns, chatName(w, chat), answersInARow);
       if (tired !== null) {
         pauseChat(w, chat, interruptedReason(w, chat) ?? tired, at);
         return null;
@@ -324,6 +372,11 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
       const relations = relationsOf(role, w.roles(projectId));
 
       let session = w.openRoleSession(projectId, roleName);
+      if (session && isReviewer) {
+        // Left by a crash. It must not know anything of another change.
+        dropSession(w, session, at);
+        session = null;
+      }
       let recovery: Recovery | null = null;
       const isBack = session !== null && isGoingOn(w, session);
       if (session && session.accountId !== accountId && !w.lastTurn(session.id)) {
@@ -348,7 +401,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
         const earlier = last?.handoff ? last : null;
         recovery = earlier && recoveryOf(w, earlier.id);
         const id = newId();
-        w.createSession({ id, projectId, taskId: null, role: roleName, accountId, title: titleOf(messages, roleName), createdAt: at });
+        w.createSession({ id, projectId, taskId: null, role: roleName, accountId, title: (isReviewer && w.task(messages[0]?.taskId ?? '')?.title) || titleOf(messages, roleName), createdAt: at });
         // Kept with the new session too: its first turn may fail before the provider has read it.
         if (earlier) w.updateSession(id, { handoff: earlier.handoff });
         emitSession(w, id, at, 'session.created');
@@ -358,7 +411,9 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
       setChatWait(w, chat, [], null, at);
       const agent = agentRoleOf(session);
       // There is no task to choose one for, so Auto leaves it to the provider.
-      const model = modelOfTurn(w, role, accountId, null);
+      // The fresh review works with what the owner chose for the Manager.
+      const chosen = isReviewer ? need(w.role(projectId, LEAD_ROLE), 'role') : role;
+      const model = modelOfTurn(w, chosen, accountId, null);
       const attached = w.pictures(messages.map(message => message.id));
       const turn = takePictures(session.id, [], messages.map(message => ({ message, pictures: attached.filter(({ messageId }) => messageId === message.id) })));
       return runner.begin(w, {
@@ -371,7 +426,7 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
                   task: null,
                   gates: [],
                   handoff: session.handoff,
-                  context: notes.contextFor(w, projectId, aboutOf(session.handoff?.goal, messages), ready.known, at),
+                  context: isReviewer ? null : notes.contextFor(w, projectId, aboutOf(session.handoff?.goal, messages), ready.known, at),
                   // As get_board answers it. Only here: repeated in a later turn it would only cost. Another role is seldom asked about it.
                   board: agent === 'lead' ? JSON.stringify(boardAnswer(w, projectId, agent, at, limits())) : undefined,
                 }
@@ -380,6 +435,8 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
           board: isBack && agent === 'lead' && session.providerRef !== null ? JSON.stringify(boardAnswer(w, projectId, agent, at, limits())) : undefined,
           recovery,
           messages: turn.messages,
+          videos: videoFactsOf(w, turn.attach),
+          canSeeVideos: pictures.canSeeVideos(),
           taskTitles: titlesOf(w, turn.messages),
         }),
         messageIds: turn.messages.map(message => message.id),
@@ -403,8 +460,8 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
         ...(agent === 'direct' ? writeAccess(project.approvalMode) : { access: 'read' as const }),
         isDirect: agent === 'direct',
         model,
-        effort: effortOfTurn(w, role, accountId, model, null),
-        onEnd: onEnd(chat, questionId),
+        effort: effortOfTurn(w, chosen, accountId, model, null),
+        onEnd: isReviewer ? onReviewEnd(chat, need(messages[0], 'message').id) : onEnd(chat, questionId),
       });
     });
     launch?.();
@@ -490,20 +547,24 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
       if (isOwnersRole(before) !== isOwnersRole(after)) retire(store.read.openLeadSession(projectId), () => 'The owner changed who reports to the Manager');
     },
     handlers: {
-      sendMessage: ({ params: { id: projectId }, body: { idempotencyKey, to, body, pictures: uploads, mode, goOn } }) => {
+      sendMessage: ({ params: { id: projectId }, body: { idempotencyKey, to, body, pictures: uploads, video, mode, goOn } }) => {
         needMainProject(store.read, projectId);
         const taskId = taskIdOf(to);
+        if (roleOf(to) === REVIEWER_ROLE) throw new OrcError('rule_broken', 'Nobody can write to a fresh review: it must judge the change alone');
         const chat = taskId === null ? needChat({ projectId, role: roleOf(to) ?? LEAD_ROLE }) : null;
         if (chat && !need(store.read.role(projectId, chat.role), 'role').active) throw new OrcError('conflict', 'This role is switched off. Switch it on to write to it');
         if (goOn && !chat) throw new OrcError('invalid', 'Only a chat without a task can go on');
-        const kept = pictures.keep(uploads);
+        const kept = pictures.keep(projectId, uploads, video);
         const letter = { body: body.trim() === '' ? '' : body, ...(kept.length > 0 && { pictures: kept }) };
         try {
           if (!chat) return tasks.message({ projectId, to, taskId: taskId!, key: idempotencyKey, mode, ...letter });
           const { message, created } = store.tx(w => {
             const at = clock();
             // A repeated one has done it already.
-            if (goOn && !w.messageByKey(idempotencyKey)) goOnWith(w, chat, goOn, letter, at);
+            if (!w.messageByKey(idempotencyKey)) {
+              if (goOn) goOnWith(w, chat, goOn, letter, at);
+              else renewDone(w, chat, letter, at);
+            }
             const sent = post(w, newId, { key: idempotencyKey, projectId, taskId: null, sender: 'owner', recipient: to, ...letter, wakes: true }, at);
             const { sender, recipient } = sent.message;
             if (sent.message.projectId !== projectId || sender !== 'owner' || recipient !== to) throw new OrcError('conflict', 'This key was used for another message');
@@ -512,17 +573,18 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
           });
           const session = store.read.openRoleSession(projectId, chat.role);
           // Stored first and without a pause, so the next turn starts with it.
-          if (created && mode === 'interrupt' && session) runner.stop(session.id, 'Interrupted by a new message from the owner');
+          if (created && session && mode === 'interrupt') runner.stop(session.id, 'Interrupted by a new message from the owner');
+          if (created && session && mode === 'now') runner.tell(session.id, message.id);
           return message;
         } finally {
           // Those of a send that was refused or repeated belong to no message.
           if (kept.length > 0) pictures.sweep();
         }
       },
-      editMessage: ({ params: { id: projectId, messageId }, body: { body, keepPictures, pictures: uploads } }) => {
+      editMessage: ({ params: { id: projectId, messageId }, body: { body, keepPictures, pictures: uploads, video } }) => {
         // Looked at twice: a refused one writes no files, and only inside the transaction is it sure that no turn takes it.
         needEditable(store.read, projectId, messageId);
-        const added = pictures.keep(uploads);
+        const added = pictures.keep(projectId, uploads, video);
         try {
           return store.tx(w => {
             const { pictures: attached = [] } = needEditable(w, projectId, messageId);
@@ -530,6 +592,9 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
             if (keepPictures.some(id => !kept.some(picture => picture.id === id))) throw new OrcError('conflict', 'A picture of this message was removed meanwhile');
             const bytes = [...kept, ...added].reduce((sum, picture) => sum + picture.bytes, 0);
             if (bytes > MAX_PICTURES_BYTES) throw new OrcError('invalid', 'The pictures are too large together');
+            const all = [...kept, ...added];
+            if (all.filter(picture => !picture.video).length > MAX_PICTURES) throw new OrcError('invalid', `A message can have ${MAX_PICTURES} pictures at most`);
+            if (new Set(all.flatMap(picture => picture.video?.id ?? [])).size > 1) throw new OrcError('invalid', 'A message can have one video');
             const message = messageViewOf(w.editMessage(messageId, { body: body.trim() === '' ? '' : body, keepPictures, pictures: added }));
             w.emit({ type: 'message.updated', payload: { message }, projectId, sessionId: message.sessionId, at: clock() });
             return message;
@@ -550,7 +615,12 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
         if (session.taskId !== null) return { interrupted: tasks.pause(session) };
         if (!store.read.runningTurn(session.id)) return { interrupted: false };
         // First the pause: after a crash in between, the agent must not start again.
-        store.tx(w => pauseChat(w, session, 'Stopped by you', clock()));
+        store.tx(w => {
+          if (session.role !== REVIEWER_ROLE) return pauseChat(w, session, 'Stopped by you', clock());
+          // Nobody could resume it, so the owner has to decide now.
+          const turn = need(w.runningTurn(session.id), 'turn');
+          for (const letter of w.turnMessages(turn.id)) tasks.review.fresh.giveUp(w, letter, 'You stopped the fresh review', clock(), true);
+        });
         return { interrupted: runner.stop(session.id, 'Stopped by the owner') };
       },
       listSessions: ({ params: { id }, query: { archived, q } }) => {

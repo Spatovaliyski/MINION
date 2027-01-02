@@ -1,6 +1,7 @@
 @use 'styles/variables' as *;
 
 .composer {
+  position: relative;
   display: flex;
   flex-direction: column;
   border: $border-width solid $color-border-control;
@@ -15,6 +16,25 @@
     gap: $space-sm;
     padding: $space-sm;
   }
+}
+
+.over {
+  border-color: $color-accent-bar;
+}
+
+// Over the box, so that nothing moves under the pointer. It lets the drop through.
+.drop {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: $space-sm;
+  border-radius: inherit;
+  background: $color-surface-card;
+  color: $color-ink;
+  font-size: $font-md;
+  pointer-events: none;
 }
 
 .pictures {
@@ -127,6 +147,8 @@
 
 .buttons {
   display: flex;
+  // Never cut off at the edge, whatever the words in it need.
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: $space-sm;

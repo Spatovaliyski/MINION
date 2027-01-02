@@ -1,5 +1,14 @@
 import { newCommand, UNKNOWN, type Link, type Part, type Step } from './script.ts';
 
+const QUOTED = '"[^"\\n]*(?:"|$|(?=\\n))';
+const PLACE = `(?:${QUOTED}|[^\\s,;="&|<>])+`;
+const VALUE = `(?:${QUOTED}|[^\\s="&|<>])+`;
+/** What stands between `if` and its command. */
+const IF = new RegExp(`^if\\s+(?:(?:/i|not)\\s+)*(?:(?:exist|defined|errorlevel|cmdextversion)[\\s,;=]+${PLACE}|${VALUE}\\s*==\\s*${VALUE}|${VALUE}\\s+(?:equ|neq|lss|leq|gtr|geq)\\s+${VALUE})\\s*`, 'i');
+const ELSE = /^else(?=[\s(])\s*/i;
+/** Up to the end of a command, which in brackets is also the bracket. */
+const TO_END = new RegExp(`^(?:${QUOTED}|[^"&|\\n])*`);
+const TO_BRACKET = new RegExp(`^(?:${QUOTED}|[^"&|\\n)])*`);
 const SETS = /^set\s+(?:\/a\s+)?"?([^=\s"]+)=([^"\n]*)"?\s*$/i;
 const LOOP = /^for\s+((?:\/[dlrf]\s+(?:(?![(%])\S+\s+)?)*)%%?([a-z])\s+in\s*\(([^)]*)\)\s*do\s+/i;
 
@@ -25,6 +34,9 @@ export const readCmd = (text: string): Step[] => {
   let command = newCommand(';');
   let line = '';
   let word: Part[] | null = null;
+  let depth = 0;
+  /** After an `if` nobody knows whether a variable was set. */
+  let isMaybe = false;
   const endWord = () => {
     if (word) command.words.push({ parts: word });
     word = null;
@@ -47,8 +59,21 @@ export const readCmd = (text: string): Step[] => {
 
   while (at < text.length) {
     const sign = text[at]!;
-    if (/[a-z]/i.test(sign) && line === '' && !quoted && piece === '' && word === null) {
+    const isStart = line === '' && !quoted && piece === '' && word === null;
+    // Only keeps the line from being shown.
+    if (isStart && sign === '@') {
+      at += 1;
+      continue;
+    }
+    if (isStart && /[a-z]/i.test(sign)) {
       const rest = text.slice(at);
+      const condition = (IF.exec(rest) ?? ELSE.exec(rest))?.[0];
+      if (condition !== undefined) {
+        at += condition.length;
+        isMaybe = true;
+        if (command.link !== '|') command.link = '&&';
+        continue;
+      }
       const loop = LOOP.exec(rest);
       if (loop) {
         loops.add(loop[2]!.toLowerCase());
@@ -59,10 +84,11 @@ export const readCmd = (text: string): Step[] => {
         at += loop[0].length;
         continue;
       }
-      const set = SETS.exec(rest.split(/[&|\n]/, 1)[0]!);
+      const [whole] = (depth > 0 ? TO_BRACKET : TO_END).exec(rest)!;
+      const set = SETS.exec(whole);
       if (set) {
-        steps.push({ ...newCommand(command.link), assigns: set[1]!.toLowerCase(), words: [{ parts: partsOf(set[2]!, true, loops) }] });
-        at += rest.split(/[&|\n]/, 1)[0]!.length;
+        steps.push({ ...newCommand(isMaybe && command.link !== '|' ? '&&' : command.link), assigns: set[1]!.toLowerCase(), words: [{ parts: partsOf(set[2]!, true, loops) }] });
+        at += whole.length;
         continue;
       }
     }
@@ -88,8 +114,9 @@ export const readCmd = (text: string): Step[] => {
       const isDouble = text[at] === sign;
       if (isDouble) at += 1;
       end(isDouble ? (sign === '&' ? '&&' : '||') : sign === '&' ? ';' : '|');
-    } else if (sign === '(' && word === null && piece === '') continue;
+    } else if (sign === '(' && word === null && piece === '') depth += 1;
     else if (sign === ')') {
+      depth = Math.max(0, depth - 1);
       endPiece(false);
       end(';');
     } else if (sign === '<' || sign === '>') {
@@ -106,8 +133,11 @@ export const readCmd = (text: string): Step[] => {
       const to = /^\s*(?:"([^"]*)"|([^\s&|<>()]+))/.exec(text.slice(at));
       if (!to) continue;
       at += to[0].length;
-      if (sign === '<') command.readsFile = true;
-      else command.redirects.push({ op: isMore ? '>>' : '>', to: { parts: partsOf(to[1] ?? to[2]!, true, loops) } });
+      const file = { parts: partsOf(to[1] ?? to[2]!, true, loops) };
+      if (sign === '<') {
+        command.readsFile = true;
+        command.reads = file;
+      } else command.redirects.push({ op: isMore ? '>>' : '>', to: file });
     } else {
       piece += sign;
       line += sign;

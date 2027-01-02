@@ -36,6 +36,8 @@ export interface Command {
   input: Word | null;
   /** Another file is its input. */
   readsFile: boolean;
+  /** That file, when it has a name. */
+  reads?: Word;
   /** The variable that gets its result, in PowerShell and cmd. */
   assigns?: string;
   /** Started with `&` or `.` in PowerShell, so even a quoted name is a program. */
@@ -58,6 +60,11 @@ export const OWN_PROCESS = '\uE003';
 export const STAR = '\uE010';
 export const ONE = '\uE011';
 export const FOUND = '\uE012';
+/** Behind UNKNOWN: a file made by `<(…)`, of which the check knows what it holds. */
+const FEEDS = 0xe020;
+const MAX_FEEDS = 200;
+export const feedSign = (index: number): string => (index < MAX_FEEDS ? UNKNOWN + String.fromCharCode(FEEDS + index) : UNKNOWN);
+export const feedIndex = (text: string): number => (text.length === 2 && text[0] === UNKNOWN ? text.charCodeAt(1) - FEEDS : -1);
 /** What a search found that left nothing out, such as `-Filter *`. */
 export const FOUND_ALL = FOUND + STAR;
 /** Of a search by name: FOUND_ALL when every name fits. */

@@ -47,16 +47,12 @@
   transition: width $duration-slow $ease-out;
 }
 
-.side,
-.rail {
+.side {
   display: flex;
   flex: none;
   flex-direction: column;
   min-height: 0;
   overflow: auto;
-}
-
-.side {
   width: $sidebar-width;
   height: 100%;
   // At the top just enough for the focus ring: the title row above has room of its own.
@@ -360,46 +356,28 @@
   max-width: none;
 }
 
-.rail {
-  width: $rail-width;
-  gap: $space-md;
-  padding: $space-lg $space-lg $space-xl;
-  border-left: $border-width solid $color-border;
-}
-
-.rail-head {
+// Beside the page. Its own parts scroll.
+.column {
   display: flex;
   flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: $space-sm;
-  min-height: $icon-button;
+  width: $side-width;
+  min-height: 0;
+  border-left: $border-width solid $color-border;
+  transition: width $duration-slow $ease-out;
+
+  &:focus {
+    outline: none;
+  }
 }
 
-.rail-title {
+.big {
+  width: $side-width-big;
+}
+
+.status-title {
   color: $color-ink;
   font-size: $font-lg;
   font-weight: $weight-semibold;
-}
-
-.rail-settings {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: $icon-button;
-  height: $icon-button;
-  border-radius: $radius-md;
-  color: $color-ink-muted;
-
-  &:hover {
-    background: $color-hover;
-    color: $color-ink;
-  }
-
-  @include touch {
-    width: $touch-target;
-    height: $touch-target;
-  }
 }
 
 .drawer {

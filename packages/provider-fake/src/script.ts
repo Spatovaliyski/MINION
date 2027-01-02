@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentRole, ErrorKind, ProviderId, TodoStep, ToolName, TurnAccess, TurnApprovalDetail, TurnRequest } from '@orc/contracts';
+import type { AgentEvent, AgentRole, ErrorKind, Passed, ProviderId, TodoStep, ToolName, TurnAccess, TurnActivity, TurnApprovalDetail, TurnRequest } from '@orc/contracts';
 
 /*
  * Scripts are plain data, except for `next` steps, which work out the following steps while the
@@ -35,18 +35,23 @@ export type FakeStep =
   | { type: 'delay'; ms: number }
   /** Silence, with a sign of life every second. */
   | { type: 'think'; ms: number }
+  /** What the agent does, for as long as the steps behind it say nothing else. */
+  | { type: 'activity'; activity: TurnActivity }
   /** Decides what to do from what the turn has found out. */
   | { type: 'next'; steps(context: FakeContext): FakeStep[] | Promise<FakeStep[]> }
-  /** A tool line only; nothing is executed. */
-  | ({ type: 'tool'; name: string; summary: string; ms?: number; ok?: boolean } & Pick<Extract<AgentEvent, { type: 'tool' }>, 'picture' | 'skills'>)
+  /** A tool line only; nothing is executed. `prints`: line by line, over its time. */
+  | ({ type: 'tool'; name: string; summary: string; ms?: number; ok?: boolean; prints?: readonly string[] } & Pick<Extract<AgentEvent, { type: 'tool' }>, 'picture' | 'skills'>)
   /** The agent writes its to-do list, as a whole. Nothing happens in a turn that has none (`hasTodo`). */
   | { type: 'todo'; steps: TodoStep[] }
   /** A real call to the server in `request.mcp`. `required` ends the turn as an error when the tool fails. */
   | { type: 'mcp'; tool: ToolName; input: Record<string, unknown>; saveAs?: string; required?: boolean }
   /** A real file inside `cwd`. Refused (tool line with ok: false) in a read-only turn. */
   | { type: 'write'; path: string; content: string }
-  /** Skipped as allowed in a `full` turn, unless it is a command in which `checkCommand` finds something. */
-  | { type: 'approval'; title: string; detail: TurnApprovalDetail; allowed?: FakeStep[]; denied?: FakeStep[] }
+  /**
+   * Skipped as allowed in a `full` turn, unless it is a command in which `checkCommand` finds something. `isRisky`: so does the
+   * provider's own check, which otherwise answers in its turns.
+   */
+  | { type: 'approval'; title: string; detail: TurnApprovalDetail; isRisky?: boolean; allowed?: FakeStep[]; denied?: FakeStep[] }
   | { type: 'quota'; windows: FakeWindow[] }
   /** The following steps end the turn. */
   /** `model`: only this model family is used up. */
@@ -83,4 +88,8 @@ export interface FakeScript {
   /** How many turns this script serves before later ones get a turn. Default: no limit. */
   times?: number;
   steps: FakeStep[];
+  /** What the agent does when it is told something during its turn, which it reads between two steps. Left out: it reads it and goes on. */
+  told?: (message: string) => FakeStep[];
+  /** What becomes of what it is told. Default: 'read'. */
+  passed?: Passed;
 }

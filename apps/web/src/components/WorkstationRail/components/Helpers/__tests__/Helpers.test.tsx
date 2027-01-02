@@ -13,6 +13,9 @@ const helpers = () => screen.queryByRole('region', { name: 'linked.rail.title' }
 const rows = () => [...helpers()!.querySelectorAll('ul')[0]!.children].map(row => within(row as HTMLElement));
 
 describe('Helpers', () => {
+  beforeEach(() => window.localStorage.setItem('minion.side-panel', 'workstation'));
+  afterEach(() => window.localStorage.clear());
+
   it('should not be there without any, also when this computer only works for others', async () => {
     await open([machine({ running: { there: 0, here: 2 } }), machine({ id: 'm2', state: 'unlinked', offer: offer() })], []);
 

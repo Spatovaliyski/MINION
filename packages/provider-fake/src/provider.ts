@@ -9,13 +9,15 @@ import {
   type Approve,
   type CheckCommand,
   type Clock,
+  type CommandToCheck,
   type ContextPart,
   type CreateProvider,
-  type Danger,
   type DoneEvent,
   type Id,
   type Identity,
+  type IsHarmless,
   type Log,
+  type Passed,
   type ModelInfo,
   type ProviderAccount,
   type ProviderAdapter,
@@ -43,6 +45,7 @@ export interface FakeProviderOptions {
   delayScale?: number;
   /** Asked about every command, as the real ones do. Left out: nothing speaks against any. */
   checkCommand?: CheckCommand;
+  isHarmless?: IsHarmless;
   mcpTimeoutMs?: number;
   signInDelayMs?: number;
   signInSucceeds?: boolean;
@@ -66,9 +69,11 @@ export interface FakeToolCall {
 
 /** What a turn was asked and did, for assertions. The MCP token is left out on purpose. */
 export interface FakeTurn {
-  request: Omit<TurnRequest, 'mcp' | 'signal'>;
+  request: Omit<TurnRequest, 'mcp' | 'signal' | 'onOpen'>;
   script: string | null;
   calls: FakeToolCall[];
+  /** What it was told while it worked, and has read. */
+  told: string[];
   done: DoneEvent | null;
 }
 
@@ -131,12 +136,17 @@ interface Turn {
   /** Of everything it has said. */
   chars: number;
   todo: TodoStep[] | null;
+  script: FakeScript | null;
+  /** Told and not read yet. */
+  waiting: { text: string; became(passed: Passed): void }[];
   end: DoneEvent | null;
+  isOver: boolean;
 }
 
 const roleByTools = (offered: readonly string[]): AgentRole | null =>
   offered.includes('create_task') ? 'lead'
   : offered.includes('submit_result') ? 'worker'
+  : offered.includes('give_verdict') ? 'reviewer'
   : offered.includes('get_board') ? 'adviser'
   : offered.includes('save_note') ? 'direct'
   : null;
@@ -174,6 +184,7 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
     provider,
     scripts,
     checkCommand = () => null,
+    isHarmless = () => false,
     clock = Date.now,
     delayScale = 1,
     mcpTimeoutMs = 30_000,
@@ -364,8 +375,9 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
     readFile: path => readInCwd(record.request.cwd, path),
   });
 
-  const findDanger = ({ cwd: root, account: { homeDir }, isDirect = false }: FakeTurn['request'], { command, cwd, shell = 'bash' }: Extract<TurnApprovalDetail, { kind: 'command' }>): Danger | null =>
-    checkCommand({ shell, command, cwd, root, accountDir: homeDir, tempDir: join(homeDir, 'temp'), isDirect });
+  const toCheck = ({ cwd: root, account: { homeDir }, isDirect = false }: FakeTurn['request'], { command, cwd, shell = 'bash' }: Extract<TurnApprovalDetail, { kind: 'command' }>): CommandToCheck => ({
+    shell, command, cwd, root, accountDir: homeDir, tempDir: join(homeDir, 'temp'), isDirect,
+  });
 
   /** `literal`: the texts are final and may contain anything, also what looks like a placeholder. */
   async function* runStep(turn: Turn, step: FakeStep, literal: boolean): AsyncGenerator<AgentEvent> {
@@ -388,6 +400,9 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
       case 'delay':
         await wait(step.ms, signal);
         return;
+      case 'activity':
+        yield { type: 'activity', activity: step.activity };
+        return;
       case 'think':
         for (let left = step.ms * delayScale; ; left -= ALIVE_EVERY_MS) {
           yield { type: 'alive' };
@@ -400,8 +415,14 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
       case 'tool': {
         const line = toolLine(turn, step.name, step.summary);
         yield line.start;
-        if (step.ms) await wait(step.ms, signal);
-        yield { ...line.end(step.ok ?? true), ...(step.picture && { picture: step.picture }), ...(step.skills && { skills: step.skills }) };
+        const prints = step.prints ?? [];
+        for (const printed of prints) {
+          // Codex says it while the command runs, Claude Code only at its end.
+          if (provider === 'codex') yield { type: 'output', callId: line.start.callId, text: `${printed}\n` };
+          if (step.ms) await wait(step.ms / prints.length, signal);
+        }
+        if (step.ms && prints.length === 0) await wait(step.ms, signal);
+        yield { ...line.end(step.ok ?? true), ...(prints.length > 0 && { output: prints.join('\n') }), ...(step.picture && { picture: step.picture }), ...(step.skills && { skills: step.skills }) };
         if (turn.todo) yield todoLine(turn, turn.todo);
         return;
       }
@@ -451,10 +472,11 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
       case 'approval': {
         // A script can't know the folder of its turn.
         const detail = step.detail.kind === 'command' && step.detail.shell && step.detail.cwd === null ? { ...step.detail, cwd: request.cwd } : step.detail;
-        const danger = detail.kind === 'command' ? findDanger(request, detail) : null;
+        const danger = detail.kind === 'command' ? checkCommand(toCheck(request, detail)) : null;
+        const isFine = detail.kind === 'command' && !danger && isHarmless(toCheck(request, detail));
         const answer =
-          // The simulated safety check finds nothing risky.
-          !danger && (request.access === 'full' || (request.access === 'write' && request.isAutoReviewed))
+          // The simulated safety check finds nothing risky, unless the script says so.
+          isFine || (!danger && (request.access === 'full' || (request.access === 'write' && request.isAutoReviewed && !step.isRisky)))
             ? 'allow'
             : await untilAbort(
                 turn.approve({
@@ -519,6 +541,17 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
       if (turn.end) return;
       turn.signal.throwIfAborted();
       yield* runStep(turn, step, literal);
+      yield* readTold(turn);
+    }
+  }
+
+  async function* readTold(turn: Turn): AsyncGenerator<AgentEvent> {
+    for (let next = turn.waiting.shift(); next; next = turn.waiting.shift()) {
+      const became = turn.script?.passed ?? 'read';
+      next.became(became);
+      if (became !== 'read') continue;
+      turn.record.told.push(next.text);
+      yield* runSteps(turn, turn.script?.told?.(next.text) ?? [], true);
     }
   }
 
@@ -557,12 +590,14 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
       return;
     }
     turn.record.script = script.name;
+    turn.script = script;
+    request.onOpen?.(({ text }) => new Promise(became => void (turn.isOver ? became('refused') : turn.waiting.push({ text, became }))));
     yield* runSteps(turn, script.steps);
   }
 
   async function* run(request: TurnRequest, approve: Approve): AsyncGenerator<AgentEvent> {
-    const { mcp: _mcp, signal: _signal, ...recorded } = request;
-    const record: FakeTurn = { request: recorded, script: null, calls: [], done: null };
+    const { mcp: _mcp, signal: _signal, onOpen: _onOpen, ...recorded } = request;
+    const record: FakeTurn = { request: recorded, script: null, calls: [], told: [], done: null };
     turns.push(record);
     const handle = { accountId: request.account.id, stop: new AbortController() };
     const ref = request.resumeRef ?? `fake-${provider}-${randomUUID()}`;
@@ -582,7 +617,10 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
       lastText: '',
       chars: 0,
       todo: null,
+      script: null,
+      waiting: [],
       end: null,
+      isOver: false,
     };
     running.add(handle);
     let done: DoneEvent;
@@ -602,6 +640,8 @@ export const createFakeProvider = (options: FakeProviderOptions): FakeProvider =
           ? error.done
           : errorDone('process', `The fake agent failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
+      turn.isOver = true;
+      for (const { became } of turn.waiting.splice(0)) became('refused');
       turn.approvals.abort();
       await turn.mcp?.close();
       running.delete(handle);

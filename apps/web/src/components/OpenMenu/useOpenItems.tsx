@@ -1,10 +1,10 @@
 import { DIRECT_ROLE, editorSchema, LEAD_ROLE, roleAddress, type Editor, type OpeningView, type ProjectView } from '@orc/contracts';
 import type { Menu } from 'components/ui/Menu';
+import { useOpenPreview } from 'hooks/useOpenPreview';
 import { useOpening } from 'hooks/useOpening';
 import type { TFunction } from 'i18next';
 import { AppWindow, CodeXml, FolderOpen, Globe, SquareTerminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { desktopBridge } from 'utils/desktop';
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
@@ -30,20 +30,20 @@ const editorName = (editor: Editor, t: TFunction) => t(`open.editor.${editor}`);
 export const useOpenItems: (project: Pick<ProjectView, 'id' | 'mode'>, taskId?: string) => { items: Menu.Item[]; refresh: () => void } = (project, taskId) => {
   const { t } = useTranslation();
   const { isPossible, opening, loading, refresh, open } = useOpening(project.id, taskId);
+  const openPreview = useOpenPreview();
   if (!isPossible) return { items: [], refresh };
 
-  const bridge = taskId === undefined ? desktopBridge() : null;
   const page = opening && pageLook(opening, t);
   const items: (Menu.Item | null | false)[] = [
     { id: 'files', ...folderLook({ label: t('open.files'), icon: <FolderOpen {...ICON} /> }, opening, t), onSelect: () => open('files') },
     { id: 'terminal', ...folderLook({ label: t('open.terminal'), icon: <SquareTerminal {...ICON} /> }, opening, t), onSelect: () => open('terminal') },
-    bridge && {
+    taskId === undefined && openPreview && {
       id: 'preview',
       label: t('open.preview'),
       detail: t('open.preview_detail'),
       icon: <AppWindow {...ICON} />,
       // What is marked there goes to whoever answers in the project's own chat.
-      onSelect: () => void bridge.openPreview(project.id, roleAddress(project.mode === 'direct' ? DIRECT_ROLE : LEAD_ROLE)),
+      onSelect: () => openPreview(project.id, roleAddress(project.mode === 'direct' ? DIRECT_ROLE : LEAD_ROLE)),
     },
     page && { id: 'page', ...page, onSelect: () => open('page') },
     ...editorSchema.options

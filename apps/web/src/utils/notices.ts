@@ -3,9 +3,10 @@ import type { TFunction } from 'i18next';
 import { attentionList, type Attention } from './attention';
 import type { OverviewData } from './liveViews';
 import { paths } from './paths';
+import { standstills, type StandstillCause } from './standstill';
 
 /** Those of `attentionList` that the owner didn't bring about, and what only a notification tells of. */
-export type NoticeKind = Exclude<Attention['kind'], 'machine' | 'declined'> | 'account' | 'blocked' | 'quota' | 'resources' | 'goal';
+export type NoticeKind = Exclude<Attention['kind'], 'machine' | 'declined'> | 'account' | 'blocked' | 'quota' | 'resources' | 'goal' | `still_${StandstillCause}`;
 
 /** Something the owner is told of once. */
 export interface Notice {
@@ -20,7 +21,7 @@ export interface Notice {
 
 const RECURRING: ReadonlySet<NoticeKind> = new Set(['task', 'stuck', 'left', 'main', 'close', 'lead', 'role', 'account', 'blocked']);
 /** These are not in the "Needs you" panel. */
-const NOT_LISTED: ReadonlySet<NoticeKind> = new Set(['account', 'blocked', 'quota', 'resources', 'goal']);
+const NOT_LISTED: ReadonlySet<NoticeKind> = new Set(['account', 'blocked', 'quota', 'resources', 'goal', 'still_you', 'still_limit', 'still_space', 'still_paused', 'still_other']);
 // Providers name the reset of a limit a few seconds earlier or later each time.
 const HALF_HOUR = 30 * 60_000;
 const DAY = 24 * 60 * 60_000;
@@ -94,6 +95,8 @@ export const noticesOf = (overview: OverviewData, notes: readonly Note[], now: n
         ...(account.blocked.length > 0 ? [notice(`blocked:${account.id}`, 'blocked', null, paths.accounts)] : []),
       ]),
     ...waitingFor(overview.tasks, overview, now),
+    // Once for each time it stands still: any movement makes another key.
+    ...standstills(overview, now).map(({ projectId, since, cause }) => notice(`still:${projectId}:${since}`, `still_${cause}`, projectId, paths.lead(projectId))),
     ...overview.projects.flatMap(({ id, doneGoalId }) => (doneGoalId === null ? [] : [notice(`goal:${doneGoalId}`, 'goal', id, paths.lead(id))])),
   ];
   // Several tasks can wait for the same limit.

@@ -28,7 +28,7 @@ import { storedEventSchema } from './events.ts';
 import { projectConfigSchema, reviewFlagSchema } from './gates.ts';
 import { handoffSchema } from './handoff.ts';
 import { accountKeySchema } from './link.ts';
-import { noteTextSchema } from './memory.ts';
+import { NOTE_MAX_CHARS, noteTextSchema } from './memory.ts';
 import { effortChoiceSchema, modelChoiceSchema, turnSetupSchema } from './models.ts';
 import { pictureTypeSchema } from './pictures.ts';
 import { questionOptionSchema } from './question.ts';
@@ -108,6 +108,8 @@ export const handoverRowSchema = z.discriminatedUnion('row', [
     dependsOn: many,
     planAfter: z.boolean(),
     leadReviews: z.boolean().nullable(),
+    backlog: z.literal(true).optional(),
+    clearedAt: msSchema.optional(),
     correctivePasses: count,
     errorCount: count,
     nudges: count,
@@ -241,6 +243,10 @@ export const handoverRowSchema = z.discriminatedUnion('row', [
     pinned: z.boolean(),
     createdAt: msSchema,
     updatedAt: msSchema,
+    files: z.array(z.string().max(NOTE_MAX_CHARS)).max(NOTE_MAX_CHARS),
+    isOutdated: z.boolean(),
+    usedAt: msSchema,
+    retiredAt: msSchema.nullable(),
   }),
   /** The file comes as a part of its own, passes `checkPicture` and gets a new id. `seenIn`: a picture that an agent looked at. */
   z

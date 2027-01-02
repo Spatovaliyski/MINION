@@ -50,6 +50,11 @@ const cutAt = (text: string, from: number, room: number): number => {
   return splitsCharacter ? end - 1 : end;
 };
 
+const scopeOf = (from: Sha, to: Sha, path: string | undefined): string => createHash('sha256').update([from, to, path ?? ''].join('\0')).digest('hex').slice(0, 12);
+
+/** Whether a page between these two ended with this cursor, so that reading can go on there. */
+export const isCursorOf = (cursor: string, from: Sha, to: Sha, path?: string): boolean => cursor.endsWith(`.${scopeOf(from, to, path)}`);
+
 const parseCursor = (cursor: string, scope: string): { index: number; offset: number } => {
   const [, index, offset, of] = /^(\d{1,9})\.(\d{1,9})\.([0-9a-f]{12})$/.exec(cursor) ?? [];
   if (of === undefined) throw new OrcError('invalid', 'Not a valid cursor');
@@ -62,24 +67,36 @@ export const listFiles = async (run: Run, from: Sha, to: Sha): Promise<DiffFile[
   return parseFiles(stdout);
 };
 
+export interface DiffOptions {
+  path?: string;
+  cursor?: string;
+  pageChars?: number;
+  hides?: (path: string) => boolean;
+}
+
 /** Joined together, the patches of all pages are the complete patch. A page can begin inside a file. */
 export const diffPage = async (
   run: Run,
   from: Sha,
   to: Sha,
-  { path, cursor, pageChars }: { path?: string | undefined; cursor?: string | undefined; pageChars: number },
+  { path, cursor, pageChars, hides = () => false }: DiffOptions & { pageChars: number },
 ): Promise<DiffPage> => {
   const files = await listFiles(run, from, to);
-  const shown = path === undefined ? files : files.filter(file => file.path === path);
-  if (path !== undefined && shown.length === 0) throw new OrcError('not_found', `This file has not changed: ${path}`);
+  const asked = path === undefined ? files : files.filter(file => file.path === path);
+  if (path !== undefined && asked.length === 0) throw new OrcError('not_found', `This file has not changed: ${path}`);
 
-  const scope = createHash('sha256').update([from, to, path ?? ''].join('\0')).digest('hex').slice(0, 12);
+  const namesOf = ({ path: name, oldPath }: DiffFile): string[] => (oldPath === null ? [name] : [oldPath, name]);
+  const hidden = files.flatMap(namesOf).filter(hides);
+  // Git takes the name of a file also for a folder, and one that holds a hidden file can have taken its place.
+  const shown = hidden.length === 0 ? asked : asked.filter(file => !namesOf(file).some(name => hidden.some(other => other === name || other.startsWith(`${name}/`))));
+
+  const scope = scopeOf(from, to, path);
   let { index, offset } = cursor === undefined ? { index: 0, offset: 0 } : parseCursor(cursor, scope);
   let patch = '';
   while (index < shown.length && patch.length < pageChars) {
     const batch = batchAt(shown, index);
     const renames = batch[0]!.oldPath === null ? ['--no-renames'] : RENAMES;
-    const paths = batch.flatMap(file => (file.oldPath === null ? [file.path] : [file.oldPath, file.path]));
+    const paths = batch.flatMap(namesOf);
     const { stdout, truncated } = await run(
       ['diff-tree', '-r', '-p', '--unified=3', '--inter-hunk-context=0', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', '--submodule=short', ...renames, ...SAFE, from, to, '--', ...paths],
       { env: attributes(from), mayTruncate: true },

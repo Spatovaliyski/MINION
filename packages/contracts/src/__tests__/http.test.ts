@@ -50,14 +50,17 @@ describe('route table', () => {
       'cancelPairing',
       'cancelSignIn',
       'checkFolder',
+      'closeTerminal',
       'copyFileCandidates',
       'createHomePairing',
       'createPairing',
       'getClone',
       'getInstall',
       'getOpening',
+      'listTerminals',
       'makeFirstCommit',
       'openProject',
+      'openTerminal',
       'previewFirstCommit',
       'proposeTeam',
       'removeAccount',
@@ -65,6 +68,7 @@ describe('route table', () => {
       'renewHomeCertificate',
       'replaceTeam',
       'revokeDevice',
+      'saveFile',
       'scanFolder',
       'setApiKey',
       'setApprovalMode',
@@ -84,13 +88,13 @@ describe('route table', () => {
     ]);
   });
 
-  it('leaves to every paired device what it could use before computers were linked', () => {
+  it('leaves to every paired device what it may use, and nothing by accident', () => {
     const names = namesOf('device').filter(name => !LINK_ROUTES.device.includes(name));
     expect(names.join(' ')).toBe(
-      'answerQuestion brainNode cleanStorage continuation createHold createNote createTask decideApproval deleteCommandRule deleteNote deleteRole editMessage gateRunLog getProject ' +
+      'answerQuestion answerQuestions away brainNode cleanStorage clearTasks continuation createHold createNote createTask decideApproval deleteCommandRule deleteNote deleteRole discardVideo editMessage gateRunLog getProject ' +
         'getPush getSettings getTask homeNetwork interruptSession listAccounts listCommandRules listDevices listNotes listProjects listRoles listSessions me newLeadSession ' +
-        'newRoleSession overview phoneAccess projectConfig projectGraph projectUsage push refreshAccount reindex releaseHold removeProject resumeLead resumeRole saveRole saveRules ' +
-        'searchProject sendMessage setup signOut snapshot storage system taskAction taskDiff timeline updateAccount updateNote updateProject updateSession updateSettings updateTask',
+        'newRoleSession overview phoneAccess projectConfig projectFile projectFiles projectGraph projectSymbol projectUsage push refreshAccount reindex releaseHold removeProject resumeLead resumeRole saveRole saveRules ' +
+        'searchProject sendMessage setAutonomy setup signOut snapshot storage system taskAction taskDiff taskWork timeline toolOutput updateAccount updateNote updateProject updateSession updateSettings updateTask',
     );
   });
 
@@ -172,6 +176,11 @@ describe('errors', () => {
     expect(Object.keys(ERROR_STATUS).every(body)).toBe(true);
     expect(body('offline')).toBe(false);
   });
+});
+
+it('takes no message with a key like those of MINION itself, of which some count as a yes', () => {
+  const parses = (idempotencyKey: string) => routes.sendMessage.body.safeParse({ idempotencyKey, to: 'lead', body: 'x', mode: 'now' }).success;
+  expect([parses('3f2b8c1e-aaaa-4bbb-8ccc-0123456789ab'), parses('fresh-good:t1:abc')]).toEqual([true, false]);
 });
 
 describe('store transactions', () => {

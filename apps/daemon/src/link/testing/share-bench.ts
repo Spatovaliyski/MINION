@@ -87,8 +87,8 @@ export const newTask = (main: Computer, projectId: Id, machineId: Id, kind: JobK
   const role = store.read.roles(projectId).find(({ access }) => access === 'write')!.name;
   store.tx(w => {
     w.createTask({ id, projectId, role, title: 'Some work', brief: 'b', acceptance: 'a', createdAt: Date.now(), ...(kind === 'report' && { kind }) });
-    const { state, correctivePasses, errorCount, nudges, interruptions, mergeRecorded } = w.task(id)!;
-    w.applyTransition(id, state, { state: 'running', correctivePasses, errorCount, nudges, interruptions, mergeRecorded }, Date.now());
+    const { state, correctivePasses, conflicts, errorCount, nudges, interruptions, mergeRecorded } = w.task(id)!;
+    w.applyTransition(id, state, { state: 'running', correctivePasses, conflicts, errorCount, nudges, interruptions, mergeRecorded }, Date.now());
     w.updateTask(id, { machineId, runEpoch: w.task(id)!.runEpoch + 1 }, Date.now());
   });
   return id;

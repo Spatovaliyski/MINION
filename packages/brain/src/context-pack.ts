@@ -180,6 +180,7 @@ function noteLine(note: Note): string {
     note.author.by === 'agent' && note.author.taskId ? `task ${oneLine(note.author.taskId, 64)}` : null,
     new Date(note.updatedAt).toISOString().slice(0, 10),
     note.pinned ? 'pinned' : null,
+    note.isOutdated ? 'its files have changed since, so check it' : null,
   ].filter(part => part !== null);
   return `- "${text}" (${source.join(', ')})`;
 }

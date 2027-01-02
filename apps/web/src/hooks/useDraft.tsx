@@ -15,6 +15,8 @@ const createDrafts = () => {
   const listeners = new Set<() => void>();
   const changed = () => listeners.forEach(listener => listener());
 
+  const isIn = (key: string, id: string) => (pictures.get(key) ?? NONE).some(picture => picture.id === id);
+
   const drafts = {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -34,10 +36,17 @@ const createDrafts = () => {
       else texts.set(key, next);
       changed();
     },
-    setPictures: (key: string, next: readonly ChosenPicture[]) => {
+    /** `isSent`: what goes was sent. Otherwise nobody needs the file of a video that is now in no draft. */
+    setPictures: (key: string, next: readonly ChosenPicture[], isSent = false) => {
+      const before = drafts.pictures(key);
       if (next.length === 0) pictures.delete(key);
       else pictures.set(key, next);
+      for (const { id, video } of isSent ? NONE : before) if (video?.discard && ![...pictures.keys()].some(other => isIn(other, id))) video.discard();
       changed();
+    },
+    /** Changes one wherever it is by now: while a video is prepared, its draft can move. Null takes it out. */
+    updatePicture: (id: string, change: (picture: ChosenPicture) => ChosenPicture | null) => {
+      for (const [key, list] of pictures) if (isIn(key, id)) drafts.setPictures(key, list.flatMap(picture => (picture.id === id ? (change(picture) ?? []) : picture)));
     },
     /** Moves what is unsent to another recipient, unless something unsent waits there already. */
     carry: (from: string, to: string) => {
@@ -93,7 +102,7 @@ export function useDraftPictures(key: string) {
   const pictures = React.useSyncExternalStore(drafts.subscribe, () => drafts.pictures(key));
 
   const latest = () => drafts.pictures(key);
-  const setPictures = (next: readonly ChosenPicture[]) => drafts.setPictures(key, next);
+  const setPictures = (next: readonly ChosenPicture[], isSent?: boolean) => drafts.setPictures(key, next, isSent);
 
-  return { pictures, latest, setPictures };
+  return { pictures, latest, setPictures, updatePicture: drafts.updatePicture };
 }

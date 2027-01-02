@@ -39,7 +39,7 @@ describe('a conflict', () => {
     for (const id of [ids[1], ids[3]]) await bench.inState(id, 'merged');
     for (const id of [ids[0], ids[2]]) {
       const task = await bench.inState(id, 'ready');
-      expect(task).toMatchObject({ correctivePasses: 1, lastError: 'The work conflicts with the latest main in same.txt' });
+      expect(task).toMatchObject({ correctivePasses: 0, conflicts: 1, lastError: 'The work conflicts with the latest main in same.txt' });
       expect(readIn(task.worktree!, 'same.txt')).toContain('<<<<<<<');
     }
     expect(rounds()).toHaveLength(1);

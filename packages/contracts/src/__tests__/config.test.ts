@@ -6,6 +6,7 @@ import {
   DEFAULT_SETTINGS,
   generalSettingsPatchSchema,
   machineSettingsPatchSchema,
+  ALWAYS_PROTECTED,
   MANUAL_PATHS,
   needsOwnerApproval,
   configFileSchema,
@@ -22,13 +23,14 @@ describe('minion.json', () => {
       setup: null,
       setupTimeoutSec: 900,
       gates: [{ name: 'unit', run: 'pnpm test', timeoutSec: 900, exclusive: false, beforeReview: true }],
-      protectedPaths: [CONFIG_FILE, ...MANUAL_PATHS, '.github/**', '**/.env*'],
+      protectedPaths: [...ALWAYS_PROTECTED],
     });
   });
 
-  it('always protects itself and the manual of the project, without listing anything twice', () => {
-    expect(configFileSchema.parse({ protectedPaths: ['infra/**'] }).protectedPaths).toEqual([CONFIG_FILE, ...MANUAL_PATHS, 'infra/**']);
-    expect(configFileSchema.parse({ protectedPaths: ['.ai/**', CONFIG_FILE] }).protectedPaths).toEqual([CONFIG_FILE, ...MANUAL_PATHS]);
+  it('always protects itself, the manual of the project, its workflows and its sign-ins, without listing anything twice', () => {
+    expect(ALWAYS_PROTECTED).toEqual(expect.arrayContaining([CONFIG_FILE, ...MANUAL_PATHS, '.github/**', '**/.env*']));
+    expect(configFileSchema.parse({ protectedPaths: ['infra/**'] }).protectedPaths).toEqual([...ALWAYS_PROTECTED, 'infra/**']);
+    expect(configFileSchema.parse({ protectedPaths: ['.ai/**', CONFIG_FILE] }).protectedPaths).toEqual([...ALWAYS_PROTECTED]);
   });
 
   it.each([
@@ -45,11 +47,13 @@ describe('minion.json', () => {
 
 describe('needsOwnerApproval', () => {
   it('is true for protected files and gate scripts only', () => {
-    expect(needsOwnerApproval([{ kind: 'gate_script_changed', path: 'package.json' }])).toBe(true);
-    expect(needsOwnerApproval([{ kind: 'protected', path: '.env' }])).toBe(true);
-    expect(needsOwnerApproval([{ kind: 'tests_removed', path: 'a.test.ts' }])).toBe(false);
-    expect(needsOwnerApproval([{ kind: 'rule_maybe_outdated', path: '.ai/rules/tests.md' }])).toBe(false);
-    expect(needsOwnerApproval([])).toBe(false);
+    expect(needsOwnerApproval([{ kind: 'gate_script_changed', path: 'package.json' }], true)).toBe(true);
+    expect(needsOwnerApproval([{ kind: 'protected', path: '.env' }], true)).toBe(true);
+    expect(needsOwnerApproval([{ kind: 'check_settings_changed', path: 'pnpm-lock.yaml' }], false)).toBe(true);
+    expect(needsOwnerApproval([{ kind: 'check_settings_changed', path: 'pnpm-lock.yaml' }], true)).toBe(false);
+    expect(needsOwnerApproval([{ kind: 'tests_removed', path: 'a.test.ts' }], false)).toBe(false);
+    expect(needsOwnerApproval([{ kind: 'rule_maybe_outdated', path: '.ai/rules/tests.md' }], false)).toBe(false);
+    expect(needsOwnerApproval([], false)).toBe(false);
   });
 });
 

@@ -13,6 +13,18 @@ export const isHeldOpen = (stderr: string): boolean => /unable to (?:unlink|crea
 export const statusOf = async (session: SafeSession) =>
   parseStatus((await session.run(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=dirty', '--no-renames'])).stdout);
 
+/** An index entry can be marked so that Git no longer reports changes to its file. */
+export const revealHiddenFiles = async (session: SafeSession): Promise<void> => {
+  const sparse = session.config.some(({ scope, key, value }) => scope !== 'command' && key === 'core.sparsecheckout' && value === 'true');
+  const lines = (await session.run(['ls-files', '-v', '-z'])).stdout.split('\0');
+  const reveal = async (option: string, isHidden: (tag: string) => boolean) => {
+    const files = lines.filter(line => line !== '' && isHidden(line[0]!)).map(line => `${line.slice(2)}\0`);
+    if (files.length > 0) await session.run(['update-index', option, '-z', '--stdin'], { input: files.join('') });
+  };
+  await reveal('--no-assume-unchanged', tag => tag >= 'a' && tag <= 'z');
+  if (!sparse) await reveal('--no-skip-worktree', tag => tag.toUpperCase() === 'S');
+};
+
 /** Every file with uncommitted work, submodules included. Those are opened one by one, with their own overrides. */
 export const dirtyFiles = async (runner: Runner, session: SafeSession): Promise<string[]> => {
   const dirty = (await statusOf(session)).map(entry => entry.path);

@@ -3,6 +3,7 @@ import { CommandCheck } from './check.ts';
 import type { Surroundings } from './places.ts';
 
 export type { Surroundings };
+export { createHarmlessCheck } from './harmless.ts';
 
 /**
  * The check that every command of an agent goes through before it runs, in every mode. It reads the

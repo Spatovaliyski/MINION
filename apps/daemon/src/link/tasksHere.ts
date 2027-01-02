@@ -189,7 +189,8 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
     }
     // A list that is held back is a sign of life as well.
     if (event.type === 'todo') turn.todo.heard(event);
-    if (event.type === 'alive' || event.type === 'todo') {
+    // What a command prints stays on this computer.
+    if (event.type === 'alive' || event.type === 'todo' || event.type === 'output' || event.type === 'activity') {
       if (performance.now() - turn.aliveAt < ALIVE_MS) return;
       turn.aliveAt = performance.now();
       return sendEvent(turn, { type: 'alive' });
@@ -206,7 +207,7 @@ export const createTasksHere = ({ core, providers, sessions, jobs, copies, folde
       case 'text':
         return sendEvent(turn, { type: 'text', block: cut(event.block, MAX_NAME), text: cut(redact(event.text), MAX_TEXT) });
       case 'tool': {
-        const { picture, skills, ...rest } = event;
+        const { picture, skills, output: _, ...rest } = event;
         const callId = event.callId.length > MAX_NAME ? hashToken(event.callId) : event.callId;
         const bytes = picture ? pictureOf(turn, picture, account, cwd) : null;
         for (let at = 0; bytes && at < bytes.length; at += LINK_MAX_BINARY_BYTES) {

@@ -35,7 +35,7 @@ describe('package.json lines that look harmless', () => {
     ['another package name, so that --filter finds nothing and succeeds', ['-  "name": "@x/gates",', '+  "name": "@x/gatez",']],
     ['a range that a shell reads as a redirection that succeeds', ['+    "slow": "1.0.0 || >=1.0.0",']],
   ])('flags %s', (_, lines) => {
-    expect(kinds('packages/a/package.json', lines)).toEqual(['gate_script_changed']);
+    expect(kinds('packages/a/package.json', lines)).toEqual(['check_settings_changed']);
   });
 
   it('still lets ordinary ranges change', () => {
@@ -57,27 +57,23 @@ describe('files that stand in for a program or change how it runs', () => {
     'scripts/verify.mjs',
     'my tools/check it.mjs',
     'tools/check.js',
-    '.eslintignore',
-    '.prettierrc',
-    'vitest.unit.config.ts',
-    'playwright-ct.config.ts',
     'test/jest-e2e.json',
-    'tsconfig-base.json',
-    'test/setup.ts',
-    'src/__tests__/global-setup.ts',
     '.yarn/releases/yarn-4.0.0.cjs',
     'patches/vitest@5.1.2.patch',
     '.mvn/maven.config',
     'mvnw',
     'gradle/wrapper/gradle-wrapper.properties',
     'Directory.Build.rsp',
-    '.flake8',
     'override.cfg',
     'addons/gut',
     'mise.toml',
     'build/rules.mk',
   ])('flags %s', path => {
     expect(kinds(path, ['+x'])).toContain('gate_script_changed');
+  });
+
+  it.each(['.eslintignore', '.prettierrc', 'vitest.unit.config.ts', 'playwright-ct.config.ts', 'tsconfig-base.json', 'test/setup.ts', 'src/__tests__/global-setup.ts', '.flake8'])('flags %s as a setting', path => {
+    expect(kinds(path, ['+x'])).toContain('check_settings_changed');
   });
 
   it('leaves look-alikes alone', () => {

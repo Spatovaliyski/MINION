@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { allowedHostSchema } from './access.ts';
 import { MAX_LENT_SLOTS } from './link.ts';
-import { DEFAULT_DISK_LIMIT_GB, DEFAULT_LEAD_SLOTS } from './limits.ts';
+import { DEFAULT_COMMAND_MINUTES, DEFAULT_DISK_LIMIT_GB, DEFAULT_LEAD_SLOTS } from './limits.ts';
 
 // The patch schemas are derived from these, so they must not contain defaults: Zod fills a
 // default in for a missing key, and saving one setting would reset all the others.
@@ -16,6 +16,8 @@ export const generalSettingsSchema = z.strictObject({
   keepAwake: z.boolean(),
   /** For everything the app keeps itself: folders of tasks, temporary files, logs, its database. Null: no limit. */
   diskLimitGb: z.number().int().min(5).max(2000).nullable(),
+  /** How long one command of a worker may run. */
+  commandMinutes: z.number().int().min(5).max(600),
 });
 export type GeneralSettings = z.infer<typeof generalSettingsSchema>;
 
@@ -57,6 +59,6 @@ export interface SettingsPatch {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  general: { workerSlots: null, leadSlots: DEFAULT_LEAD_SLOTS, sessionAffinityMinutes: 30, keepAwake: true, diskLimitGb: DEFAULT_DISK_LIMIT_GB },
+  general: { workerSlots: null, leadSlots: DEFAULT_LEAD_SLOTS, sessionAffinityMinutes: 30, keepAwake: true, diskLimitGb: DEFAULT_DISK_LIMIT_GB, commandMinutes: DEFAULT_COMMAND_MINUTES },
   machine: { programs: { git: null, claude: null, codex: null, tailscale: null }, allowedHosts: [], worktreesDir: null, phoneAccess: false, homeNetwork: false, link: false, linkSlots: 1 },
 };

@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import type { FakeContext, FakeScript, FakeStep } from '../script.ts';
-import { learn, look, plan, sawPictures, say, think } from './pace.ts';
+import { compose, learn, look, plan, run, sawPictures, say, think } from './pace.ts';
 import { readTask } from './results.ts';
 import { SKETCH } from './sketch.ts';
 
@@ -54,7 +54,7 @@ ${isSecondPass ? '\n## Changes\n\nLooked at again after the review.\n' : ''}`;
     say('There is a sketch of the page. I will keep to it.'),
     { type: 'tool', name: 'Read', summary: 'docs/design/sketch.png', ms: 500, picture: { data: SKETCH } },
     plan(DESIGN, 2),
-    think(2500),
+    ...compose(file),
     { type: 'write', path: file, content: notes },
     ...(readme === null || readme.includes(link) ? [] : [{ type: 'write', path: 'README.md', content: `${readme.trimEnd()}\n\n${link}\n` } satisfies FakeStep]),
     plan(DESIGN, 3),
@@ -76,7 +76,7 @@ const content = async ({ file, subject, isSecondPass, context }: Work): Promise<
   const lines = ['We are here for you every day.', 'Ask us anything, in person or by phone.', 'Nothing here is left out on purpose.'];
   return [
     say('The tone is clear now. I am writing the texts.'),
-    think(2000),
+    ...compose(file, 2000),
     { type: 'write', path: file, content: `export const content = ${JSON.stringify({ title: subject, lines }, null, 2)};\n` },
     look('Bash', `node --check ${file}`),
     ...submit(file, `Wrote the title and ${lines.length} lines, short and friendly as the Manager decided.`),
@@ -110,7 +110,8 @@ export const renderPage = ({ title, lines }) => {
     plan(PAGE, 0),
     isSecondPass ? look('Read', file) : look('Glob', 'src/**/*'),
     plan(PAGE, 1),
-    think(3000),
+    think(1000),
+    ...compose(file, 3000),
     { type: 'write', path: file, content: code },
     // With full access the Manager decides about it. In the other modes the demo has enough to ask already.
     ...(context.request.access === 'full' && !isSecondPass ? [clearBuild] : []),
@@ -127,7 +128,7 @@ const tests = async ({ file }: Work): Promise<FakeStep[]> => [
   look('Read', file.replace('page.test', 'page')),
   look('Read', file.replace('page.test', 'content')),
   plan(TESTS, 1),
-  think(2500),
+  ...compose(file),
   {
     type: 'write',
     path: file,
@@ -146,7 +147,7 @@ test('says so when there is nothing to show', () => {
 `,
   },
   plan(TESTS, 2),
-  look('Bash', `node --test ${file}`),
+  run(`node --test ${file}`, ['✔ shows one item for each line (1.2 ms)', '✔ says so when there is nothing to show (0.3 ms)', 'tests 2', 'pass 2', 'fail 0'], 3000),
   plan(TESTS, 3),
   ...submit(file, 'Two tests: one item for each line, and the text for an empty page.'),
 ];
@@ -201,6 +202,7 @@ const KINDS: [RegExp, (work: Work) => Promise<FakeStep[]>][] = [
 export const workerScript: FakeScript = {
   name: 'demo-worker',
   match: { role: 'worker' },
+  told: message => [say(`Understood, I take that along: ${message.split('\n> ')[1] ?? 'your message'}`)],
   steps: [
     think(1200),
     { type: 'mcp', tool: 'get_task', input: {}, saveAs: 'task' },
@@ -212,7 +214,7 @@ export const workerScript: FakeScript = {
         const named = /`((?:docs|src)\/[\w./-]+)`/.exec(task.brief ?? prompt)?.[1] ?? '';
         const work = task.isReport ? findings : (KINDS.find(([pattern]) => pattern.test(named))?.[1] ?? anything);
         const subject = (task.title ?? 'Demo task').replace(/^\w+: /, '');
-        const isSecondPass = /^(The Manager wrote|The app reports|The owner wrote)/m.test(prompt);
+        const isSecondPass = /^(The Manager wrote|The reviewer of your change wrote|The app reports|The owner wrote)/m.test(prompt);
         const file = work === anything ? `demo/${basename(cwd)}.md` : named;
         return work({ file, subject, isSecondPass, context }).then(steps => [...sawPictures(context.request), ...steps]);
       },

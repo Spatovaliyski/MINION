@@ -1,6 +1,6 @@
 // Pure: no I/O, no clock and no random numbers. Every time and every random value is passed in.
 export { createRowCheck, type CheckedRows, type RowCheck, type RowCheckOptions } from './arriving.ts';
-export { createCommandCheck, type Surroundings } from './danger/index.ts';
+export { createCommandCheck, createHarmlessCheck, type Surroundings } from './danger/index.ts';
 export { clockTime } from './format.ts';
 export { renderHandoff, systemHandoff } from './handoff.ts';
 export { buildInstructions, type Relations, type RepoRules } from './instructions.ts';
@@ -15,9 +15,9 @@ export {
   type PromptInput,
   type Recovery,
 } from './prompt.ts';
-export { takePictures, type PictureCounts, type TurnPictures } from './pictures.ts';
+export { takePictures, type PictureCounts, type ShownVideo, type TurnPictures, type VideoFacts } from './pictures.ts';
 export { createRanges, tasksOfCommits, type CommitRange, type GraphCommit } from './push.ts';
-export { clip, oneLine, quote } from './quote.ts';
+export { clip, oneLine, quote, quoteList } from './quote.ts';
 export { rememberable } from './remember.ts';
 export { schedule } from './schedule.ts';
 export { stackOn, stackPart, wholeStack, type Stacked } from './stack.ts';

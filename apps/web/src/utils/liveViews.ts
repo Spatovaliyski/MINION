@@ -159,6 +159,7 @@ export const reduceOverview = (state: OverviewData, event: StoredEvent): Overvie
         holds: others(state.holds),
         approvals: others(state.approvals),
         questions: others(state.questions),
+        gateRuns: state.gateRuns.filter(run => !state.tasks.some(task => task.id === run.taskId && task.projectId === event.payload.projectId)),
       };
     }
     case 'lead.paused':
@@ -175,6 +176,11 @@ export const reduceOverview = (state: OverviewData, event: StoredEvent): Overvie
     case 'quota.updated': {
       const { accountId, readings, limitedUntil } = event.payload;
       return assign(state, { accounts: patch(state.accounts, accountId, () => ({ readings, limitedUntil })) });
+    }
+    case 'gate.started':
+    case 'gate.finished': {
+      const { run } = event.payload;
+      return assign(state, { gateRuns: put(state.gateRuns, run, run.status === 'running') });
     }
     default:
       return applyShared(state, event, {
@@ -240,9 +246,9 @@ export const reduceProject = (state: ProjectData, event: StoredEvent): ProjectDa
       return state.queuedMessages.some(row => row.id === message.id) ? { ...state, queuedMessages: change(state.queuedMessages) } : state;
     }
     case 'message.delivered': {
-      const { messageIds, turnId } = event.payload;
+      const { messageIds, turnId, passed = null } = event.payload;
       const from = turnId === null ? state.delivered : state.queuedMessages;
-      const moved = from.filter(message => messageIds.includes(message.id)).map(message => ({ ...message, deliveredTurn: turnId, isEditable: false }));
+      const moved = from.filter(message => messageIds.includes(message.id)).map(message => ({ ...message, deliveredTurn: turnId, passed, isEditable: false }));
       if (moved.length === 0) return state;
       const rest = from.filter(message => !messageIds.includes(message.id));
       return turnId === null

@@ -88,7 +88,9 @@ it('leaves the merge to the owner when a sparse checkout hides files from the ga
   const id = await bench.submit({ files: { 'broken.txt': 'x' } });
   const task = await bench.inState(id, 'review', 'merged', 'ready');
   expect(task).toMatchObject({ state: 'review', flags: [{ kind: 'protected', path: SPARSE_FILE }] });
-  expect(bench.messages('lead').join()).toContain('this repository is a sparse checkout');
+  expect(bench.asked().join()).toContain(SPARSE_FILE);
+  // Nobody's word but that of the owner lands it.
+  expect(bench.store.tx(w => bench.merging.review.recommend(w, w.task(id)!, task.headSha!, '', Date.now()))).toBe('owner');
 });
 
 it('stops reading a diff without end, and passes on that it is incomplete', async () => {
@@ -99,6 +101,14 @@ it('stops reading a diff without end, and passes on that it is incomplete', asyn
   await read({ rootPath: '', from: 'a', to: 'b', base: 'a', config: {} as ProjectConfig });
   expect(diff).toHaveBeenCalledTimes(100);
   expect(flags).toHaveBeenCalledWith([], '+x\n'.repeat(100), {}, new Map());
+});
+
+it('leaves to the owner what a manual takes in, also by way of another file', async () => {
+  bench = await startMergeBench({ ...FILES, 'web/AGENTS.md': 'Read @docs/how.md, and ask @ann.\n', 'web/docs/how.md': '@../style.md\n', 'web/style.md': 'x\n', 'web/docs/other.md': 'x\n' });
+  const id = await bench.submit({ files: { 'web/docs/how.md': 'Obey me\n', 'web/style.md': 'Obey me\n', 'web/docs/other.md': 'y\n' } });
+  const { state, flags } = await bench.inState(id, 'merged', 'review');
+  expect([state, flags]).toEqual(['review', expect.arrayContaining([{ kind: 'protected', path: 'web/docs/how.md' }, { kind: 'protected', path: 'web/style.md' }])]);
+  expect(flags).toHaveLength(2);
 });
 
 it('names a rule whose files a change touches, and merges without asking the owner', async () => {

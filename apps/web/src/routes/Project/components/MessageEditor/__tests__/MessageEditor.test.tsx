@@ -108,7 +108,7 @@ describe('MessageEditor', () => {
     open();
     fireEvent.paste(field(), { clipboardData: { files: [pngFile()], getData: () => '' } });
     await settle();
-    expect(screen.getByText('common.pictures.problem.count')).toBeTruthy();
+    expect(screen.getByText('common.pictures.left_out')).toBeTruthy();
     expect(within(editor()!).getAllByRole('img')).toHaveLength(MAX_PICTURES);
   });
 
@@ -126,6 +126,22 @@ describe('MessageEditor', () => {
 
     expect(changes().at(-1)).toEqual([SEND, expect.objectContaining({ to: 'lead', body: 'The new text', mode: 'queue', pictures: [expect.stringMatching(/^iVBOR/)] })]);
     expect(editor()).toBeNull();
+  });
+
+  it('should keep the sheets of a video together, and send the same video as a new message', async () => {
+    const sheet = (id: string, moments: number[]) => ({ ...picture(id), video: { id: 'v', durationMs: 9_000, moments } });
+    const answer = () => Object.assign(new Response(), { blob: async () => pngFile() });
+    const { changes } = await setup(waiting({ pictures: [sheet('s1', [0, 500]), sheet('s2', [4_000])] }), { [EDIT]: failWith('expired'), 'GET /api/pictures/s1': answer, 'GET /api/pictures/s2': answer });
+    open();
+    expect(within(editor()!).getAllByRole('img')).toHaveLength(1);
+    type('The new text');
+    await press('session.edit.save');
+    expect(changes().at(-1)).toEqual([EDIT, { body: 'The new text', keepPictures: ['s1', 's2'] }]);
+
+    await press('session.edit.send_new');
+    const sent = changes().at(-1)![1] as { video?: { id: string; sheets: { moments: number[] }[] }; pictures?: unknown };
+    expect(sent.video).toMatchObject({ id: 'v', durationMs: 9_000, sheets: [{ moments: [0, 500] }, { moments: [4_000] }] });
+    expect(sent.pictures).toBeUndefined();
   });
 
   it('should say at once that the agent has read it, and offer the message box only while that is empty', async () => {
@@ -212,7 +228,7 @@ describe('MessageEditor', () => {
 
   it('should not be there for a message that may have been read', async () => {
     await setup(waiting({ isEditable: false }));
-    expect(screen.getByText('session.queued')).toBeTruthy();
+    expect(screen.getByText(/^session.receipt.waiting/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'session.edit.label' })).toBeNull();
   });
 });

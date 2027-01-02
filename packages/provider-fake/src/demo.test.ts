@@ -33,6 +33,7 @@ interface Question {
   taskId: Id;
 }
 
+const REVIEWS = 'review-';
 const quote = (text: string) => text.replace(/^/gm, '> ');
 const cwdOf = (name: string) => join(dir, name);
 let dir: string;
@@ -61,6 +62,16 @@ const startTeam = async (roles: readonly { name: string; title: string; models?:
       if (text !== (await readFile(join(cwdOf('base'), path), 'utf8').catch(() => null))) changed.push({ path, text });
     }
     return changed;
+  };
+
+  const merge = async (task: Task) => {
+    if (task.state !== 'review') throw new Error('stale');
+    for (const { path, text } of await patchOf(task)) {
+      await cp(join(cwdOf(task.id), path), join(cwdOf('base'), path), { recursive: true });
+      expect(text).not.toContain('TODO');
+    }
+    task.state = 'merged';
+    return {};
   };
 
   const answer = async (call: ToolCall): Promise<unknown> => {
@@ -100,10 +111,14 @@ const startTeam = async (roles: readonly { name: string; title: string; models?:
         const patch = changed.map(({ path, text }) => `+++ b/${path}\n${text.replace(/^/gm, '+')}`).join('\n');
         return { headSha: taskOf(input.taskId).headSha, files: changed.map(({ path }) => ({ path, status: 'M' })), patch, nextCursor: null };
       }
-      case 'request_changes':
-        Object.assign(taskOf(input.taskId), { state: 'ready' });
-        taskOf(input.taskId).inbox.push(`The Manager wrote:\n${quote(input.feedback)}`);
+      case 'give_verdict': {
+        const task = taskOf(token.slice(REVIEWS.length));
+        if (input.verdict === 'good') return merge(task);
+        expect(input.verdict).toBe('fix');
+        task.state = 'ready';
+        task.inbox.push(`The reviewer of your change wrote:\n${quote(input.reason)}`);
         return {};
+      }
       case 'accept_report': {
         const task = taskOf(input.taskId);
         if (input.reportId !== task.report?.id || task.state !== 'review') throw new Error('stale');
@@ -112,13 +127,8 @@ const startTeam = async (roles: readonly { name: string; title: string; models?:
       }
       case 'approve_task': {
         const task = taskOf(input.taskId);
-        if (input.headSha !== task.headSha || task.state !== 'review') throw new Error('stale');
-        for (const { path, text } of await patchOf(task)) {
-          await cp(join(cwdOf(task.id), path), join(cwdOf('base'), path), { recursive: true });
-          expect(text).not.toContain('TODO');
-        }
-        task.state = 'merged';
-        return {};
+        if (input.headSha !== task.headSha) throw new Error('stale');
+        return merge(task);
       }
       case 'close_task': {
         const task = taskOf(input.taskId);
@@ -133,7 +143,7 @@ const startTeam = async (roles: readonly { name: string; title: string; models?:
     }
   };
 
-  const server = await startToolServer(token => (token === 'lead' ? 'lead' : 'worker'), answer);
+  const server = await startToolServer(token => (token === 'lead' ? 'lead' : token.startsWith(REVIEWS) ? 'reviewer' : 'worker'), answer);
   const make = (provider: ProviderId) => createFakeProvider({ provider, scripts: demoScripts(), delayScale: 0, signedInByDefault: true });
   const providers = { claude: make('claude'), codex: make('codex') };
 
@@ -162,7 +172,7 @@ const startTeam = async (roles: readonly { name: string; title: string; models?:
   const lead = async (prompt: string) => {
     leadRef = await run('lead', 'claude', prompt, 'read', leadRef);
   };
-  /** One round of workers side by side, developers on the other provider. Returns how many had work. */
+  /** One round of workers side by side, developers on the other provider, and a review of each change. Returns how many had work. */
   const workers = async () => {
     const waiting = (task: Task) => questions.some(({ taskId, answer: given }) => taskId === task.id && given === null);
     const ready = tasks.filter(task => task.state === 'ready' && !waiting(task) && task.dependsOn.every(id => isTaskDone(taskOf(id).state)));
@@ -176,6 +186,9 @@ const startTeam = async (roles: readonly { name: string; title: string; models?:
         if ((task.state as TaskState) === 'running') task.state = 'ready';
       }),
     );
+    for (const task of tasks) {
+      if (task.state === 'review' && task.headSha !== null) await run(`${REVIEWS}${task.id}`, 'claude', `Judge the change of task ${task.id}, commit ${task.headSha}. Its title:\n${quote(task.title)}`, 'read');
+    }
     return ready.length;
   };
   /** The app wakes the Manager for these, and not when a task is merged and others are still open. */
@@ -220,8 +233,10 @@ it('takes a goal to working, reviewed files with two providers at work', { timeo
   expect(team.tasks.map(({ state }) => state)).toEqual(['accepted', 'merged', 'merged', 'merged', 'merged']);
   expect(team.tasks[0]).toMatchObject({ headSha: null, report: { text: expect.stringContaining('## What is there') } });
   expect(team.questions).toMatchObject([{ answer: expect.any(String) }]);
-  expect(names().filter(name => name === 'request_changes')).toHaveLength(1);
-  expect(names()).toEqual(expect.arrayContaining(['save_note', 'ask_lead', 'answer_worker', 'approve_task', 'accept_report']));
+  expect(names().filter(name => name === 'give_verdict')).toHaveLength(5);
+  expect(names()).toEqual(expect.arrayContaining(['save_note', 'ask_lead', 'answer_worker', 'accept_report']));
+  // The reviewer has read the changes, not the Manager.
+  expect(team.calls.filter(({ token, name }) => token === 'lead' && ['get_diff', 'approve_task', 'request_changes'].includes(name))).toEqual([]);
   // Workers are not offered it.
   expect(names()).not.toContain('report_progress');
   expect(said('lead')).toContain('All 5 tasks are finished.');
@@ -306,8 +321,18 @@ it('does a task that somebody else wrote', async () => {
   await team.lead('Continue.');
   team.tasks.push({ id: 't1', role: 'developer', title: 'Fix the colours', brief: 'They are too pale.', dependsOn: [], state: 'ready', headSha: null, inbox: [] });
   await team.workers();
-  expect(team.tasks[0]?.state).toBe('review');
+  expect(team.tasks[0]?.state).toBe('merged');
   expect(await readFile(join(cwdOf('t1'), 'demo', 't1.md'), 'utf8')).toContain('Fix the colours');
+});
+
+it('reads a change itself when the reviewer leaves it to the Manager', async () => {
+  team = await startTeam(TEAM_TEMPLATE);
+  await cp(cwdOf('base'), cwdOf('t1'), { recursive: true });
+  team.tasks.push({ id: 't1', role: 'developer', title: 'Fix the colours', brief: 'They are too pale.', dependsOn: [], state: 'review', headSha: '1'.padStart(40, '0'), inbox: [] });
+  await team.lead('Continue.');
+  expect(names()).not.toContain('get_diff');
+  await team.lead('The app reports, possibly with output of programs:\n> Task t1 is finished and waits for your review. Its title:\n> > Fix the colours');
+  expect(team.tasks[0]?.state).toBe('merged');
 });
 
 it('closes a task that changed nothing instead of approving it', async () => {

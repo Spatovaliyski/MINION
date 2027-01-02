@@ -9,6 +9,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@orc/contracts": "workspace:*"
+    "@orc/contracts": "workspace:*",
+    "node-pty": "1.1.0"
   }
 }

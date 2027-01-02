@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Collector } from './collector.ts';
+import { cleanComment, firstComment } from './comments.ts';
 import { decodeText } from './decode.ts';
 import { isGeneratedPath, isGeneratedText, isMarkdown, isMinified, languageOf, manifestKind } from './languages.ts';
 import { DEFAULT_LIMITS, type IndexLimits } from './limits.ts';
@@ -12,9 +13,10 @@ import { createSlicer, runSliced, type Slicer, type Steps } from './slices.ts';
 import { baseOf, compare } from './text.ts';
 import type { Outline } from './tree-sitter.ts';
 import type { FileEntry, SkipReason } from './types.ts';
+import { readUses } from './uses.ts';
 
 /** Raise this when the same file would give another entry, so that stored entries are rebuilt. */
-export const INDEX_VERSION = 3;
+export const INDEX_VERSION = 4;
 
 export interface TrackedFile {
   /** Relative to the repository root, with forward slashes, as Git prints it. */
@@ -193,7 +195,7 @@ function withoutReading(file: TrackedFile, limits: IndexLimits): FileEntry | nul
 function pathOnly(file: TrackedFile, skipped: SkipReason, hash = file.hash ?? null): FileEntry {
   return {
     path: file.path, hash, version: INDEX_VERSION, language: languageOf(file.path)?.name ?? null, parser: null,
-    skipped, partial: false, symbols: [], headings: [], imports: [],
+    skipped, partial: false, symbols: [], headings: [], imports: [], uses: [],
   };
 }
 
@@ -228,6 +230,7 @@ function* parse(file: { path: string; hash: string | null }, text: string, outli
   let used: FileEntry['parser'] = null;
   let intro: string | null = null;
   let skill: FileEntry['skill'];
+  const about = language && !isMarkdown(language.name) ? cleanComment(firstComment(text)) : '';
   if (outline) used = 'tree-sitter';
   else if (language) {
     const lines = text.split(/\r\n|\n|\r/);
@@ -239,6 +242,7 @@ function* parse(file: { path: string; hash: string | null }, text: string, outli
     } else {
       used = 'lines';
       yield* readLines(lines, language.name, out);
+      readUses(text, language.name, out);
       if (language.grammar) out.partial = true;
     }
   }
@@ -253,7 +257,9 @@ function* parse(file: { path: string; hash: string | null }, text: string, outli
     symbols: out.symbols,
     headings: out.headings,
     imports: out.imports,
+    uses: out.uses,
     ...outline,
+    ...(about ? { about } : {}),
     ...(intro && /^readme\b/i.test(baseOf(file.path)) ? { intro } : {}),
     ...(manifest ? { manifest } : {}),
     ...(skill ? { skill } : {}),

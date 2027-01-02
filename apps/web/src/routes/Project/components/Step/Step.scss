@@ -1,0 +1,104 @@
+@use 'styles/variables' as *;
+
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
+  min-height: $space-xl;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+  line-height: 1.5;
+}
+
+// One size for both, so the text stays where it is when the step is done.
+.icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: $icon-size-sm;
+  height: 1.5em;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.word,
+.span {
+  flex: none;
+}
+
+.span {
+  font-variant-numeric: tabular-nums;
+}
+
+.fold {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-2xs;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    color: $color-ink;
+  }
+
+  > svg {
+    flex: none;
+    transition: transform $duration-fast $ease-out;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.open {
+  transform: rotate(90deg);
+}
+
+.failed {
+  color: $color-danger-ink;
+}
+
+// Below the text of its step, past the icon.
+.seen,
+.output {
+  margin-left: $icon-size-sm + $space-sm;
+  padding: $space-2xs 0 $space-sm;
+}
+
+.output {
+  @include unfold;
+}
+
+.note {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+.text {
+  max-height: $code-max-height;
+  margin: $space-2xs 0 0;
+  padding: $space-sm $space-md;
+  overflow: auto;
+  border: $border-width solid $color-border;
+  border-radius: $radius-md;
+  background: $color-surface-card;
+  color: $color-ink;
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -26,7 +26,7 @@ Click the MINION name, or the icon in the tray, and choose "Open in the browser"
 
 ## The window and its menu
 
-On Windows and Linux there is no menu bar and no separate title bar: the top row of the page is the title bar, and the window buttons sit at its end. Drag the window by any part of that row that is not a control. Click the MINION name at its start, or the mark in a narrow window, to connect to another computer, go back to this one, open MINION in the browser, start at sign-in, check for updates, reload, zoom or quit. The usual keys still copy, paste, reload and zoom. The tray menu is as before.
+On Windows and Linux there is no menu bar and no separate title bar: the top row of the page is the title bar, and the window buttons sit at its end. Drag the window by any part of that row that is not a control. Click the MINION name at its start, or the mark in a narrow window, to connect to another computer, go back to this one, open MINION in the browser, start at sign-in, check for updates, reload, zoom or quit. The usual keys still copy, paste, reload and zoom. The tray menu is as before. With a file in the Files tab that isn't saved, the app asks before it quits, restarts for an update or changes to another computer.
 
 On a Mac the menu is in the system's menu bar too. The window buttons sit at the start of that row, then come the button for the side bar and the MINION name with its menu.
 
@@ -46,11 +46,11 @@ On a Mac this has not been tried.
 
 ## Mark a spot in your app
 
-Start your app as you usually do, for example its dev server. In the Manager's chat or a role's chat, press the pointer button beside the paperclip. In the window that opens, type the address, such as `localhost:5173`. MINION remembers it for the project.
+Start your app as you usually do, for example its dev server. Open the Browser tab of the side panel, or press the crosshair in the message box. Type the address, such as `localhost:5173`. MINION remembers it for the project.
 
 Use your app there until you see what you mean. Press "Mark a spot", click the spot in the screenshot or move to it with the arrow keys, write a note and press "Add to message". Both are now in your message box in MINION. Check them, then send.
 
-The window keeps what your app stores, such as a sign-in, only until you quit MINION. It can't use the camera or the microphone, download files or open other windows.
+The Browser tab keeps what your app stores, such as a sign-in, only until you quit MINION. It can't use the camera or the microphone, download files or open other windows.
 
 ## Use it from another computer
 

@@ -13,20 +13,21 @@ What it does for its owner, and why: `docs/PLAN.md`. The packages and who change
 | `apps/daemon/src/phone`, `apps/daemon/src/home` | The doors for other devices: over Tailscale, and in the home network |
 | `apps/daemon/src/link` | Linked computers: pairing, the connection, projects and work that go between them |
 | `apps/daemon/src/accounts` | Sign-in, limits and checks of Claude and Codex accounts |
-| `apps/daemon/src/turns` | The dispatcher starts what may run, the runner carries out one turn, approvals. `danger.ts` gives the check of commands in `packages/core/src/danger` what it has to know of this computer |
-| `apps/daemon/src/lead` | Conversations without a task: the Manager's, those with other roles, the one agent without a team |
-| `apps/daemon/src/tasks` | Tasks, their workers, questions, reports, holds |
+| `apps/daemon/src/turns` | The dispatcher starts what may run, the runner carries out one turn, approvals. `telling.ts` brings messages into a running turn, `leadRequests.ts` asks the Manager about commands and ends requests nobody answers. `danger.ts` gives the check of commands in `packages/core/src/danger` what it has to know of this computer |
+| `apps/daemon/src/lead` | Conversations without a task: the Manager's, those with other roles, the one agent without a team. `goOn.ts` opens past chats again |
+| `apps/daemon/src/tasks` | Tasks, their workers, questions, reports, holds. `newestBase.ts` brings in the base branch, `facts.ts` counts what a branch holds, `takeBack.ts` undoes a merge |
 | `apps/daemon/src/team` | The tools that agents call, behind `packages/mcp` |
-| `apps/daemon/src/merging` | Checks of a commit, review flags, merging |
-| `apps/daemon/src/projects`, `apps/daemon/src/proposal` | Adding a project, its roles and configuration; suggesting a team |
+| `apps/daemon/src/merging` | Checks of a commit, review flags, the reviewer (`review.ts`), merging |
+| `apps/daemon/src/projects`, `apps/daemon/src/proposal` | Adding a project, its roles and configuration; suggesting a team. `browsing.ts` lists and reads files for the page, `replaceInside.ts` saves one |
+| `apps/daemon/src/terminal` | The owner's terminals, on this computer only |
 | `apps/daemon/src/brain`, `apps/daemon/src/memory` | Project index, and notes of the team |
 | `apps/daemon/src/machine` | Free memory and disk, installed programs, storage, staying awake |
-| `apps/daemon/src/pictures` | Pictures in messages and tasks |
+| `apps/daemon/src/pictures` | Pictures and videos in messages and tasks |
 | `apps/daemon/src/testing` | A whole daemon with simulated agents, for tests |
 
 ## Who depends on whom
 
-`packages/contracts` ← every other package ← `apps/daemon`. `apps/web` talks to the daemon over HTTP and one socket only, and draws the project graph with `packages/graph-view`. `apps/desktop` starts the daemon as a process of its own and shows its page. `scripts/check-boundaries.mjs` enforces the imports.
+`packages/contracts` ← every other package ← `apps/daemon`. `apps/web` talks to the daemon over HTTP and one socket only, and draws the project graph with `packages/graph-view`. It and the desktop app look through videos with `packages/video`. `apps/desktop` starts the daemon as a process of its own and shows its page. `scripts/check-boundaries.mjs` enforces the imports.
 
 ## Start
 
@@ -38,7 +39,7 @@ What it does for its owner, and why: `docs/PLAN.md`. The packages and who change
 2. `schedule` in `packages/core/src/schedule.ts` decides what may run, and `apps/daemon/src/turns/dispatcher.ts` starts it.
 3. The worker runs in its own worktree, one turn after another, through a `ProviderAdapter` (`packages/contracts/src/provider.ts`).
 4. It submits. The daemon commits, not the agent, and runs the gates in a fresh worktree (`apps/daemon/src/merging/verify.ts`, with `packages/gates`), without those that have `"beforeReview": false` in `minion.json`.
-5. `apps/daemon/src/merging/flags.ts` marks what needs the owner. The Manager or the owner reviews exactly that commit.
+5. `apps/daemon/src/merging/flags.ts` marks what needs the owner (critical) or at least a fresh review (sensitive). `merging/review.ts` decides who reviews exactly that commit: a session of the reviewer, which only reads it and gives a verdict, then the Manager where that one is not sure, or the owner. Reports go to the Manager itself.
 6. `apps/daemon/src/merging/merge.ts` merges it with the latest base branch, and runs all gates on the result, unless every one of them has already passed on that very commit on this computer (`gateEvidence` in `packages/core/src/merge.ts`). When several tasks of a project are ready, `apps/daemon/src/merging/stacks.ts` merges them on top of each other, checks the last merge once and lands all of them. Which part of a stack comes next is decided in `packages/core/src/stack.ts`.
 
 `apps/daemon/src/merging/merging.ts` looks at all tasks in `verifying` and `merging` every 5 seconds and after each change. Each one gets a job (`jobs.ts`, which also watches for hanging ones), or has a stored reason why it waits: a hold, an open approval, or `task.wait`. A job needn't say why it ended: `settleEnded` finds tasks that nobody explained, and `setbacks.ts` decides when they are tried again and when the owner is asked.
@@ -48,6 +49,12 @@ What each state leads to: "States of a task" in `docs/PLAN.md`, decided in `pack
 ## How a change reaches the page
 
 `store.tx` changes the database and stores events in one transaction → `apps/daemon/src/http/events.ts` sends each event to every page, in order → the hooks of `apps/web` apply it. A page that can't follow gets `resync` and loads everything again.
+
+## What the desktop app adds to the page
+
+The daemon can't open windows, so `apps/desktop` starts it with a channel for messages and does four things for it and the page. `preview.ts` lays the Browser tab over the place that the page names (`BrowserPanel` in `apps/web`), and hides it as soon as something of the page would lie under it. `look.ts` opens a local page out of sight for an agent's `look_at_page`, which the daemon asks for in `looking.ts`. `watch.ts` does the same with one video file for `see_video` (`watching.ts`, and `pictures/ffmpeg.ts` where there is no desktop app). `unsaved.ts` asks the page whether something isn't saved before the app quits.
+
+The Files tab keeps open files and unsaved text in `useFileDesk`. Saving sends the hash of the text it began with, and `replaceInside.ts` refuses when the file is another one by now. A terminal has a socket of its own, apart from the event stream, and ends with the daemon.
 
 ## How commits reach another computer
 

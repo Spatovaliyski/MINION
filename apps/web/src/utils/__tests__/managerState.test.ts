@@ -8,7 +8,12 @@ describe('managerState', () => {
     ['working', { sessions: [session({ runningTurn: { id: 'x', startedAt: T0 } })] }],
     ['paused', { projects: [project({ leadPausedReason: 'Too many turns' })] }],
     ['waiting', { projects: [project({ leadWait: [reason] })] }],
-    ['workers', { tasks: [task({ state: 'running' })] }],
+    ['busy', { tasks: [task({ state: 'running' })] }],
+    ['busy', { tasks: [task({ state: 'verifying' })] }],
+    ['busy', { tasks: [task({ state: 'merging' })] }],
+    ['idle', { tasks: [task()] }],
+    // The owner's move, not that of the app.
+    ['idle', { tasks: [task({ state: 'merging' })], approvals: [approval({ taskId: 't1' })] }],
     ['idle', {}],
     ['none', { sessions: [] }],
   ])('should be %s', (kind, change) => {

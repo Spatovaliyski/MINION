@@ -59,8 +59,8 @@ export const MAX_PICTURES_BYTES = 10 * 1024 * 1024;
 export const MAX_PICTURE_SIDE = 8000;
 /** The long side that the app scales a picture to where it has to. Agents look at no more, so it would only cost time. */
 export const SHRUNK_PICTURE_SIDE = 2576;
-/** What one turn hands to an agent. Messages with more wait for the next one. */
-export const MAX_TURN_PICTURES = 10;
+/** What one turn hands to an agent: a task and a message, each with all it may have. Messages with more wait for the next one. */
+export const MAX_TURN_PICTURES = 20;
 export const MAX_TURN_PICTURE_BYTES = 20 * 1024 * 1024;
 /** After this many turns that the provider refused because of a picture, it is left out, or it would block its chat for good. */
 export const MAX_PICTURE_FAILURES = 2;
@@ -71,6 +71,26 @@ export const MAX_SEEN_PICTURES_BYTES = 500 * 1024 * 1024;
 /** For a request with pictures, which a phone may send over a slow network: the page and the daemon wait this long. */
 export const UPLOAD_TIMEOUT_MS = 3 * 60_000;
 
+// Videos ------------------------------------------------------------------
+
+/** One per message or task. */
+export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
+export const MAX_VIDEO_MS = 30 * 60_000;
+export const MOMENTS_PER_SHEET = 9;
+/** Of the overview that comes with a message. Its sheets count with the pictures in MAX_PICTURES_BYTES. */
+export const MAX_VIDEO_SHEETS = 5;
+/** Of one call of `see_video`. */
+export const MAX_SEEN_MOMENTS = 4 * MOMENTS_PER_SHEET;
+/** What an agent can look at in one turn, about 3,000 tokens each. */
+export const MAX_TURN_SHEETS = 24;
+/** A file that was sent and never got its message, such as of a draft that was given up. */
+export const UNSENT_VIDEO_KEEP_MS = 24 * 3_600_000;
+/** What an upload must leave free on the disk. */
+export const VIDEO_DISK_RESERVE_BYTES = 2 * 1024 ** 3;
+/** An upload may take long on a slow network, but not stand still. */
+export const VIDEO_UPLOAD_SILENCE_MS = 60_000;
+export const VIDEO_UPLOAD_TIMEOUT_MS = 60 * 60_000;
+
 // Loops -------------------------------------------------------------------
 
 /** Five workers finishing together should cost one lead turn. Owner messages skip the wait. */
@@ -78,14 +98,31 @@ export const MESSAGE_BATCH_MS = 10 * SECOND;
 /** Commands that several workers ask about at once cost one turn too, but each of them stands still meanwhile. */
 export const REQUEST_BATCH_MS = 2 * SECOND;
 /**
- * How long a request of a worker with full access waits for the Manager, and then, or from the start, for the owner. After that it is
- * declined, so that no worker stands still for a night. Nothing is ever allowed by waiting.
+ * How long a request of a worker waits for the Manager, and then, or from the start, for the owner. After that it is declined, so that no
+ * worker stands still for a night. Nothing is ever allowed by waiting. A worker's question goes from the Manager to the owner after it.
  */
 export const DECIDES_MS = 5 * MINUTE;
 /** Of a command that the Manager decides about. It has to see all of it, and a longer one would cost too much: that goes to the owner. */
 export const MAX_LEAD_COMMAND = 4000;
-/** Gate failure, merge failure and lead change requests each use one. The next goes to the owner. */
+/** Gate failures and lead change requests each use one. The next goes to the owner. */
 export const MAX_CORRECTIVE_PASSES = 2;
+/** Conflicts with the base branch that a worker resolves. They are nobody's mistake, so they use no corrective pass, but they must come to an end. */
+export const MAX_CONFLICTS = 5;
+/** How long others that change the same files wait for a task that resolves a conflict. Otherwise it would meet the next one. */
+export const CONFLICT_PLACE_MS = 30 * 60_000;
+/** Files that are named with the facts of a branch. The counts are of all of them. */
+export const MAX_FACT_FILES = 200;
+/**
+ * With nothing open and no answer for so long, the next message of the owner starts a new chat with the Manager, from a summary.
+ * The provider would read the whole old one again, for a goal that it is seldom about.
+ */
+export const LEAD_QUIET_MS = 60 * 60_000;
+/** In tokens. A shorter chat goes on: a new one has to read nearly as much. */
+export const LEAD_SHORT_CHAT = 30_000;
+/** How long a fresh review may take, its wait for an account included. After that the owner is asked. */
+export const FRESH_REVIEW_MS = 30 * 60_000;
+/** How often the Manager can send a task back to work that has stopped, in all its life. After that only the owner can. */
+export const MAX_LEAD_FREES = 2;
 /** One retry for a crash. A second failure in a row is rarely chance. */
 export const MAX_ERROR_RETRIES = 1;
 /** One reminder for a turn that ended without a result or a question. */
@@ -99,6 +136,8 @@ export const MAX_START_FAILURES = 3;
  * time an approval or a tool is open doesn't count. A starting point: thinking can be long.
  */
 export const TURN_SILENCE_MS = 15 * MINUTE;
+/** For one command of a worker, whose turn ends with it. The owner can change it. A program that never ends, such as a server, would hold the task for ever. */
+export const DEFAULT_COMMAND_MINUTES = 60;
 /** Counted since the last owner message, task state change or resume, so ordinary chat never triggers it. */
 export const MAX_LEAD_TURNS_IN_A_ROW = 3;
 /** Turns of the Manager that only read what a role answered it, or what a worker wants to run. Others caused those, so they have a limit of their own. */

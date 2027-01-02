@@ -1,0 +1,160 @@
+@use 'styles/variables' as *;
+
+.team,
+.chat {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: $space-sm;
+}
+
+.chat {
+  margin-top: auto;
+  padding-top: $space-md;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-2xs $space-md;
+}
+
+.title {
+  color: $color-ink;
+  font-size: $font-md;
+  font-weight: $weight-semibold;
+}
+
+.note,
+.count {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+.count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: $bar-height;
+  overflow: hidden;
+  border: 0;
+  border-radius: $radius-pill;
+  background: $color-track;
+
+  &::-webkit-progress-bar {
+    background: $color-track;
+  }
+
+  &::-webkit-progress-value {
+    background: $color-accent;
+    border-radius: $radius-pill;
+    transition: inline-size $duration-slow $ease-out;
+  }
+
+  &::-moz-progress-bar {
+    background: $color-accent;
+    border-radius: $radius-pill;
+  }
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+  padding: $space-sm $space-md;
+  border: $border-width solid $color-border;
+  border-radius: $radius-lg;
+  background: $color-surface-card;
+
+  @include arrive;
+}
+
+// What it does goes below its name, which needs the whole line.
+.link {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: $space-2xs $space-sm;
+  min-width: 0;
+  color: $color-ink;
+  font-weight: $weight-medium;
+  text-decoration: none;
+}
+
+a.link:hover .name {
+  text-decoration: underline;
+}
+
+.mark {
+  flex: none;
+}
+
+.name,
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.text {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  font-weight: $weight-regular;
+}
+
+.quiet .link {
+  color: $color-ink-muted;
+  font-weight: $weight-regular;
+}
+
+.fold {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $control-height-sm;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: $color-ink-muted;
+  cursor: pointer;
+
+  &:hover {
+    color: $color-ink;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.arrow {
+  flex: none;
+  transition: rotate $duration-fast $ease-out;
+}
+
+.up {
+  rotate: 180deg;
+}
+
+.more {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}

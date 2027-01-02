@@ -40,6 +40,8 @@
 
 // Unfolds in place and never over the chat. A large team scrolls in it, so that the messages keep most of the height.
 .team {
+  // Measured by its own width: a member takes one line only where there is room for it.
+  container-type: inline-size;
   max-height: $chat-team-height;
   overflow: auto;
   border: $border-width solid $color-border;
@@ -52,19 +54,25 @@
   }
 }
 
-// Measured by its own width: a member takes one line only where there is room for it.
+// The name takes what the choices and the switch leave.
 .members {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: $space-xs;
   margin: 0;
-  padding: $space-sm $space-md;
+  padding: 0;
   list-style: none;
+
+  @container (min-width: #{$editor-row}) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(3, auto) auto;
+  }
 }
 
 .hint {
-  padding: 0 $space-md $space-sm;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: $space-2xs $space-md;
+  padding: $space-sm $space-md;
+  border-top: $border-width solid $color-border;
   color: $color-ink-muted;
   font-size: $font-sm;
   line-height: $line-sm;

@@ -56,6 +56,8 @@ const filled = (): Store => {
     w.createApproval({ id: 'yes', projectId: 'p1', turnId: null, taskId: 'made', title: 'x', detail: { kind: 'merge', headSha: SHA2, recommendation: null }, createdAt: NOW });
     move(w, 'over', 'cancelled');
     move(w, 'made', 'running');
+    w.updateTask('plain', { backlog: true }, NOW);
+    w.updateTask('over', { clearedAt: NOW + 3 }, NOW);
   });
   return store;
 };
@@ -64,6 +66,7 @@ it('brings the board and the chats, and sets itself whatever could be believed o
   const there = elsewhere();
   there.tx(w => w.importProject(leave(filled()), arrival()));
   const { read } = there;
+  expect(['made', 'plain', 'over'].map(id => [read.task(id)?.backlog, read.task(id)?.clearedAt])).toEqual([[false, null], [true, null], [false, NOW + 3]]);
   expect(read.project('p1')).toMatchObject({
     name: 'Arrived', rootPath: 'D:/arrived', rules: 'Be kind', agentTodos: false, mergePolicy: 'manual', pushPolicy: 'ask', approvalMode: 'ask', copyFiles: [], mainState: 'arrived', mainMachineId: 'old', mainEpoch: 2,
   });

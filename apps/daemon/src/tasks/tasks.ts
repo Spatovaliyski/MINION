@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { OrcError, taskAddress, type AgentAddress, type DiffPage, type GatesPort, type Id, type MessageView, type Ms, type NewTask, type PictureView, type ProjectRecord, type ReviewFlag, type SessionRecord, type TaskRecord, type Writer } from '@orc/contracts';
+import { OrcError, taskAddress, type AgentAddress, type DiffPage, type GatesPort, type Id, type MessageView, type Ms, type PictureView, type NewTask, type ProjectRecord, type ReviewFlag, type SessionRecord, type TaskRecord, type Writer } from '@orc/contracts';
 import { taskChangedMessage } from '@orc/core';
 import { asideOf, type Git } from '@orc/git';
 import type { Brain } from '../brain/brain.ts';
@@ -19,11 +19,12 @@ import { createChanges, type PageOptions } from './changes.ts';
 import { createClosing, type Closing } from './close.ts';
 import { createHolds, releaseHold } from './holds.ts';
 import { needChoice, needEffort } from './models.ts';
-import { post } from './post.ts';
+import { openSession, post } from './post.ts';
 import { requireNewest } from './reports.ts';
 import { createQuestions, type Questions } from './questions.ts';
-import { emitTask, isOver, isOwnersTask, isReviewedByOwner, needTask, release, requireStricter, step, tellLead } from './steps.ts';
+import { emitTask, isOver, isOwnersTask, isReviewedByOwner, needTask, newBriefKey, release, requireStricter, step, tellLead } from './steps.ts';
 import { quoted } from './text.ts';
+import { createTakeBack } from './takeBack.ts';
 import { createWindDown, type WindDown } from './windDown.ts';
 import { createWorkers } from './worker.ts';
 import { createWorkspace } from './workspace.ts';
@@ -41,6 +42,8 @@ export interface TaskChange {
   effort?: string | null | undefined;
   /** Only the owner chooses this. */
   leadReviews?: boolean | undefined;
+  /** Into the backlog or out of it. */
+  backlog?: boolean | undefined;
 }
 
 export interface Tasks {
@@ -59,7 +62,9 @@ export interface Tasks {
   halt(id: Id, reason: string): void;
   diff(task: TaskRecord, options: PageOptions): Promise<DiffPage & { flags: ReviewFlag[] }>;
   /** The owner writes to a worker. A task in review goes back to it, so that the message is read before anything is merged. */
-  message(input: { projectId: Id; to: AgentAddress; taskId: Id; key: string; body: string; pictures?: PictureView[]; mode: 'queue' | 'interrupt' }): MessageView;
+  message(input: { projectId: Id; to: AgentAddress; taskId: Id; key: string; body: string; pictures?: PictureView[]; mode: 'now' | 'queue' | 'interrupt' }): MessageView;
+  /** The Manager tells a worker a correction or a fact. Call `after` once it is stored. `isAtWork`: it can read it in this turn. */
+  messageFromLead(w: Writer, task: TaskRecord, body: string, at: Ms): { isAtWork: boolean; after(): void };
   /** The owner's Stop for a worker. False when it wasn't at work. */
   pause(session: SessionRecord): boolean;
   /** Gives the folder of a task back. Refuses while it is at work, or when something in it can't be stored on its branch. */
@@ -83,7 +88,7 @@ export interface TasksParts {
   gates: Pick<GatesPort, 'flags'>;
   notes: Notes;
   brain: Pick<Brain, 'lookUp'>;
-  pictures: Pick<Pictures, 'keep' | 'sweep'>;
+  pictures: Pick<Pictures, 'keep' | 'sweep' | 'canSeeVideos'>;
   readConfig: ConfigReader;
   merging: Merging;
   pushing: Pick<Pushing, 'allow'>;
@@ -100,7 +105,8 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
   const { discarding } = review;
   const windDown = createWindDown();
   const closing = createClosing(core, git, review, questions);
-  const changes = createChanges(git, gates);
+  const changes = createChanges(git, gates, core.log);
+  const takeBack = createTakeBack(core, git, merging);
   const workers = createWorkers({
     core,
     runner,
@@ -108,12 +114,14 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     gates,
     notes,
     brain,
+    canSeeVideos: pictures.canSeeVideos,
     windDown,
     readConfig,
     workspaceOn: placesOf(createWorkspace(core, git), () => elsewhere()?.workspace ?? null),
     elsewhere,
     runChecks: merging.check,
     review,
+    conflict: merging.conflict,
   });
 
   /** Choosing what the project does anyway is no choice of its own, so the task follows the project again. */
@@ -146,7 +154,20 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     if (state === 'merging') throw new OrcError('conflict', "This task is being merged, so its worker won't read a message any more.");
   };
 
-  const update: Tasks['update'] = (w, id, { priority, dependsOn, brief, acceptance, model, effort, leadReviews }, by, at) => {
+  const park = (w: Writer, task: TaskRecord, isIn: boolean, by: By, at: Ms): void => {
+    const { id, projectId } = task;
+    if (task.state !== 'ready') throw new OrcError('conflict', `This task is ${task.state}. Only one that waits can go into the backlog`);
+    w.updateTask(id, { backlog: isIn }, at);
+    emitProject(w, projectId, at);
+    // Otherwise the Manager would go on counting on it, or never hear that its other tasks are all that was left.
+    if (by === 'lead') return;
+    const body = isIn ? `The owner put task ${id} into the backlog. It doesn't start until somebody takes it out.` : `The owner took task ${id} out of the backlog. It starts by itself.`;
+    const isGoalOver = isIn && !isOwnersTask(w, task) && w.isGoalOver(projectId);
+    const over = 'None of your other tasks is open any more. Tell the owner in two or three sentences what is done.';
+    tellLead(w, newId, { key: `backlog:${id}:${newId()}`, task, body: [body, ...(isGoalOver ? [over] : [])].join('\n'), badge: 'update', wakes: isGoalOver }, at);
+  };
+
+  const update: Tasks['update'] = (w, id, { priority, dependsOn, brief, acceptance, model, effort, leadReviews, backlog }, by, at) => {
     const task = needTask(w, id);
     if (isOver(task)) throw new OrcError('conflict', `This task is already ${task.state}`);
     const changed = { ...(brief !== undefined && brief !== task.brief && { brief }), ...(acceptance !== undefined && acceptance !== task.acceptance && { acceptance }) };
@@ -160,11 +181,12 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     // A conversation that has begun contains the old text, and nothing else would tell its worker.
     if (isChanged && w.openTaskSession(id)?.providerRef) {
       const body = taskChangedMessage(changed);
-      post(w, newId, { key: `brief:${newId()}`, projectId: task.projectId, taskId: id, sender: by, recipient: taskAddress(id), body, wakes: false }, at);
+      post(w, newId, { key: newBriefKey(newId()), projectId: task.projectId, taskId: id, sender: by, recipient: taskAddress(id), body, wakes: false }, at);
     }
     // As with a message: what was submitted answers the old text.
     if (isChanged && by === 'owner' && task.state === 'review') review.sendBack(w, id, 'owner', at);
     if (leadReviews !== undefined) passReviews(w, [id], () => w.updateTask(id, { leadReviews: ownChoice(w, task.projectId, leadReviews) }, at), at);
+    if (backlog !== undefined && backlog !== task.backlog) park(w, task, backlog, by, at);
     emitTask(w, id, at);
   };
 
@@ -287,8 +309,19 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
       });
       const session = store.read.openTaskSession(taskId);
       // Stored first, so the next turn starts with it. A folder that is still being prepared can go on: its turn will read it.
-      if (created && mode === 'interrupt' && session) runner.stop(session.id, 'Interrupted by a new message from the owner');
+      if (created && session && mode === 'interrupt') runner.stop(session.id, 'Interrupted by a new message from the owner');
+      if (created && session && mode === 'now') runner.tell(session.id, message.id);
       return message;
+    },
+    messageFromLead: (w, task, body, at) => {
+      if (task.state !== 'running' && task.state !== 'ready') {
+        const instead = task.state === 'review' ? 'It is in review: use request_changes' : task.state === 'needs_owner' ? 'It has stopped: request_changes lets it go on' : 'Nobody works on it now';
+        throw new OrcError('conflict', `This task is ${task.state}, so its worker would not read it. ${instead}`);
+      }
+      const { message } = post(w, newId, { key: `lead-says:${newId()}`, projectId: task.projectId, taskId: task.id, sessionId: openSession(w, task.projectId, 'lead'), sender: 'lead', recipient: taskAddress(task.id), body, wakes: true }, at);
+      const session = w.openTaskSession(task.id);
+      const isAtWork = session !== null && w.runningTurn(session.id) !== null;
+      return { isAtWork, after: () => session && runner.tell(session.id, message.id) };
     },
     // Between two turns of its worker, it is the checks or the merge that can be stopped.
     pause: session => workers.pause(session) || (session.taskId !== null && merging.pause(session.taskId)),
@@ -317,13 +350,13 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
     handlers: {
       ...holds.handlers,
       ...questions.handlers,
-      createTask: ({ params: { id: projectId }, body: { kind, priority, dependsOn, model, leadReviews, pictures: uploads, ...body } }, { arrivedAt }) => {
+      createTask: ({ params: { id: projectId }, body: { kind, priority, dependsOn, model, leadReviews, backlog, pictures: uploads, video, ...body } }, { arrivedAt }) => {
         needMainProject(store.read, projectId);
         requireStricter(store.read, projectId, leadReviews, arrivedAt);
-        const kept = pictures.keep(uploads);
+        const kept = pictures.keep(projectId, uploads, video);
         try {
           const id = store.tx(w =>
-            create(w, { projectId, ...body, ...(kind !== undefined && { kind }), ...(priority !== undefined && { priority }), ...(dependsOn !== undefined && { dependsOn }), ...(model !== undefined && { model }), ...(leadReviews !== undefined && { leadReviews }), ...(kept.length > 0 && { pictures: kept }) }, clock()),
+            create(w, { projectId, ...body, ...(kind !== undefined && { kind }), ...(priority !== undefined && { priority }), ...(dependsOn !== undefined && { dependsOn }), ...(model !== undefined && { model }), ...(leadReviews !== undefined && { leadReviews }), ...(backlog && { backlog }), ...(kept.length > 0 && { pictures: kept }) }, clock()),
           );
           return view(id);
         } finally {
@@ -341,6 +374,24 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
         store.tx(w => update(w, id, body, 'owner', clock()));
         return view(id);
       },
+      clearTasks: ({ params: { id: projectId }, body: { cleared, taskIds } }) => {
+        needMainProject(store.read, projectId);
+        return store.tx(w => {
+          const at = clock();
+          const chosen = taskIds === undefined ? w.tasks({ projectId }).filter(isOver) : taskIds.map(id => needTask(w, id));
+          for (const task of chosen) {
+            if (task.projectId !== projectId) throw new OrcError('not_found', 'This project has no such task');
+            if (!isOver(task)) throw new OrcError('conflict', `This task is ${task.state}, so it stays on the board`);
+          }
+          const changed = chosen.filter(({ clearedAt }) => (clearedAt !== null) !== cleared);
+          for (const { id } of changed) {
+            w.updateTask(id, { clearedAt: cleared ? at : null }, at);
+            emitTask(w, id, at);
+          }
+          if (changed.length > 0) emitProject(w, projectId, at);
+          return { count: changed.length };
+        });
+      },
       continueHere: ({ params: { id }, body: { headSha } }) => {
         needMainProject(store.read, needTask(store.read, id).projectId);
         store.tx(w => {
@@ -355,6 +406,10 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
           tellLead(w, newId, { key: `continued:${id}:${headSha}`, task, body: `The owner has looked at the commits of task ${id} that came from another computer and lets it go on here.`, badge: 'update', wakes: false }, at);
         });
         return view(id);
+      },
+      away: ({ params: { id }, query: { since } }) => {
+        needProject(store.read, id);
+        return store.read.away(id, since);
       },
       taskDiff: ({ params: { id }, query }) => diff(needTask(store.read, id), query),
       taskAction: async ({ params: { id }, body }) => {
@@ -398,6 +453,8 @@ export const createTasks = ({ core, runner, git, gates, notes, brain, pictures, 
           case 'discard_worktree':
             await discard(id);
             break;
+          case 'take_back':
+            return view(await takeBack(id));
           case 'retry_merge':
             store.tx(w => merging.retry(w, id, clock()));
             break;

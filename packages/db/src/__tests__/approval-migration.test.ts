@@ -33,7 +33,9 @@ it('gives the Manager a part only in a command of a task that the check was not 
     codeOf(() => store.tx(w => w.createApproval({ id, projectId: 'p1', turnId: 'u1', taskId: 't1', title: 'x', detail: command(false), createdAt: NOW, lead: asked, ...more })));
   expect(create('ok')).toBe('no error');
   expect(create('own', { lead: undefined as never })).toBe('no error');
-  for (const more of [{ detail: command(true) }, { detail: { kind: 'command', command: 'ls', cwd: null } }, { detail: { kind: 'tool', name: 'x', input: {} } }, { taskId: null }] satisfies Partial<NewApproval>[]) {
+  expect(create('plain', { detail: { kind: 'command', command: 'pnpm add x', cwd: null } })).toBe('no error');
+  store.tx(w => w.resolveApproval('plain', 'expired', NOW));
+  for (const more of [{ detail: command(true) }, { detail: { kind: 'tool', name: 'x', input: {} } }, { taskId: null }] satisfies Partial<NewApproval>[]) {
     expect(create('bad', more)).not.toBe('no error');
   }
 
@@ -41,7 +43,7 @@ it('gives the Manager a part only in a command of a task that the check was not 
   expect(codeOf(() => store.tx(w => w.resolveApproval('ok', 'denied', NOW, { lead: { did: 'allowed', reason: 'x' } })))).not.toBe('no error');
   expect(codeOf(() => store.tx(w => w.leaveApproval('own', { did: 'no_answer', reason: null }, NOW)))).toBe('not_found');
   store.tx(w => w.leaveApproval('ok', { did: 'passed_on', reason: 'Yours' }, NOW + 5));
-  expect(store.read.taskDetail('t1')?.requests).toMatchObject([{ id: 'ok', status: 'pending', ownerUntil: NOW + 5, lead: { did: 'passed_on', reason: 'Yours' } }]);
+  expect(store.read.taskDetail('t1')?.requests).toMatchObject([{ id: 'ok', status: 'pending', ownerUntil: NOW + 5, lead: { did: 'passed_on', reason: 'Yours' } }, { id: 'plain' }]);
   store.tx(w => w.resolveApproval('ok', 'allowed', NOW + 1));
   expect(codeOf(() => store.tx(w => w.leaveApproval('ok', { did: 'no_answer', reason: null }, NOW)))).toBe('not_found');
   expect(store.read.approval('ok')).toMatchObject({ status: 'allowed', lead: { did: 'passed_on' } });

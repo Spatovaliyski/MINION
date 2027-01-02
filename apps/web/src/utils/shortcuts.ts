@@ -30,7 +30,7 @@ export const shortcutOf = (event: KeyboardEvent, isMac: boolean = isMacLike()): 
 
 /** Where letters are text, or choose something in an open list. */
 export const isTyping = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="listbox"]') !== null;
+  target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="listbox"], [role="tree"]') !== null;
 
 /** Where the owner deals with an entry of the "Needs you" list. A card of that panel is pointed out in it. */
 export const placeOf = (item: Attention): string => {

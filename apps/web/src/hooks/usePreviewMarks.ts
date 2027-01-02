@@ -24,7 +24,7 @@ export function usePreviewMarks() {
       desktopBridge()?.onMark(async ({ projectId, to, text, picture }) => {
         const key = `${projectId}/${to}`;
         const read = await readPicture(fileOf(picture, 'image/png'));
-        const { pictures, problem } = addPictures(drafts.pictures(key), [read]);
+        const { pictures, problems: [problem] } = addPictures(drafts.pictures(key), [read]);
         // Also for a refused mark: the box that has to be emptied is then on screen.
         void navigate(paths.role(projectId, roleOf(to) ?? LEAD_ROLE), { state: FOCUS_COMPOSER });
         if (problem) {

@@ -35,7 +35,7 @@ describe('Settings', () => {
   });
 });
 
-const general = { workerSlots: null, leadSlots: 2, sessionAffinityMinutes: 30, keepAwake: true, diskLimitGb: 20 };
+const general = { workerSlots: null, leadSlots: 2, sessionAffinityMinutes: 30, keepAwake: true, diskLimitGb: 20, commandMinutes: 60 };
 const settings = { general, machine: { programs: { git: null, claude: null, codex: null, tailscale: null }, allowedHosts: [], worktreesDir: null, phoneAccess: false } };
 
 describe('Settings sections', () => {

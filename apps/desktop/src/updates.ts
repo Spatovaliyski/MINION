@@ -30,6 +30,8 @@ export interface UpdateParts {
   /** How many agents work on this computer. Rejects when nobody can tell. */
   workingAgents(): Promise<number>;
   ask(): Promise<RelaunchAnswer>;
+  /** False when the owner keeps the app open for something that isn't saved. */
+  mayLeave(): Promise<boolean>;
   /** Answers a check that the owner asked for. */
   tell(result: CheckResult): void;
   /** Ends the daemon. The installer would otherwise end it the hard way, in the middle of a turn. */
@@ -50,7 +52,7 @@ export interface Updates {
 }
 
 /** Finds new versions, downloads them in the background and installs one when the owner says so. */
-export const createUpdates = ({ updater, canInstall: canInstallAtFirst, system, workingAgents, ask, tell, prepare, onFailed, openDownload, onChange }: UpdateParts): Updates => {
+export const createUpdates = ({ updater, canInstall: canInstallAtFirst, system, workingAgents, ask, mayLeave, tell, prepare, onFailed, openDownload, onChange }: UpdateParts): Updates => {
   let version: string | null = null;
   /** Downloaded, but the system has not said yet whether it takes it. */
   let unchecked: string | null = null;
@@ -103,6 +105,10 @@ export const createUpdates = ({ updater, canInstall: canInstallAtFirst, system, 
     if (isRelaunching) return;
     isRelaunching = true;
     stopWaiting();
+    if (!(await mayLeave())) {
+      isRelaunching = false;
+      return onChange();
+    }
     await prepare();
     updater.quitAndInstall(true, true);
   };

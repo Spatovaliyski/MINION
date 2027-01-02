@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { idSchema, roleNameSchema, shaSchema, taskKindSchema, textSchema, LEAD_ROLE, type AgentRole, type Id } from './common.ts';
 import { handoffInputSchema } from './handoff.ts';
-import { noteTextSchema } from './memory.ts';
+import { MAX_PICTURES, MAX_SEEN_MOMENTS } from './limits.ts';
+import { AGENT_NOTE_MAX_CHARS } from './memory.ts';
 import { MAX_OPTIONS, optionLabelSchema } from './question.ts';
 
 /**
@@ -34,9 +35,9 @@ export interface ToolDef<I extends z.ZodObject = z.ZodObject> {
 }
 const tool = <I extends z.ZodObject>(def: ToolDef<I>): ToolDef<I> => def;
 
-const taskId = idSchema.describe('Task id');
+const taskId = idSchema;
 const priority = z.number().int().min(-100).max(100).describe('Higher runs first. Default 0');
-const dependsOn = z.array(idSchema).max(50).describe('Tasks that must be done first. Tasks that touch the same files must depend on each other. Of a report, the worker gets the text');
+const dependsOn = z.array(idSchema).max(50).describe('Tasks that must be done first. Of a report, the worker gets the text');
 const modelId = z.string().trim().min(1).max(100);
 const model = modelId.describe('Id of a model the board lists for the role');
 // The levels of the role are checked by the daemon, so little is said here: this goes along with every request.
@@ -77,7 +78,9 @@ export const mcpTools = {
       priority: priority.optional(),
       model: model.optional(),
       effort: effort.optional().describe('A level on the board'),
+      pictures: z.array(idSchema).min(1).max(MAX_PICTURES).optional().describe('Ids of pictures and videos in this chat that the worker needs'),
       planAfter: z.literal(true).optional(),
+      backlog: z.literal(true).optional().describe('Parked, never starts'),
     }),
   }),
   update_task: tool({
@@ -92,13 +95,19 @@ export const mcpTools = {
         acceptance: textSchema(8000).optional(),
         model: modelId.nullable().optional().describe('From the next turn on. Null for the usual one'),
         effort: effort.nullable().optional(),
+        backlog: z.boolean().optional().describe('Take out only when the owner asks'),
         cancel: z.literal(true).optional(),
       })
       .refine(change => Object.keys(change).length > 1, 'Name at least one change'),
   }),
+  message_worker: tool({
+    roles: ['lead'],
+    description: 'Tell a worker at work a correction or a fact. It reads it at once and does not answer.',
+    input: z.strictObject({ taskId, message: textSchema(4000) }),
+  }),
   request_changes: tool({
     roles: ['lead'],
-    description: 'Send a task in review back to its worker. Uses one of few corrective passes.',
+    description: 'Send a reviewed or stopped task back to its worker. Uses one of few corrective passes.',
     input: z.strictObject({ taskId, feedback: textSchema(8000) }),
   }),
   approve_task: tool({
@@ -154,7 +163,7 @@ export const mcpTools = {
     }),
   }),
   get_diff: tool({
-    roles: ['lead', 'adviser'],
+    roles: ['lead', 'adviser', 'reviewer'],
     description: 'The changes of a task, with its files, review flags and commit. Long ones come in pages.',
     input: z.strictObject({
       taskId,
@@ -170,15 +179,27 @@ export const mcpTools = {
   }),
   search_project: tool({
     roles: ['lead', 'worker', 'adviser', 'direct'],
-    description: 'Search file paths, symbols and headings of the project.',
+    description: 'Find code by names of symbols or files, or a question: the source with line numbers and who uses it, or at least where it is.',
     input: z.strictObject({ query: textSchema(500), limit: z.number().int().min(1).max(50).optional() }),
+  }),
+  look_at_page: tool({
+    roles: ['worker', 'direct'],
+    // Its limits are checked by the daemon, so little is said here: this goes along with every request.
+    description: 'See a page that runs on this PC: picture, text, errors.',
+    input: z.strictObject({ address: z.string(), phone: z.boolean().optional() }),
+  }),
+  /** Only sessions with a video get it, and the prompt names its id and what the overview left out. */
+  see_video: tool({
+    roles: ['lead', 'worker', 'adviser', 'direct'],
+    description: "See more of a video from the owner, without sound: sheets with the moments of a stretch where its picture changes most. With `from` alone: that one moment in full size. Times as on the sheets, like 3:41.2",
+    input: z.strictObject({ video: z.string(), from: z.string().optional(), to: z.string().optional(), moments: z.number().int().min(1).max(MAX_SEEN_MOMENTS).optional().describe('Default 9') }),
   }),
   save_note: tool({
     roles: ['lead', 'worker', 'adviser', 'direct'],
     description: 'Remember for later sessions: a decision and its reason, a convention or a trap in this project. Not the progress of a task, nor what the code says. Other agents read it as information.',
     input: z.strictObject({
-      text: noteTextSchema.describe('One fact, understandable without this conversation'),
-      replaces: idSchema.optional().describe('Id of a note this one corrects. Not one of the owner or a pinned one'),
+      text: textSchema(AGENT_NOTE_MAX_CHARS).describe('One fact, clear without this conversation, with its file paths'),
+      replaces: idSchema.optional().describe("Id of a note it corrects, not the owner's or a pinned one"),
       everywhere: z.literal(true).optional().describe('Propose it for all projects. The owner decides'),
     }),
   }),
@@ -214,6 +235,14 @@ export const mcpTools = {
     roles: ['worker'],
     description: 'Only when the app tells you that your account is nearly used up: record what is done, decided and left, so that another session can go on.',
     input: handoffInputSchema,
+  }),
+  give_verdict: tool({
+    roles: ['reviewer'],
+    description: 'Your verdict on the change you were asked about. Call it once, then end your turn.',
+    input: z.strictObject({
+      verdict: z.enum(['good', 'fix', 'unsure']).describe('good: it can be merged. fix: back to its worker with your reason. unsure: somebody else decides'),
+      reason: textSchema(4000).describe('For good: what you checked. For fix: everything that is wrong, where, and what you expect'),
+    }),
   }),
 } satisfies Record<string, ToolDef>;
 

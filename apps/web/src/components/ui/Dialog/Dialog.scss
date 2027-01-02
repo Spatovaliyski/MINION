@@ -217,3 +217,41 @@
     }
   }
 }
+
+// No frame and no header, only the close button over what it shows.
+.full {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+
+  &::backdrop {
+    background: $viewer-bg;
+  }
+
+  .header {
+    position: absolute;
+    // Below the window's own buttons in the desktop app.
+    top: calc(env(safe-area-inset-top) + #{$title-height} + #{$space-md});
+    right: calc(env(safe-area-inset-right) + #{$space-md});
+    z-index: 1;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .header > button {
+    @include over-picture;
+  }
+
+  .title {
+    @include visually-hidden;
+  }
+
+  .body {
+    padding: 0;
+    overflow: hidden;
+  }
+}

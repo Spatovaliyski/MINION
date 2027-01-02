@@ -1,0 +1,57 @@
+@use 'styles/variables' as *;
+
+.list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  max-width: 84%;
+  margin: 0;
+  padding: $space-2xs;
+  border: $border-width solid $color-border;
+  border-radius: $radius-lg;
+  list-style: none;
+}
+
+// A task that the Manager has just made.
+.item {
+  @include arrive;
+}
+
+.task,
+.more {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $control-height-sm;
+  padding: 0 $space-sm;
+  border-radius: $radius-sm;
+  color: $color-ink;
+  font-size: $font-sm;
+  text-decoration: none;
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role {
+  flex: none;
+  margin-left: auto;
+  padding-left: $space-sm;
+  color: $color-ink-muted;
+}
+
+.more {
+  color: $color-ink-muted;
+}

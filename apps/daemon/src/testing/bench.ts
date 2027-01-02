@@ -25,7 +25,7 @@ import { createPlatform } from '@orc/platform';
 import { createFakeProvider, type FakeProvider, type FakeProviderOptions, type FakeScript } from '@orc/provider-fake';
 import type WebSocket from 'ws';
 import { startApp, type App, type Overrides } from '../app.ts';
-import { createDangerCheck } from '../turns/danger.ts';
+import { createCommandChecks } from '../turns/danger.ts';
 import { runGit } from './git.ts';
 
 // `ws` belongs to the socket plugin. Unlike Node's own client it can send any Host and Origin.
@@ -190,7 +190,7 @@ export interface Bench {
   projectId: Id;
   accountId: Id;
   events(type?: EventType): StoredEvent[];
-  say(body: string, mode?: 'queue' | 'interrupt', idempotencyKey?: string): ReturnType<typeof browserSay>;
+  say(body: string, mode?: 'now' | 'queue' | 'interrupt', idempotencyKey?: string): ReturnType<typeof browserSay>;
   /** The lead's open session. */
   sessionId(): Id;
   /** Stops the daemon and starts it again on the same data. */
@@ -198,7 +198,7 @@ export interface Bench {
   restart(): Promise<void>;
   stop(): Promise<void>;
 }
-const browserSay = (browser: Browser, projectId: Id, body: string, mode: 'queue' | 'interrupt', idempotencyKey: string) =>
+const browserSay = (browser: Browser, projectId: Id, body: string, mode: 'now' | 'queue' | 'interrupt', idempotencyKey: string) =>
   browser.call('sendMessage', { params: { id: projectId }, body: { idempotencyKey, to: 'lead', body, mode } });
 
 /** Ready repositories by their files, to copy: making one takes several Git programs, a copy none. */
@@ -234,7 +234,7 @@ export const startBench = async (scripts: FakeScript[], options: { overrides?: O
   const platform: Platform = { ...testPlatform(dataDir), ...options.platform };
   await makeRepo(platform, repo);
   const { delayScale = 1 } = options;
-  const make = (provider: 'claude' | 'codex') => createFakeProvider({ provider, scripts, delayScale, checkCommand: createDangerCheck({ platform, dataDir }), signedInByDefault: true, ...options.fake });
+  const make = (provider: 'claude' | 'codex') => createFakeProvider({ provider, scripts, delayScale, ...createCommandChecks({ platform, dataDir }), signedInByDefault: true, ...options.fake });
 
   const bench = {} as Bench;
   const start = async () => {

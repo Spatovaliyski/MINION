@@ -19,7 +19,11 @@ class Contents extends EventEmitter {
     this.url = url;
     this.emit('did-navigate');
   });
+  navigationHistory = { canGoBack: vi.fn(() => false), goBack: vi.fn() };
   capturePage = vi.fn(async () => image(800, 600));
+  focus = vi.fn();
+  getZoomFactor = () => 1;
+  loadFile = vi.fn(async () => {});
   setWindowOpenHandler = (handler: () => { action: string }) => (this.openHandler = handler);
   getURL = () => this.url;
   isDestroyed = () => this.destroyed;
@@ -109,7 +113,8 @@ const setup = ({ isRemote = false, saved = {} as Record<string, string> } = {}) 
   };
 
   const page = new Contents();
-  let minion: Minion | null = { window: { webContents: page } as unknown as Minion['window'], origin: MINION, isRemote };
+  const shown = Object.assign(new EventEmitter(), { webContents: page, contentView: { addChildView: vi.fn(), removeChildView: vi.fn() }, isDestroyed: () => false });
+  let minion: Minion | null = { window: shown as unknown as Minion['window'], origin: MINION, isRemote };
   const stored = new Map(Object.entries(saved));
   const bringUp = vi.fn();
   const preview = createPreview({
@@ -134,8 +139,12 @@ const setup = ({ isRemote = false, saved = {} as Record<string, string> } = {}) 
     const view = views.at(-1)!;
     return { window: windows.at(-1)!, view, add: (mark: object) => invoke('preview:add', fromBar(), mark) as Promise<string | null> };
   };
+  /** Over MINION's page: the bar and the previewed page. */
+  const placeAt = (place: object | null = {}) => invoke('page:place-preview', fromPage(), place && { projectId: 'p1', to: 'lead', x: 600, y: 50, width: 400, height: 500, ...place });
+  const over = (index = 0) => ({ bar: views[index * 2]!, page: views[index * 2 + 1]! });
+  const fromOver = (index = 0) => from(over(index).bar.contents, pathToFileURL(FRAME).href);
   const sentMarks = () => page.send.mock.calls.filter(([channel]) => channel === 'page:mark');
-  return { windows, views, session, partitions, page, stored, bringUp, preview, from, invoke, fromPage, fromBar, openFor, openAt, sentMarks, setMinion: (next: Minion | null) => (minion = next) };
+  return { shown, placeAt, over, fromOver, windows, views, session, partitions, page, stored, bringUp, preview, from, invoke, fromPage, fromBar, openFor, openAt, sentMarks, setMinion: (next: Minion | null) => (minion = next) };
 };
 
 const mark = { picture: PNG, note: ' Make this blue ', x: 0.62, y: 0.184 };
@@ -161,7 +170,7 @@ describe('opening', () => {
     expect(app.views[0]!.options.webPreferences).not.toHaveProperty('preload');
     expect(app.windows[0]!.options.webPreferences).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false, preload: 'previewPreload.cjs' });
     expect(app.partitions).toEqual(['preview']);
-    expect(app.views[0]!.setBounds).toHaveBeenCalledWith({ x: 0, y: 84, width: 1000, height: 616 });
+    expect(app.views[0]!.setBounds).toHaveBeenCalledWith({ x: 0, y: 76, width: 1000, height: 624 });
   });
 
   it('should open only for the page of MINION, for its Manager or a role', () => {
@@ -205,6 +214,86 @@ describe('opening', () => {
     app.openFor();
     app.views[0]!.webContents.close();
     expect(app.windows[0]!.destroyed).toBe(true);
+  });
+});
+
+describe('over a part of MINION’s page', () => {
+  it('should lie where the page says, and go away without being closed', () => {
+    const app = setup({ saved: { [`${MINION}/p1`]: 'http://localhost:5173/' } });
+    app.page.getZoomFactor = () => 1.5;
+    app.placeAt();
+    const { bar, page } = app.over();
+    expect(app.windows).toHaveLength(0);
+    expect(app.shown.contentView.addChildView.mock.calls).toEqual([[bar], [page]]);
+    expect(bar.setBounds).toHaveBeenLastCalledWith({ x: 900, y: 75, width: 600, height: 750 });
+    expect(page.setBounds).toHaveBeenLastCalledWith({ x: 900, y: 151, width: 600, height: 674 });
+    expect(page.contents.loadURL).toHaveBeenCalledWith('http://localhost:5173/');
+    // The same walls as in a window of its own.
+    expect(page.options.webPreferences).toMatchObject({ partition: 'preview', sandbox: true, contextIsolation: true, nodeIntegration: false });
+    expect(page.options.webPreferences).not.toHaveProperty('preload');
+
+    app.placeAt(null);
+    expect([bar.setVisible.mock.lastCall, page.setVisible.mock.lastCall]).toEqual([[false], [false]]);
+    app.placeAt({ x: 0 });
+    expect(app.views).toHaveLength(2);
+    expect(page.setVisible.mock.lastCall).toEqual([true]);
+
+    // A reload of MINION's page, which can't say that the place is gone.
+    app.page.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
+    expect(bar.setVisible.mock.lastCall).toEqual([true]);
+    app.page.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    expect(bar.setVisible.mock.lastCall).toEqual([false]);
+  });
+
+  it('should be placed only by the page of MINION, and only with a real place', () => {
+    const app = setup();
+    app.invoke('page:place-preview', app.from(new Contents(), `${MINION}/`), { projectId: 'p1', to: 'lead', x: 0, y: 0, width: 9, height: 9 });
+    app.invoke('page:place-preview', app.from(app.page, 'https://evil.example/'), { projectId: 'p1', to: 'lead', x: 0, y: 0, width: 9, height: 9 });
+    for (const wrong of [{ x: -1 }, { x: '1' }, { width: Infinity }, { height: NaN }, { projectId: '../p1' }, { to: 'task:t1' }, { to: 'owner' }]) app.placeAt(wrong);
+    app.invoke('page:place-preview', app.fromPage());
+    app.placeAt(null);
+    expect(app.views).toHaveLength(0);
+  });
+
+  it('should be one preview with the window, whichever was asked for last', () => {
+    const app = setup();
+    app.openFor();
+    app.placeAt();
+    expect(app.windows[0]!.destroyed).toBe(true);
+    app.openFor();
+    expect(app.windows).toHaveLength(2);
+    expect(app.views[1]!.contents.destroyed).toBe(true);
+    expect(app.views[2]!.contents.destroyed).toBe(true);
+    expect(app.shown.contentView.removeChildView).toHaveBeenCalledTimes(2);
+  });
+
+  it('should stay marked while it is moved, and hand over the mark', async () => {
+    const app = setup();
+    app.placeAt();
+    await app.invoke('preview:go', app.fromOver(), 'localhost:5173');
+    await app.invoke('preview:capture', app.fromOver());
+    app.placeAt({ x: 10 });
+    expect(app.over().page.setVisible.mock.lastCall).toEqual([false]);
+
+    const adding = app.invoke('preview:add', app.fromOver(), mark);
+    const [, id] = app.sentMarks()[0]!;
+    app.invoke('page:mark-taken', app.fromPage(), id, true);
+    expect(await adding).toBeNull();
+    expect(app.over().page.setVisible.mock.lastCall).toEqual([true]);
+    expect(app.page.focus).toHaveBeenCalled();
+  });
+
+  it('should start empty when the page closes itself, and end with the window', () => {
+    const app = setup({ saved: { [`${MINION}/p1`]: 'http://localhost:5173/' } });
+    app.placeAt();
+    app.over().page.contents.close();
+    expect(app.over().bar.contents.destroyed).toBe(true);
+    expect(app.views).toHaveLength(4);
+    expect(app.over(1).page.contents.loadURL).not.toHaveBeenCalled();
+
+    app.shown.emit('closed');
+    expect(app.views.every(({ contents }) => contents.destroyed)).toBe(true);
+    expect(app.views).toHaveLength(4);
   });
 });
 
@@ -261,12 +350,14 @@ describe('the bar', () => {
       expect(await app.invoke('preview:state', event)).toBeNull();
       await app.invoke('preview:go', event, 'http://elsewhere.example');
       await app.invoke('preview:reload', event);
+      await app.invoke('preview:back', event);
       expect(await app.invoke('preview:capture', event)).toBeNull();
       await app.invoke('preview:cancel', event);
       expect(await app.invoke('preview:add', event, mark)).toBeNull();
     }
     expect(view.webContents.loadURL).not.toHaveBeenCalled();
     expect(view.webContents.reload).not.toHaveBeenCalled();
+    expect(view.webContents.navigationHistory.goBack).not.toHaveBeenCalled();
     expect(view.webContents.capturePage).not.toHaveBeenCalled();
     expect(app.sentMarks()).toEqual([]);
   });
@@ -279,7 +370,7 @@ describe('the bar', () => {
     expect(app.stored.size).toBe(0);
     expect(await app.invoke('preview:go', app.fromBar(), 'localhost:5173')).toBeNull();
     expect(app.stored.get(`${MINION}/p1`)).toBe('http://localhost:5173/');
-    expect(await app.invoke('preview:state', app.fromBar())).toEqual({ address: 'http://localhost:5173/', canMark: true, problem: null, hint: `${texts.previewAbout} ${texts.previewPress}` });
+    expect(await app.invoke('preview:state', app.fromBar())).toEqual({ address: 'http://localhost:5173/', canMark: true, canGoBack: false, problem: null, hint: `${texts.previewAbout} ${texts.previewPress}` });
   });
 
   it('should ask for an address, and say which one is being opened', async () => {
@@ -345,6 +436,19 @@ describe('the bar', () => {
     view.webContents.emit('did-navigate');
     expect(await app.invoke('preview:state', app.fromBar())).toMatchObject({ canMark: true, problem: null });
   });
+});
+
+it('should go back only where there is a page before this one', async () => {
+  const app = setup();
+  const { view } = await app.openAt();
+  const { navigationHistory } = view.webContents;
+  await app.invoke('preview:back', app.fromBar());
+  expect(navigationHistory.goBack).not.toHaveBeenCalled();
+
+  navigationHistory.canGoBack.mockReturnValue(true);
+  expect(await app.invoke('preview:state', app.fromBar())).toMatchObject({ canGoBack: true });
+  await app.invoke('preview:back', app.fromBar());
+  expect(navigationHistory.goBack).toHaveBeenCalledOnce();
 });
 
 describe('marking', () => {

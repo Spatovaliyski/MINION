@@ -1,0 +1,86 @@
+@use 'styles/variables' as *;
+
+.row {
+  display: block;
+  width: 100%;
+  padding: $space-2xs $space-sm;
+  margin-left: -$space-sm;
+  border: 0;
+  border-radius: $radius-sm;
+  background: transparent;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  min-width: 0;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.who {
+  flex: none;
+  color: $color-ink;
+  font-weight: $weight-medium;
+
+  @include compact {
+    flex: 0 1 auto;
+  }
+}
+
+.start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.answer {
+  margin-top: $space-2xs;
+
+  @include arrive;
+}
+
+.arrow {
+  transition: transform $duration-fast $ease-out;
+}
+
+.open {
+  transform: rotate(90deg);
+}
+
+.whole {
+  margin-left: $icon-size-sm + $space-sm;
+  padding-left: $space-md;
+  border-left: $border-width solid $color-border;
+
+  @include unfold;
+}
+
+.about {
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.name {
+  margin-top: $space-sm;
+  color: $color-ink;
+  font-size: $font-sm;
+  font-weight: $weight-semibold;
+}

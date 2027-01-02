@@ -42,6 +42,8 @@ export interface Outcome {
   problems: string[];
   manual: BrainStatus['manual'];
   stats: { files: number; read: number; changed: number; removed: number };
+  /** Every path, and those whose content is another one than in the index before, or gone. */
+  paths: { all: string[]; changed: string[] };
 }
 
 /**
@@ -69,10 +71,12 @@ export const updateIndex = async (store: Store, committed: CommittedFiles, { pro
     }
   };
 
+  const previous = storedEntries(store.read, projectId);
+  const hashes = new Map(previous.map(({ path, hash }) => [path, hash]));
   try {
     const result = await indexFiles({
       files: files.map(({ path, blob, size }) => ({ path, hash: blob, size })),
-      previous: storedEntries(store.read, projectId),
+      previous,
       read,
       signal,
     });
@@ -90,6 +94,7 @@ export const updateIndex = async (store: Store, committed: CommittedFiles, { pro
       problems: [...result.problems, ...model.problems],
       manual: manualOf(entries),
       stats: { files: entries.length, read: result.stats.read, changed: result.changed.length, removed: result.removed.length },
+      paths: { all: files.map(({ path }) => path), changed: [...files.filter(({ path, blob }) => hashes.has(path) && hashes.get(path) !== null && hashes.get(path) !== blob).map(({ path }) => path), ...result.removed] },
     };
   } finally {
     // Still opening when it failed: then there is nothing to close.

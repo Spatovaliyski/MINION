@@ -77,6 +77,21 @@ function session() {
   if (has('grandchild')) note('grandchild', spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }).pid);
 
   let hooks = [];
+  let prompts = 0;
+  /** As with `--replay-user-messages`: once the agent has the message, it comes back. */
+  const replay = message => send({ ...message, ...ids(), uuid: message.uuid, isReplay: true });
+  const told = async message => {
+    if (has('told-silent')) return;
+    if (has('told-late')) {
+      // It came after the last step, so the program answers first and begins with it then.
+      result({ result: 'The first answer' });
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    replay(message);
+    if (has('told-crash')) return void setTimeout(() => process.exit(7), 50);
+    assistant('m2', [{ type: 'text', text: `Read: ${message.message.content[0].text}` }]);
+    result({ result: 'The last answer', total_cost_usd: 0.7 });
+  };
   const lines = createInterface({ input: process.stdin });
   lines.on('close', () => {
     if (has('late-result')) result({ is_error: true, result: 'Request was aborted' });
@@ -110,6 +125,8 @@ function session() {
       send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response } });
     } else if (message.type === 'user') {
       note('prompt', message);
+      prompts += 1;
+      if (prompts > 1) return told(message);
       await turn();
     }
   });
@@ -121,6 +138,8 @@ function session() {
     }
     send({ type: 'system', subtype: 'init', tools: [], mcp_servers: [], model: 'claude-opus-4-8', permissionMode: 'default', cwd: process.cwd(), slash_commands: [], skills: [], plugins: [], ...ids() });
     if (has('hang')) return;
+    if (has('told-silent')) return void setTimeout(() => result({}), 150);
+    if (has('told')) return;
     if (has('signed-out')) {
       assistant('e1', [{ type: 'text', text: 'Not logged in · Please run /login' }], { error: 'authentication_failed' });
       return result({ is_error: true, result: 'Not logged in · Please run /login', total_cost_usd: 0 });

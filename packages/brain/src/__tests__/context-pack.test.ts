@@ -10,7 +10,7 @@ const NOW = Date.UTC(2026, 11, 29);
 
 const agent = (role: string, taskId: string | null = null): Note['author'] => ({ by: 'agent', role, projectId: 'p1', taskId });
 const note = (id: string, text: string, extra: Partial<Note> = {}): Note => ({
-  id, text, projectId: 'p1', author: agent('developer'), createdAt: NOW, updatedAt: NOW, pinned: false, approved: true, ...extra,
+  id, text, projectId: 'p1', author: agent('developer'), createdAt: NOW, updatedAt: NOW, pinned: false, approved: true, files: [], isOutdated: false, usedAt: NOW, retiredAt: null, ...extra,
 });
 
 const feature = (name: string, files: string[], description: string | null = null) => ({

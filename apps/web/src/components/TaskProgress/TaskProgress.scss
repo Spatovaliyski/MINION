@@ -20,6 +20,13 @@
     }
   }
 
+  // The short form is enough where the tabs need the room. The hidden words still say all of it.
+  .more {
+    @container top-bar (max-width: #{$header-more-width}) {
+      display: none;
+    }
+  }
+
   .block {
     flex: 1 0 $progress-block-min;
     height: $bar-height;
@@ -56,10 +63,15 @@
 }
 
 .words {
+  position: relative;
   color: $color-ink-muted;
   font-size: $font-sm;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.legend {
+  @include visually-hidden;
 }
 
 .bar {

@@ -1,0 +1,75 @@
+@use 'styles/variables' as *;
+
+.panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-2xs;
+  min-height: $dialog-header-height;
+  padding: 0 $space-sm 0 $space-md;
+  border-bottom: $border-width solid $color-border;
+}
+
+// The names of the tabs fold by this width.
+.tabs {
+  flex: 1;
+  min-width: 0;
+  container: side-tabs / inline-size;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-md;
+  min-height: 0;
+  padding: $space-lg $space-lg $space-xl;
+  overflow: auto;
+}
+
+.full {
+  padding: 0;
+  overflow: hidden;
+}
+
+// The same for the sheet, which keeps its edges: what scrolls by itself needs to know how high it can get.
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  height: 100%;
+
+  > .tabs {
+    flex: none;
+  }
+}
+
+.title {
+  color: $color-ink;
+  font-size: $font-lg;
+  font-weight: $weight-semibold;
+  line-height: $line-md;
+  overflow-wrap: anywhere;
+}
+
+.unseen {
+  @include visually-hidden;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: $space-sm;
+  padding: $space-md $space-lg;
+  border-top: $border-width solid $color-border;
+}

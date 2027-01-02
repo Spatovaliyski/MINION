@@ -179,7 +179,7 @@ interface Place {
 }
 
 const quoteTitles = (deps: Candidate['unmergedDeps']): string => {
-  const shown = deps.slice(0, 3).map(dep => `"${dep.title}"`);
+  const shown = deps.slice(0, 3).map(dep => `"${dep.title}"${dep.backlog ? ' (in the backlog)' : ''}`);
   return deps.length > shown.length ? `${shown.join(', ')} and ${deps.length - shown.length} more` : shown.join(', ');
 };
 
@@ -193,6 +193,8 @@ const HOLD_TEXT: Record<HoldKind, string> = {
 
 /** Reasons that lie in the work itself. While there are any, accounts and slots don't matter. */
 const ownReasons = (candidate: Candidate, now: Ms): WaitReason[] => {
+  // Nothing else matters about a task that nobody wants done yet.
+  if (candidate.backlog) return [{ code: 'backlog', text: 'In the backlog', until: null }];
   const reasons: WaitReason[] = [];
   if (candidate.isOff) reasons.push({ code: 'role_off', text: 'You have switched this role off', until: null });
   if (candidate.pausedReason !== null) reasons.push({ code: 'lead_paused', text: candidate.pausedReason, until: null });

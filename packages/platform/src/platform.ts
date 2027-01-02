@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { APP_NAME, DATA_FOLDER, OrcError, type CommandResult, type Managed, type Platform, type ProcessChange, type ProcRef, type SpawnOptions } from '@orc/contracts';
+import { APP_NAME, DATA_FOLDER, OrcError, type CommandResult, type Managed, type Platform, type ProcessChange, type ProcOwner, type ProcRef, type SpawnOptions } from '@orc/contracts';
 import { createAgentInstaller } from './agentInstaller.ts';
 import { AGENT_PACKAGES } from './agentPackages.ts';
 import { launch, macosTerminalCommand, openUrlCommand, terminalScript, windowsTerminalCommand } from './desktop.ts';
@@ -12,6 +12,7 @@ import { neverStarted, startManaged } from './managed.ts';
 import { macosTable, stopTrees, treesIn, windowsTable } from './processTable.ts';
 import { isRootOnly, type TreeRoot } from './processTree.ts';
 import { createOpener, ownerEnv } from './opening.ts';
+import { findShell, shellEnv, startPty } from './pty.ts';
 import { createProgramFinder, ownGitFolder, ownVersions } from './programs.ts';
 import { createCpuMeter, freeDisk, freeMemory } from './resources.ts';
 import { createWindowsHelper, HelperError } from './windowsHelper.ts';
@@ -70,9 +71,13 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
   const gitFolders = (): string[] => ownVersions(programsDir, 'git').slice(0, 1).map(({ folder }) => ownGitFolder(folder));
   const minimalEnv: Platform['minimalEnv'] = (extra, options) => buildEnv(system, process.env, extra, { ...options, folders: gitFolders() });
 
-  const killTree = async (ref: ProcRef, exitedMs: () => number | undefined) => {
+  const killTree = async (ref: ProcRef, exitedMs: () => number | undefined, afterFirstRequest?: () => void) => {
+    const stop: typeof table.stop = async (processes, force) => {
+      await table.stop(processes, force);
+      afterFirstRequest?.();
+    };
     try {
-      await stopTrees(table, () => [{ ref, exitedMs: exitedMs() }]);
+      await stopTrees({ ...table, stop }, () => [{ ref, exitedMs: exitedMs() }]);
     } catch (error) {
       if (!(error instanceof HelperError) || exitedMs() !== undefined) throw error;
       // Without the helper, for example where a policy blocks it, Windows can still end what hangs together.
@@ -80,6 +85,20 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
       await launch({ exe: system32('taskkill.exe'), args: ['/PID', String(ref.pid), ...(isRootOnly(ref) ? [] : ['/T']), '/F'] }, { env: minimalEnv() });
     }
   };
+
+  const recorder = (owner: ProcOwner | null) => ({
+    onStarted: (ref: ProcRef) => {
+      if (!owner) return;
+      owned.set(ref.marker, { ref });
+      report({ change: 'started', ref, owner });
+    },
+    onExited: (ref: ProcRef) => {
+      const root = owned.get(ref.marker);
+      if (!root) return;
+      root.exitedMs = Date.now();
+      report({ change: 'exited', ref });
+    },
+  });
 
   const start = (exe: string, args: string[], { cwd, env, owner }: SpawnOptions, verbatim = false): Managed => {
     if (owner) helper?.warmUp();
@@ -91,17 +110,7 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
       // On macOS the child leads its own process group, which marks its descendants.
       detached: !windows,
       killTree,
-      onStarted: ref => {
-        if (!owner) return;
-        owned.set(ref.marker, { ref });
-        report({ change: 'started', ref, owner });
-      },
-      onExited: ref => {
-        const root = owned.get(ref.marker);
-        if (!root) return;
-        root.exitedMs = Date.now();
-        report({ change: 'exited', ref });
-      },
+      ...recorder(owner),
     });
   };
 
@@ -249,6 +258,11 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
       } else {
         await launch(macosTerminalCommand(terminalScript(exe, args, { cwd, env })), { cwd, env });
       }
+    },
+    openShell: options => {
+      helper?.warmUp();
+      // The database has no kind of its own for it, and only how it ends depends on the kind: with its whole tree.
+      return startPty({ ...options, system, shell: findShell({ system, env: process.env, systemRoot }), env: shellEnv(system, process.env), killTree, ...recorder({ kind: 'setup' }) });
     },
     keepAwake: () => {
       if (awakeUsers++ === 0) setAwake(true);

@@ -19,7 +19,7 @@ import { Link } from 'react-router';
 import { autoEfforts, effortLabel } from 'utils/effort';
 import { autoModels, splitModels, type AutoModel } from 'utils/models';
 import { paths } from 'utils/paths';
-import { uploadOf } from 'utils/pictures';
+import { attachedOf, isPreparing, shownPictures } from 'utils/pictures';
 import { isOver } from 'utils/taskStatus';
 import { titleFrom } from 'utils/taskTitle';
 import cssClasses from './NewTask.scss';
@@ -53,7 +53,7 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
   const acceptance = useDraft(`${draftKey}:acceptance`);
   // Chosen for the owner when the form comes filled in. What they choose themselves isn't kept.
   const { text: filledRole } = useDraft(`${draftKey}:role`);
-  const { pictures, add, remove, target } = usePictures(draftKey);
+  const { pictures, add, remove, sent, target } = usePictures(draftKey, projectId);
   const workers = roles.filter(role => role.name !== LEAD_ROLE && role.active);
   const writers = workers.filter(role => role.access === 'write');
   const [kind, setKind] = React.useState<TaskKind>(writers.length > 0 && workers.find(({ name }) => name === filledRole)?.access !== 'read' ? 'change' : 'report');
@@ -79,12 +79,12 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
   // Work that is merged holds nothing up, and a cancelled task would hold it up for ever. An accepted
   // report doesn't either, but it can still be passed on.
   const candidates = tasks.filter(task => !isOver(task) || task.state === 'accepted');
-  const isComplete = role !== undefined && isFilled(brief.text);
+  const isWaitingForVideo = isPreparing(pictures);
+  const isComplete = role !== undefined && isFilled(brief.text) && !isWaitingForVideo;
 
   const toggle = (id: Id, isOn: boolean) => setDependsOn(current => (isOn ? [...current, id] : current.filter(row => row !== id)));
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async (backlog?: true) => {
     if (!isComplete) return;
     // One that was merged or cancelled while this was open is no longer in the list.
     const open = dependsOn.filter(id => candidates.some(task => task.id === id));
@@ -98,12 +98,13 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
       model: model || undefined,
       effort: effort || undefined,
       leadReviews: isOwners || leadReviews === project.leadReviews ? undefined : leadReviews,
-      pictures: pictures.length > 0 ? pictures.map(uploadOf) : undefined,
+      backlog,
+      ...attachedOf(pictures),
     });
     if (!created) return;
     for (const draft of [title, brief, acceptance]) draft.setDraft('');
-    remove(...pictures);
-    addToast({ kind: 'success', message: t('board.new.created') });
+    sent(pictures);
+    addToast({ kind: 'success', message: t(backlog ? 'board.new.parked' : 'board.new.created') });
     onClose();
   };
 
@@ -124,12 +125,25 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
       placement="right-wide"
       onClose={onClose}
       actions={
-        <Button type="submit" form={formId} kind="primary" loading={busy} disabled={!isComplete}>
-          {t('board.new.create')}
-        </Button>
+        <>
+          <Button disabled={busy || !isComplete} onClick={() => void submit(true)}>
+            {t('board.new.park')}
+          </Button>
+          <Button type="submit" form={formId} kind="primary" loading={busy} disabled={!isComplete}>
+            {t('board.new.create')}
+          </Button>
+        </>
       }
     >
-      <form id={formId} {...target} className={cssClasses.form} onSubmit={event => void submit(event)}>
+      <form
+        id={formId}
+        {...target}
+        className={cssClasses.form}
+        onSubmit={event => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
         <p className={cssClasses.hint}>{t('board.new.hint')}</p>
         <TextArea
           label={t('board.new.brief')}
@@ -144,7 +158,10 @@ export function NewTask({ project, roles, tasks, draftKey = `new-task:${project.
         <fieldset className={cssClasses.pictures}>
           <legend>{t('board.new.pictures')}</legend>
           <p className={cssClasses.hint}>{t('board.new.pictures_hint')}</p>
-          <PictureThumbnails pictures={pictures.map(({ id, url }) => ({ id, src: url }))} onRemove={busy ? undefined : id => remove({ id })} />
+          <PictureThumbnails pictures={shownPictures(pictures)} onRemove={busy ? undefined : id => remove({ id })} />
+          <p className={cssClasses.hint} role="status">
+            {isWaitingForVideo && t('common.pictures.wait')}
+          </p>
           <PictureButton onPick={add} labelled />
         </fieldset>
         <TextField

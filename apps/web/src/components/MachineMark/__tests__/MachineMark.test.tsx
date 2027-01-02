@@ -31,6 +31,7 @@ const open = (path: string, machines: MachineView[] = [mac], tasks: TaskView[] =
     'GET /api/sessions/s2/timeline': { items: [], nextBefore: null, seq: 10 },
     'GET /api/sessions/s3/timeline': { items: [], nextBefore: null, seq: 10 },
     'GET /api/tasks/t1': { task: tasks[0], brief: '', acceptance: '', baseSha: null, submissionSummary: null, report: null, handoff: null, gateRuns: [], sessions: [], questions: [], messages: [] },
+    'GET /api/tasks/t2': { task: here, brief: '', acceptance: '', baseSha: null, submissionSummary: null, report: null, handoff: null, gateRuns: [], sessions: [], questions: [], messages: [] },
   });
 const card = (title: string) => within(screen.getByRole('link', { name: title }).closest('article')!);
 
@@ -70,31 +71,34 @@ describe('on the board', () => {
   });
 });
 
+const panel = () => within(screen.getByRole('complementary', { name: 'workspace.panel' }));
+
 describe('in the task', () => {
   it('should name the computer', async () => {
     await open('/projects/p1/board?task=t1');
-    expect(within(screen.getByRole('dialog')).getByText('MacBook')).toBeTruthy();
+    expect(panel().getByText('MacBook')).toBeTruthy();
   });
 
   it('should say what happens when it does not answer', async () => {
     await open('/projects/p1/board?task=t1', [gone(1000)]);
-    expect(within(screen.getByRole('dialog')).getByText('linked.task.silent_until')).toBeTruthy();
+    expect(panel().getByText('linked.task.silent_until')).toBeTruthy();
   });
 });
 
 describe('in the chat of a worker', () => {
   it('should name the computer, also this one once the project has helpers', async () => {
     const first = await open('/projects/p1/sessions/s2');
-    expect(screen.getByTitle('composer.facts.machine').textContent).toBe('MacBook');
+    expect(panel().getByText('MacBook')).toBeTruthy();
     first.unmount();
 
     await open('/projects/p1/sessions/s3');
-    expect(screen.getByTitle('composer.facts.machine').textContent).toBe('linked.this_computer');
+    expect(panel().getByText('linked.this_computer')).toBeTruthy();
   });
 
   it('should not claim that the agent works while its computer does not answer', async () => {
     await open('/projects/p1/sessions/s2', [gone(1000)]);
-    expect(screen.getByText('linked.task.silent_until')).toBeTruthy();
+    // In the chat and with its task beside it.
+    expect(screen.getAllByText('linked.task.silent_until')).toHaveLength(2);
     expect(screen.queryByText('session.live.thinking')).toBeNull();
   });
 });

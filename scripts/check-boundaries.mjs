@@ -1,5 +1,5 @@
 // Packages meet only through @orc/contracts; the daemon wires them together.
-// The web app may also use the framework-free @orc/graph-view.
+// The web app may also use the framework-free @orc/graph-view, and with the desktop app @orc/video.
 // Tests may also use @orc/platform and @orc/provider-fake.
 import { globSync, readFileSync } from 'node:fs';
 
@@ -8,7 +8,7 @@ for (const file of globSync('{packages,apps}/*/src/**/*.{ts,tsx}').map(f => f.re
   const [kind, name] = file.split('/');
   if (kind === 'apps' && name === 'daemon') continue;
   const isTest = /\.test\.tsx?$|__tests__|\/testing\//.test(file);
-  const allowed = new Set(['contracts', name, ...(name === 'web' ? ['graph-view'] : []), ...(isTest ? ['platform', 'provider-fake'] : [])]);
+  const allowed = new Set(['contracts', name, ...(name === 'web' ? ['graph-view', 'video'] : []), ...(name === 'desktop' ? ['video'] : []), ...(isTest ? ['platform', 'provider-fake'] : [])]);
   const text = readFileSync(file, 'utf8');
   for (const [, target] of text.matchAll(/from ['"]@orc\/([\w-]+)/g)) {
     if (!allowed.has(target)) errors.push(`${file} imports @orc/${target}`);

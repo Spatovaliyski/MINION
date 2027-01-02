@@ -3,8 +3,10 @@ import type { ErrorKind, TaskState } from './common.ts';
 /** The part of a task that decides what may happen next. */
 export interface TaskCore {
   state: TaskState;
-  /** Gate failures, merge failures and lead change requests. Reset by an owner answer. */
+  /** Gate failures and lead change requests. Reset by an owner answer. */
   correctivePasses: number;
+  /** Conflicts with the base branch that went back to its worker. Reset by an owner answer. */
+  conflicts: number;
   /** Failed turns in a row. Reset by any turn that ends ok. */
   errorCount: number;
   /** Turns in a row that ended ok without a result or a question. */
@@ -58,6 +60,7 @@ export type TaskEvent =
   | { t: 'report_accepted'; by: 'lead' | 'owner' }
   /** The merge commit is stored, the fast-forward comes next. */
   | { t: 'merge_recorded' }
+  /** With the newest base branch, when the work was handed in or when it was to be merged. Its worker resolves it. */
   | { t: 'merge_conflict' }
   /** Someone else moved the base branch: merge and check again. */
   | { t: 'base_moved' }
@@ -70,6 +73,10 @@ export type TaskEvent =
   | { t: 'checks_unavailable' }
   | { t: 'merged' }
   | { t: 'owner_answered' }
+  /** The Manager sends one that had stopped back to work. The caller checks that it may, see `MAX_LEAD_FREES`. */
+  | { t: 'lead_freed' }
+  /** The app itself made the commit of this task: it takes back the merge of another one. From `ready` straight to the checks. */
+  | { t: 'taken_back' }
   | { t: 'cancelled' };
 export type TaskEventType = TaskEvent['t'];
 

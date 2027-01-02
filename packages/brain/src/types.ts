@@ -12,9 +12,23 @@ export interface SymbolEntry {
   kind: SymbolKind;
   /** 1-based. */
   line: number;
-  /** The class, namespace or receiver it belongs to. */
+  /** The class, namespace, receiver or function it is in. */
   container?: string;
+  /** Its last line. Left out when it has only one. */
+  end?: number;
+  /** In one line and clipped. Left out when it says no more than the name. */
+  signature?: string;
+  /** The beginning of the comment above it. */
+  about?: string;
 }
+
+/**
+ * A name from another file, the index of its import in `imports`, and the lines that use it. The name
+ * is the one it has over there. `*`: everything that file exports. Without lines the name is only
+ * passed on, as in `export { a } from './b'`. An import of -1 was not written
+ * down: the language finds the name by itself. Short, because most entries have dozens of them.
+ */
+export type UseEntry = [name: string, from: number, ...lines: number[]];
 
 export interface HeadingEntry {
   text: string;
@@ -66,6 +80,9 @@ export interface FileEntry {
   headings: HeadingEntry[];
   /** As written in the file (normalised per language). Resolved later, because that depends on other files. */
   imports: string[];
+  uses: UseEntry[];
+  /** The beginning of the comment at the top of a file of code. */
+  about?: string;
   /** First paragraph; only for README files. */
   intro?: string;
   manifest?: Manifest;

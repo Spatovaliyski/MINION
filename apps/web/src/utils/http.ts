@@ -20,6 +20,13 @@ export interface RequestOptions {
   timeoutMs?: number;
 }
 
+export interface UploadOptions {
+  /** As in `RequestOptions`. */
+  signal?: AbortSignal;
+  /** From 0 to 1. */
+  onProgress?: (part: number) => void;
+}
+
 /** The input may be left out when the route has no required part. */
 type CallArgs<N extends RouteName> = {} extends RouteInput<N>
   ? [input?: RouteInput<N>, options?: RequestOptions]
@@ -76,6 +83,30 @@ export class HttpClient {
     throw new OrcError(response.status === 404 ? 'not_found' : 'internal', `Unexpected response (${response.status})`);
   }
 
+  /** A whole file. Not with fetch, which can't say how far it has come. */
+  protected sendFile<T>(path: string, file: Blob, type: string, { signal, onProgress }: UploadOptions = {}): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      const abort = () => request.abort();
+      request.open('POST', `${this.baseUrl}${path}`);
+      request.setRequestHeader('content-type', type);
+      request.upload.onprogress = ({ loaded, total }) => onProgress?.(total > 0 ? loaded / total : 0);
+      request.onerror = () => reject(new OrcError('offline', 'MINION cannot be reached'));
+      request.onabort = () => reject(new DOMException('The upload was cancelled', 'AbortError'));
+      request.onload = () => {
+        try {
+          resolve(this.read<T>(request.status, request.responseText));
+        } catch (error) {
+          reject(error as Error);
+        }
+      };
+      request.onloadend = () => signal?.removeEventListener('abort', abort);
+      signal?.addEventListener('abort', abort);
+      request.send(file);
+      if (signal?.aborted) abort();
+    });
+  }
+
   /** A route from the contracts, so method, path, input and response can't drift apart. */
   call<N extends RouteName>(name: N, ...[input, options]: CallArgs<N>): Promise<RouteResponse<N>> {
     const parts = (input ?? {}) as Parameters<typeof buildUrl<N>>[1] & { body?: unknown };
@@ -100,17 +131,22 @@ export class HttpClient {
       throw new OrcError('offline', 'MINION cannot be reached');
     }
 
+    return this.read<T>(response.status, text);
+  }
+
+  private read<T>(status: number, text: string): T {
+    const isOk = status >= 200 && status < 300;
     const data = parse(text);
-    if (response.ok && data !== undefined) return data as T;
+    if (isOk && data !== undefined) return data as T;
 
     const failed = errorBodySchema.safeParse(data);
-    if (!response.ok && failed.success) {
+    if (!isOk && failed.success) {
       const { code, message, details } = failed.data.error;
       throw new OrcError(code, message, details);
     }
     // The daemon always sends an error body, so a bare 5xx comes from a proxy that
     // found nothing behind it (Vite, Tailscale Serve, a tunnel).
-    if (response.status >= 500) throw new OrcError('offline', 'MINION cannot be reached');
-    throw new OrcError('internal', `Unexpected response (${response.status})`);
+    if (status >= 500) throw new OrcError('offline', 'MINION cannot be reached');
+    throw new OrcError('internal', `Unexpected response (${status})`);
   }
 }

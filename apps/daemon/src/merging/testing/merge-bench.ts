@@ -6,7 +6,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createGates, type Gates } from '@orc/gates';
 import { createCommittedFiles, createGit, taskBranch, worktreeDir, type Git } from '@orc/git';
-import { APP_SLUG, CONFIG_FILE, taskAddress, type EventType, type Id, type MachineLimits, type MergePolicy, type Ms, type Platform, type Sha, type Store, type StoredEvent, type TaskRecord, type TaskState } from '@orc/contracts';
+import { APP_SLUG, CONFIG_FILE, REVIEWER_ROLE, taskAddress, type EventType, type Id, type MachineLimits, type MergePolicy, type Ms, type Platform, type Sha, type Store, type StoredEvent, type TaskRecord, type TaskState } from '@orc/contracts';
 import { openStore } from '@orc/db';
 import type { Core } from '../../core.ts';
 import { describeError } from '../../log.ts';
@@ -127,6 +127,8 @@ export interface MergeBench extends MergingRun {
   events<K extends EventType>(type: K): StoredEvent<K>[];
   /** Everything that the app told this agent. */
   messages(recipient: 'lead' | `task:${string}`): string[];
+  /** What the reviewer was asked, who reads each change in place of the Manager. Nobody answers it here. */
+  asked(): string[];
   addProject(id: Id, files?: Record<string, string>): Promise<string>;
   /** Stops everything and starts again on the same data. */
   reopen(options?: RunOptions): Promise<void>;
@@ -158,6 +160,9 @@ export const createProjectRow = (store: Store, id: Id, rootPath: string, policy:
     w.createProject({ id, name: id, rootPath, baseBranch: 'main', mergePolicy: policy, config: { found: false, gates: [], hash: null, error: null }, createdAt: Date.now() });
     w.saveRole(id, 'backend', { title: 'Backend', access: 'write', instructions: '', bindings: [] });
   });
+
+const toldTo = (bench: Pick<MergeBench, 'events'>, recipient: string): string[] =>
+  bench.events('message.created').map(event => event.payload.message).filter(message => message.recipient === recipient).map(({ body }) => body);
 
 export const startMergeBench = async (files: Record<string, string> = FILES, options: RunOptions & { policy?: MergePolicy; idle?: boolean } = {}): Promise<MergeBench> => {
   const dir = mkdtempSync(path.join(tmpdir(), 'orc-merge-'));
@@ -253,7 +258,8 @@ export const startMergeBench = async (files: Record<string, string> = FILES, opt
     onBase: async (file: string) => bench.git.readFileAt(repo, await bench.git.head(repo, 'main'), file),
     policy: (mergePolicy: MergePolicy) => bench.store.tx(w => w.updateProject(PROJECT, { mergePolicy })),
     events: <K extends EventType>(type: K) => bench.store.read.events(0, 100_000).filter(event => event.type === type) as StoredEvent<K>[],
-    messages: (recipient: string) => bench.events('message.created').map(event => event.payload.message).filter(message => message.recipient === recipient).map(({ body }) => body),
+    messages: recipient => toldTo(bench, recipient),
+    asked: () => toldTo(bench, `role:${REVIEWER_ROLE}`),
     addProject: async (id: Id, content = files) => {
       const root = path.join(dir, id);
       await makeSameRepo(platform, root, content);

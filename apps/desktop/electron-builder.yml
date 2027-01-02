@@ -1,7 +1,7 @@
 appId: app.minion.desktop
 productName: MINION
 electronVersion: 45.8.2
-# The only native library ships as a ready-made file, staged by scripts/build.mjs.
+# The native libraries ship as ready-made files, staged by scripts/build.mjs.
 npmRebuild: false
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 # Where the app looks for new versions, and what makes electron-builder write the latest*.yml files

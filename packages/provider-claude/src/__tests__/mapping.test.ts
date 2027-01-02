@@ -46,6 +46,16 @@ describe('what was read', () => {
     expect(read('/work/.claude/skills/code-style/SKILL.md', { type: 'text', file: {} })).toEqual({ ...end, skills: ['code-style'] });
   });
 
+  it('names the picture of a page that an agent looked at', () => {
+    const name = 'mcp__orc__look_at_page';
+    const [start, seen] = translate([
+      { type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 'c1', name, input: { address: 'localhost:5173' } }] } },
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: [{ type: 'text', text: '{}' }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'BBBB' } }] }] } },
+    ]).events.filter(({ type }) => type === 'tool');
+    expect(start).toMatchObject({ name, summary: 'localhost:5173' });
+    expect(seen).toMatchObject({ name, ok: true, picture: { data: 'BBBB' } });
+  });
+
   it('says nothing about other files, other tools and reads that failed', () => {
     expect(read('/work/a.ts', { type: 'text', file: { base64: 'AAAA' } })).toEqual(end);
     expect(read('/work/a.png', undefined)).toEqual(end);
@@ -184,12 +194,54 @@ describe('the tokens of a turn', () => {
   });
 });
 
+describe('what the agent does besides its steps', () => {
+  const options = { request: { cwd: '/work', account: { id: 'a', provider: 'claude' as const, auth: 'subscription' as const, homeDir: '/home' } }, mergeQuota: <T,>(window: T) => window, redact: (value: string) => value.replaceAll('hush', '[removed]'), now: () => 5000 };
+  const start = () => {
+    const translator = new Translator(options);
+    return (message: object) => [...translator.accept({ parent_tool_use_id: null, session_id: 's', ...message } as unknown as SDKMessage)].flatMap(event => (event.type === 'activity' ? [event.activity] : []));
+  };
+  const block = (content_block: object) => ({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block } });
+  const input = (partial_json: string) => ({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } } });
+
+  it('names the file it writes as soon as that is known, in pieces and without secrets', () => {
+    const accept = start();
+    expect(accept(block({ type: 'tool_use', name: 'Write' }))).toEqual([{ kind: 'writing', file: null }]);
+    expect(accept(input('{"file_path": "/work/src/hu'))).toEqual([]);
+    expect(accept(input('sh.ts", "content": "'))).toEqual([{ kind: 'writing', file: 'src/[removed].ts' }]);
+    expect(accept(input('{\\"file_path\\": \\"other\\"'))).toEqual([]);
+    expect(accept(block({ type: 'tool_use', name: 'Bash' }))).toEqual([]);
+  });
+
+  it('says why the program tries again, and that it sums the conversation up', () => {
+    const accept = start();
+    const retry = (error: string, error_status: number | null) => accept({ type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 2000, error_status, error });
+    expect(retry('overloaded', 529)).toEqual([{ kind: 'retrying', why: 'overloaded', until: 7000 }]);
+    expect(retry('unknown', null)).toEqual([{ kind: 'retrying', why: 'network', until: 7000 }]);
+    expect(accept({ type: 'system', subtype: 'status', status: 'compacting' })).toEqual([{ kind: 'compacting' }]);
+    expect(accept({ type: 'system', subtype: 'status', status: null })).toEqual([]);
+  });
+
+  it('keeps what a command printed and why a step failed, but not what was read', () => {
+    const translator = new Translator(options);
+    const accept = (message: object) => [...translator.accept({ parent_tool_use_id: null, session_id: 's', ...message } as unknown as SDKMessage)];
+    const outputOf = (name: string, content: unknown, is_error = false) => {
+      accept({ type: 'assistant', message: { id: 'm', content: [{ type: 'tool_use', id: name, name, input: {} }] } });
+      const [end] = accept({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: name, content, is_error }] } });
+      return end?.type === 'tool' ? end.output : null;
+    };
+    expect(outputOf('Bash', [{ type: 'text', text: 'hush 3 passed' }])).toBe('[removed] 3 passed');
+    expect(outputOf('Read', 'The whole file')).toBeUndefined();
+    expect(outputOf('Edit', 'No such text', true)).toBe('No such text');
+  });
+});
+
 describe('signs of life', () => {
   it('come at most once per second, and only for what says nothing else', () => {
     let now = 5000;
     const translator = new Translator({ request: { cwd: '/work', account: { id: 'a', provider: 'claude', auth: 'subscription', homeDir: '/home' } }, mergeQuota: window => window, redact: value => value, now: () => now });
     const accept = (message: object) => [...translator.accept({ parent_tool_use_id: null, session_id: 's', ...message } as unknown as SDKMessage)].map(({ type }) => type);
     const thinking = { type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'hm' } } };
+    expect(accept(thinking)).toEqual(['activity']);
     expect(accept(thinking)).toEqual(['alive']);
     expect(accept(thinking)).toEqual([]);
     now += 999;
@@ -360,12 +412,12 @@ describe('small things', () => {
 
   it('names the shell of a command only when the text is all there is to it', () => {
     const plain = { command: 'pnpm test', description: 'Run the tests', timeout: 1000, run_in_background: true };
-    expect(approvalDetail('Bash', plain, '/work')).toEqual({ kind: 'command', command: 'pnpm test', cwd: '/work', shell: 'bash' });
+    expect(approvalDetail('Bash', plain, '/work')).toEqual({ kind: 'command', command: 'pnpm test', cwd: '/work', shell: 'bash', says: 'Run the tests' });
     expect(approvalDetail('PowerShell', { command: 'pnpm test' }, '/work')).toMatchObject({ shell: 'powershell' });
     for (const more of [{ dangerouslyDisableSandbox: true }, { dangerouslyDisableSandbox: false }, { allowed_domains: ['example.com'] }, { something_new: 1 }]) {
-      expect(approvalDetail('Bash', { ...plain, ...more }, '/work')).toStrictEqual({ kind: 'command', command: 'pnpm test', cwd: '/work' });
+      expect(approvalDetail('Bash', { ...plain, ...more }, '/work')).toStrictEqual({ kind: 'command', command: 'pnpm test', cwd: '/work', says: 'Run the tests' });
     }
-    expect(approvalDetail('Bash', plain, null)).toStrictEqual({ kind: 'command', command: 'pnpm test', cwd: null });
+    expect(approvalDetail('Bash', plain, null)).toStrictEqual({ kind: 'command', command: 'pnpm test', cwd: null, says: 'Run the tests' });
   });
 
   it('compares versions by number', () => {

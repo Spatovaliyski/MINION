@@ -18,6 +18,10 @@ export const useTaskActions: () => {
   create: (projectId: Id, task: TasksService.NewTask) => Promise<boolean>;
   /** Replaces what the task waits for. */
   setDependencies: (taskId: Id, dependsOn: Id[]) => Promise<boolean>;
+  /** Into the backlog or out of it. */
+  setBacklog: (taskId: Id, backlog: boolean) => Promise<boolean>;
+  /** Off the board, or back on it. Without `taskIds` all that are over. Resolves with how many, or null when it failed. */
+  clear: (projectId: Id, cleared: boolean, taskIds?: Id[]) => Promise<number | null>;
 } = () => {
   const { busy, run } = useAction();
   const [service] = React.useState(() => new TasksService());
@@ -40,5 +44,7 @@ export const useTaskActions: () => {
     },
     create: async (projectId, task) => (await run(() => service.create(projectId, task))) !== null,
     setDependencies: async (taskId, dependsOn) => (await run(() => service.setDependencies(taskId, dependsOn))) !== null,
+    setBacklog: async (taskId, backlog) => (await run(() => service.setBacklog(taskId, backlog))) !== null,
+    clear: async (projectId, cleared, taskIds) => (await run(() => service.clear(projectId, cleared, taskIds)))?.value ?? null,
   };
 };

@@ -1,0 +1,9 @@
+@use 'styles/variables' as *;
+
+.place {
+  flex: 1;
+  min-height: $browser-min-height;
+  // Inside the round corner of the panel: what the app draws here has square ones, and `freeRect` takes a cut-off corner for covered.
+  margin: 0 $space-xs $space-xs;
+  background: $color-surface-tile;
+}

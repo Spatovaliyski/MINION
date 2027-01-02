@@ -2,7 +2,7 @@ import { fireEvent, screen } from '@testing-library/react';
 import { openApp, settle } from '../../../../../testing/app';
 import { installDesktop, installNotification } from '../../../../../testing/notifications';
 
-const general = { workerSlots: null, leadSlots: 2, sessionAffinityMinutes: 30, keepAwake: true, diskLimitGb: 20 };
+const general = { workerSlots: null, leadSlots: 2, sessionAffinityMinutes: 30, keepAwake: true, diskLimitGb: 20, commandMinutes: 60 };
 const SETTINGS = { 'GET /api/settings': { general, machine: { programs: { git: null, claude: null, codex: null, tailscale: null }, allowedHosts: [], worktreesDir: null, phoneAccess: false } } };
 
 const toggle = () => screen.getByRole<HTMLInputElement>('switch', { name: 'notices.setting.label' });

@@ -5,16 +5,17 @@ import { usePictures } from 'hooks/usePictures';
 import { useSendMessage } from 'hooks/useSendMessage';
 import * as React from 'react';
 import { SessionsService } from 'services/Sessions';
-import { attachedPictures, readPicture, uploadOf, type ChosenPicture } from 'utils/pictures';
+import { attachedOf, attachedPictures, dataUrlOf, isPreparing, keptOf, readPicture, type ChosenPicture } from 'utils/pictures';
+import { randomKey } from 'utils/randomKey';
 
 const editKey = ({ id }: MessageView) => `edit/${id}`;
 
 /** One that another page took off can't be kept any more. */
 const stillThere = (pictures: readonly ChosenPicture[], message: MessageView) =>
-  pictures.filter(({ id, isStored }) => !isStored || message.pictures?.some(picture => picture.id === id));
+  pictures.filter(({ id, isStored }) => !isStored || message.pictures?.some(picture => picture.id === id || picture.video?.id === id));
 
 const isSame = (message: MessageView, text: string, pictures: readonly ChosenPicture[]) =>
-  text === message.body && pictures.length === (message.pictures?.length ?? 0) && pictures.every(({ isStored }) => isStored);
+  text === message.body && pictures.length === attachedPictures(message.pictures).length && pictures.every(({ isStored }) => isStored);
 
 /**
  * Whether the owner is changing this message, null when not. `taken`: the agent has read it, so what
@@ -40,7 +41,11 @@ export function useEditState(message: MessageView) {
   return {
     state,
     start: () => set('open', message.body, attachedPictures(message.pictures)),
-    close: () => set(null, '', []),
+    /** `isSent`: what was attached is part of a message now. */
+    close: (isSent = false) => {
+      drafts.setPictures(key, [], isSent);
+      set(null, '', []);
+    },
   };
 }
 
@@ -55,6 +60,8 @@ export const useMessageEdit: (message: MessageView) => {
   target: ReturnType<typeof usePictures>['target'];
   /** Neither text nor pictures are left. */
   isEmpty: boolean;
+  /** A video isn't ready to be sent yet. */
+  isPreparing: boolean;
   busy: boolean;
   /** Ends the edit, unless it failed or the agent was faster. */
   save: () => Promise<void>;
@@ -71,7 +78,7 @@ export const useMessageEdit: (message: MessageView) => {
   const drafts = useDraftStore();
   const { close } = useEditState(message);
   const { text, setDraft } = useDraft(key);
-  const { pictures: attached, add, remove, target } = usePictures(key);
+  const { pictures: attached, add, remove, target } = usePictures(key, projectId);
   const isBoxEmpty = () => drafts.text(box) === '' && drafts.pictures(box).length === 0;
   const canMove = React.useSyncExternalStore(drafts.subscribe, isBoxEmpty);
   const { busy, run } = useAction();
@@ -85,6 +92,11 @@ export const useMessageEdit: (message: MessageView) => {
       Promise.all(
         pictures.map(async picture => {
           if (!picture.isStored) return picture;
+          if (picture.video) {
+            const sheets = await Promise.all(picture.video.sheets.map(async ({ moments, pictureId }) => ({ url: await dataUrlOf(await service.picture(pictureId!)), moments })));
+            // The daemon has the file and knows more about it already, so what is said here is not looked at.
+            return { id: randomKey(), url: sheets[0]!.url, bytes: picture.bytes, video: { ...picture.video, facts: { width: 1, height: 1, everyMs: 0 }, sheets } };
+          }
           const file = await readPicture(await service.picture(picture.id));
           if (typeof file === 'string') throw new OrcError('not_found', 'The picture can not be read');
           return file;
@@ -94,8 +106,7 @@ export const useMessageEdit: (message: MessageView) => {
 
   const save = async () => {
     if (isSame(message, text, pictures)) return close();
-    const added = pictures.filter(({ isStored }) => !isStored).map(uploadOf);
-    const change = { body: text, keepPictures: pictures.filter(({ isStored }) => isStored).map(({ id }) => id), ...(added.length > 0 && { pictures: added }) };
+    const change = { body: text, keepPictures: keptOf(pictures), ...attachedOf(pictures) };
     const saved = await run(
       () =>
         service.edit(projectId, message.id, change).then(
@@ -107,14 +118,14 @@ export const useMessageEdit: (message: MessageView) => {
         ),
       { conflict: 'session.edit.conflict' },
     );
-    if (saved?.value) close();
+    if (saved?.value) close(true);
     // The event that says so may still be on its way.
     else if (saved) drafts.setEdit(key, 'refused');
   };
 
   const sendAsNew = async () => {
     const files = await loadPictures();
-    if (files && (await send(text, 'queue', files.value.map(uploadOf)))) close();
+    if (files && (await send(text, 'queue', attachedOf(files.value)))) close(true);
   };
 
   const moveToBox = async () => {
@@ -134,6 +145,7 @@ export const useMessageEdit: (message: MessageView) => {
     removePicture: id => remove({ id }),
     target,
     isEmpty: text.trim() === '' && pictures.length === 0,
+    isPreparing: isPreparing(pictures),
     busy: busy || sending,
     save,
     sendAsNew,

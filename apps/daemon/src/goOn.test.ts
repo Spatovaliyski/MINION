@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DIRECT_ROLE, LEAD_ROLE, roleAddress, type Id } from '@orc/contracts';
+import { DIRECT_ROLE, LEAD_QUIET_MS, LEAD_ROLE, roleAddress, type Id } from '@orc/contracts';
 import type { FakeScript, FakeStep } from '@orc/provider-fake';
 import { newKey } from './testing/bench.ts';
 import { CLAUDE, CODEX, idle, say, startTeam, submit, worker, type TeamBench, type TeamOptions } from './testing/team-bench.ts';
@@ -280,5 +280,62 @@ describe('a chat that can not go on', () => {
     await write('backend', 'Which colour?');
     await endedTurns(4);
     expect(requests().at(-1)!.prompt).toContain('The door is blue');
+  });
+});
+
+describe('a message after a quiet hour', () => {
+  const grow = (used: number | null) => bench.app.store.tx(w => w.updateSession(open(LEAD_ROLE)!.id, { context: used === null ? null : { used, window: 200_000 } }));
+  const talked = async (): Promise<Id> => {
+    await write(LEAD_ROLE, 'Remember the door');
+    await endedTurns(1);
+    grow(90_000);
+    return open(LEAD_ROLE)!.id;
+  };
+  const isNew = async (before: Id): Promise<boolean> => {
+    const ended = bench.events('turn.ended').length;
+    await write(LEAD_ROLE, 'And its colour?');
+    await endedTurns(ended + 1);
+    return open(LEAD_ROLE)!.id !== before;
+  };
+
+  it('starts a new chat with the Manager from a summary, and the earlier one can be gone back to', async () => {
+    await start([chatty(say('Noted'))]);
+    const before = await talked();
+    bench.pass(LEAD_QUIET_MS + 1);
+    expect(await isNew(before)).toBe(true);
+    const request = requests().at(-1)!;
+    expect(request.resumeRef).toBeUndefined();
+    expect(request.prompt).toMatch(/Remember the door[^]*And its colour\?/);
+    expect(openChats(LEAD_ROLE)).toMatchObject([{ title: 'And its colour?' }]);
+    // The owner sees why, and the agent isn't told.
+    const { items } = await bench.browser.call('timeline', { params: { id: open(LEAD_ROLE)!.id } });
+    expect(items.filter(item => item.kind === 'message' && item.message.sender === 'system' && item.message.recipient === 'owner')).toHaveLength(1);
+    expect(request.prompt).not.toContain('This is a new chat');
+    expect(await continuation(before)).toMatchObject({ problem: null });
+  });
+
+  it('goes on in the same chat when it was no hour, when the chat is short, and when something is open', async () => {
+    await start([{ ...chatty(say('Noted')), match: { role: 'lead' } }, worker(...idle)]);
+    const before = await talked();
+    expect(await isNew(before)).toBe(false);
+    grow(20_000);
+    bench.pass(LEAD_QUIET_MS + 1);
+    expect(await isNew(before)).toBe(false);
+    grow(90_000);
+    await bench.addTask();
+    bench.pass(LEAD_QUIET_MS + 1);
+    expect(await isNew(before)).toBe(false);
+  });
+
+  it('leaves the chats with other roles alone', async () => {
+    await start([chatty(say('Noted'))]);
+    await write('backend', 'Remember the door');
+    await endedTurns(1);
+    const before = open('backend')!.id;
+    bench.app.store.tx(w => w.updateSession(before, { context: { used: 90_000, window: 200_000 } }));
+    bench.pass(LEAD_QUIET_MS + 1);
+    await write('backend', 'And its colour?');
+    await endedTurns(2);
+    expect(open('backend')!.id).toBe(before);
   });
 });

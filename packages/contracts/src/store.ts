@@ -26,6 +26,8 @@ import type {
 import type { DeviceKind } from './access.ts';
 import type { BrainStatus } from './brain.ts';
 import type { Note } from './memory.ts';
+import type { Away, MergeYes } from './away.ts';
+import type { BranchFacts, TaskConflict } from './branch.ts';
 import type { ApprovalDetail, LeadPart } from './approval.ts';
 import type { CommandRule, RememberedCommand } from './commands.ts';
 import type { EventMap, EventType, StoredEvent } from './events.ts';
@@ -49,6 +51,7 @@ import type { ProcOwner, ProcRef } from './platform.ts';
 import type { QuotaReading } from './quota.ts';
 import type { ModelInfo, ReportedSetup, TurnSetup } from './models.ts';
 import type { PictureView } from './pictures.ts';
+import type { VideoType } from './videos.ts';
 import type { PushChoice, PushFailure } from './push.ts';
 import type { Role, RoleInput } from './roles.ts';
 import type { SchedulerInput, WaitReason } from './scheduler.ts';
@@ -88,6 +91,8 @@ export interface ProjectRecord {
   pushPolicy: PushPolicy;
   /** False: the owner reviews the results, whatever the policy says. For every task without a choice of its own. */
   leadReviews: boolean;
+  /** Changes to lockfiles, package.json and test settings can land after a fresh review. False: only the owner can let them. */
+  freshReview: boolean;
   approvalMode: ApprovalMode;
   /** See `ProjectView.agentTodos`. */
   agentTodos: boolean;
@@ -154,7 +159,13 @@ export interface TaskRecord extends TaskCore {
   title: string;
   brief: string;
   acceptance: string;
+  /** See `TaskView.stateSince`. */
+  stateSince: Ms;
   priority: number;
+  /** Parked: nothing starts it until the owner or the Manager takes it out. Only a task that is `ready` goes in. */
+  backlog: boolean;
+  /** Since when the owner has an ended task off the board. Nothing else about it changes. */
+  clearedAt: Ms | null;
   /** Chosen by the Manager or the owner. Counts only where the role says AUTO_MODEL, see `modelFor`. */
   model: string | null;
   /** As `model`, for roles with AUTO_EFFORT, see `effortFor`. */
@@ -202,6 +213,16 @@ export interface TaskRecord extends TaskCore {
    * merge policy `lead` that of the Manager is enough, otherwise it is the owner's. See `mergeApprover`.
    */
   makers: Id[];
+  /** Who agreed to its latest merge. Null before, and for one from before this was kept. */
+  mergeYes: MergeYes | null;
+  /** The merged task that this one takes back. At most one that isn't cancelled for each. */
+  takesBack: Id | null;
+  /** Null while the task has no commit, and until they are counted. */
+  facts: BranchFacts | null;
+  /** Its latest conflict with the base branch. Stays when it is resolved. */
+  conflict: TaskConflict | null;
+  /** This commit of the base branch is being merged into its folder right now. After a crash, whatever that left is undone first. */
+  bringing: Sha | null;
   createdAt: Ms;
   updatedAt: Ms;
 }
@@ -251,8 +272,14 @@ export interface TurnRecord {
   /** The helper it ran on. What it used is then what that one says. Null: here. */
   machineId: Id | null;
   startedAt: Ms;
+  /** When its agent first said or did something. Null when it never did, and for one from before this was kept. */
+  firstOutputAt: Ms | null;
+  /** How often it called each tool of MINION, and how much text it got back: that is what its conversation carries from then on. */
+  toolUse: ToolUse;
   endedAt: Ms | null;
 }
+
+export type ToolUse = Record<string, { calls: number; chars: number }>;
 
 export interface MessageRecord extends MessageView {
   /** Unique over all messages. System messages use one made from their cause, such as `gate:<runId>`. */
@@ -503,7 +530,7 @@ export interface Inbox {
 export type NewProject = Pick<ProjectRecord, 'id' | 'name' | 'rootPath' | 'baseBranch' | 'config' | 'createdAt'> &
   Partial<Pick<ProjectRecord, 'mergePolicy' | 'maxTurnsPerHour'>>;
 export type ProjectPatch = Partial<
-  Pick<ProjectRecord, 'name' | 'baseBranch' | 'mode' | 'mergePolicy' | 'pushPolicy' | 'leadReviews' | 'approvalMode' | 'agentTodos' | 'maxTurnsPerHour' | 'leadPausedReason' | 'leadNotBefore' | 'config' | 'rules' | 'copyFiles' | 'helperGates'>
+  Pick<ProjectRecord, 'name' | 'baseBranch' | 'mode' | 'mergePolicy' | 'pushPolicy' | 'leadReviews' | 'freshReview' | 'approvalMode' | 'agentTodos' | 'maxTurnsPerHour' | 'leadPausedReason' | 'leadNotBefore' | 'config' | 'rules' | 'copyFiles' | 'helperGates'>
 >;
 
 export type NewAccount = Pick<AccountRecord, 'id' | 'alias' | 'provider' | 'auth' | 'homeDir' | 'sandbox' | 'createdAt'> &
@@ -511,7 +538,7 @@ export type NewAccount = Pick<AccountRecord, 'id' | 'alias' | 'provider' | 'auth
 export type AccountPatch = Partial<Omit<AccountRecord, 'id' | 'provider' | 'auth' | 'homeDir' | 'createdAt' | 'removedAt'>>;
 
 export type NewTask = Pick<TaskRecord, 'id' | 'projectId' | 'role' | 'title' | 'brief' | 'acceptance' | 'createdAt'> &
-  Partial<Pick<TaskRecord, 'kind' | 'priority' | 'dependsOn' | 'model' | 'effort' | 'planAfter' | 'leadReviews'>> & {
+  Partial<Pick<TaskRecord, 'kind' | 'priority' | 'dependsOn' | 'model' | 'effort' | 'planAfter' | 'leadReviews' | 'takesBack' | 'backlog'>> & {
     /** Left out: the owner. Only counted for `isGoalOver`, not kept with the task. */
     createdBy?: 'owner' | 'lead';
     /** Stored with the task. Their files are written before. */
@@ -529,6 +556,8 @@ export type TaskPatch = Partial<
     | 'brief'
     | 'acceptance'
     | 'priority'
+    | 'backlog'
+    | 'clearedAt'
     | 'notBefore'
     | 'branch'
     | 'worktree'
@@ -548,6 +577,10 @@ export type TaskPatch = Partial<
     | 'machineId'
     | 'runEpoch'
     | 'fromHelper'
+    | 'mergeYes'
+    | 'facts'
+    | 'conflict'
+    | 'bringing'
   >
 >;
 
@@ -556,7 +589,7 @@ export type SessionPatch = Partial<
   Pick<SessionRecord, 'title' | 'accountId' | 'providerRef' | 'tokenHash' | 'handoff' | 'costTotalUsd' | 'context' | 'skills' | 'todo' | 'endedAt' | 'archivedAt'>
 >;
 
-export type NewMessage = Omit<MessageRecord, 'deliveredTurn' | 'attempts'>;
+export type NewMessage = Omit<MessageRecord, 'deliveredTurn' | 'attempts' | 'passed' | 'pictures'> & { pictures?: PictureView[] };
 export type NewQuestion = Omit<QuestionRecord, 'answer' | 'answeredAt' | 'askedRole' | 'context' | 'multiple'> & Partial<Pick<QuestionRecord, 'askedRole' | 'context' | 'multiple'>>;
 export type NewHold = Omit<HoldRecord, 'releasedAt'>;
 export type NewApproval = Omit<ApprovalRecord, 'status' | 'decidedAt' | 'unanswered'>;
@@ -624,7 +657,7 @@ export interface EmitInput<K extends EventType> {
 // Repositories ------------------------------------------------------------
 
 /** A picture as it is stored. Its file is named after its id. */
-export interface PictureRecord extends PictureView {
+export interface PictureRecord extends Omit<PictureView, 'video'> {
   projectId: Id;
   /** What it was attached to: one of the two. */
   messageId: Id | null;
@@ -633,6 +666,20 @@ export interface PictureRecord extends PictureView {
   givenSession: Id | null;
   /** Turns it was part of that the provider refused because of a picture. */
   failures: number;
+  /** It is a sheet of this video, with these moments of it in milliseconds. */
+  videoId: Id | null;
+  moments: number[] | null;
+}
+
+/** The file of a video that the owner attached. It is named after its id. It stays for as long as a message or a task has a sheet of it. */
+export interface VideoRecord {
+  id: Id;
+  projectId: Id;
+  type: VideoType;
+  bytes: number;
+  createdAt: Ms;
+  /** What the page found out about it. Null until it is sent with a message or a task. */
+  facts: { durationMs: number; width: number; height: number; everyMs: number } | null;
 }
 
 /** The copy of a picture that an agent looked at. Its file is named after its id, among those of the others. */
@@ -662,7 +709,7 @@ export interface Reader {
 
   /** Bindings by rank. */
   role(projectId: Id, name: string): Role | null;
-  /** The team, so without DIRECT_ROLE. */
+  /** The team, so without OWN_ROLES. */
   roles(projectId: Id): Role[];
 
   task(id: Id): TaskRecord | null;
@@ -696,6 +743,7 @@ export interface Reader {
   turn(id: Id): TurnRecord | null;
   runningTurns(filter?: { accountId?: Id; projectId?: Id }): TurnRecord[];
   runningTurn(sessionId: Id): TurnRecord | null;
+  toolOutput(turnId: Id, callId: string): { text: string; isCut: boolean } | null;
   lastTurn(sessionId: Id): TurnRecord | null;
   /** Lead turns since the last owner message, task state change or `lead.resumed` event, for the loop limit. Without those of `roleAnswersInARow`. */
   leadTurnsInARow(projectId: Id): number;
@@ -715,6 +763,8 @@ export interface Reader {
 
   message(id: Id): MessageRecord | null;
   messageByKey(idempotencyKey: string): MessageRecord | null;
+  /** What this turn was given to read. */
+  turnMessages(turnId: Id): MessageRecord[];
   /** Undelivered messages for one agent. */
   pendingMessages(projectId: Id, recipient: AgentAddress): MessageRecord[];
   /** Every agent that has something waiting. */
@@ -724,6 +774,13 @@ export interface Reader {
   picture(id: Id): PictureRecord | null;
   /** Those of these messages and tasks, in the order in which they were attached. */
   pictures(ownerIds: readonly Id[]): PictureRecord[];
+  /** Null also for one of a removed project. */
+  video(id: Id): VideoRecord | null;
+  /** The sheets of its overview, in order, as they came with its first message or task. */
+  videoSheets(id: Id): PictureRecord[];
+  /** Those that this session was given, with its task or with a message. */
+  sessionVideos(sessionId: Id): VideoRecord[];
+  videoIds(): Id[];
   /** Null also for one of a removed project. */
   seenPicture(id: Id): SeenPictureRecord | null;
   /** Every one that is stored, seen ones too, to know which files can go. */
@@ -744,6 +801,8 @@ export interface Reader {
   expiredHolds(now: Ms): HoldRecord[];
 
   approval(id: Id): ApprovalRecord | null;
+  /** What was decided and merged in a project since then, without what the owner decided about requests. */
+  away(projectId: Id, since: Ms): Away;
   pendingApprovals(filter: { projectId?: Id; turnId?: Id; taskId?: Id }): ApprovalRecord[];
   /** An allowed merge approval for exactly this commit. */
   mergeApproval(taskId: Id, headSha: Sha): ApprovalRecord | null;
@@ -898,6 +957,10 @@ export interface Writer extends Reader {
   startTurn(turn: { id: Id; sessionId: Id; prompt: string; setup?: TurnSetup; startedAt: Ms; messageIds: Id[]; /** Left out: here. */ machineId?: Id }): void;
   /** What the provider really uses for this turn. False when that was known. */
   reportSetup(turnId: Id, reported: ReportedSetup): boolean;
+  /** Its first output. Later ones change nothing. */
+  turnAnswered(id: Id, at: Ms): void;
+  /** A call of one of MINION's tools, and how long its answer was. */
+  countToolUse(id: Id, tool: string, chars: number): void;
   /** Any outcome but `ok` returns the turn's messages to the inbox. Returns their ids. */
   endTurn(id: Id, end: { outcome: TurnOutcome; errorKind?: ErrorKind; reason?: string; costUsd?: number; usage?: TokenUse; at: Ms }): Id[];
 
@@ -921,6 +984,14 @@ export interface Writer extends Reader {
   /** A turn with them was refused because of a picture. */
   picturesFailed(ids: readonly Id[]): void;
 
+  /** Its file is there. */
+  saveVideo(video: Omit<VideoRecord, 'facts'>): void;
+  /** Only the first time. */
+  describeVideo(id: Id, facts: NonNullable<VideoRecord['facts']>): void;
+  /** Forgets those that no message and no task has a sheet of, and that came before `before`. */
+  dropVideos(before: Ms): void;
+  /** Only when no message and no task has a sheet of it. */
+  discardVideo(id: Id): void;
   saveSeenPicture(picture: SeenPictureRecord): void;
   /** Forgets those from before `before`, and then the oldest ones until the rest has `maxBytes` at most. */
   dropSeenPictures(limits: { before: Ms; maxBytes: number }): void;
@@ -962,7 +1033,17 @@ export interface Writer extends Reader {
 
   /** `rule_broken` when the project, or the notes for all projects, already have MAX_NOTES, or too many that wait for the owner. */
   createNote(note: Note): void;
-  updateNote(id: Id, patch: { text?: string; pinned?: boolean; approved?: true }, at: Ms): void;
+  /** Also brings a retired one back, and with a new text it is no longer outdated. */
+  updateNote(id: Id, patch: { text?: string; author?: Note['author']; files?: string[]; pinned?: boolean; approved?: true }, at: Ms): void;
+  /** Gives a waiting message to a turn that runs. `conflict` when another turn has it, or this one is over. */
+  passMessage(id: Id, turnId: Id): void;
+  /** What became of it. `refused`: it waits again, as if nobody had tried. Changes nothing when it isn't with this turn any more: false. */
+  messagePassed(id: Id, turnId: Id, became: 'read' | 'refused'): boolean;
+  saveToolOutput(output: { turnId: Id; callId: string; text: string; isCut: boolean; at: Ms }): void;
+  pruneToolOutputs(before: Ms): void;
+
+  /** What happens to notes without anybody changing them. */
+  markNotes(ids: readonly Id[], mark: { usedAt: Ms } | { retiredAt: Ms } | { isOutdated: true }): void;
   deleteNote(id: Id): void;
 
   saveBrainStatus(projectId: Id, status: BrainStatus): void;

@@ -13,7 +13,7 @@ To see a change running, use the demo: `pnpm start --demo --print --port <a free
 
 ## Packages and who changes them
 
-Packages meet only through `@orc/contracts`, and the daemon wires them together. The web app may also use `@orc/graph-view`, tests also `@orc/platform` and `@orc/provider-fake`. Only `packages/platform` reads `process.platform`.
+Packages meet only through `@orc/contracts`, and the daemon wires them together. The web app may also use `@orc/graph-view`, the web and desktop apps `@orc/video`, tests also `@orc/platform` and `@orc/provider-fake`. Only `packages/platform` reads `process.platform`.
 
 | Folder | What it holds | Role |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Packages meet only through `@orc/contracts`, and the daemon wires them together.
 | `packages/db`, `git`, `gates`, `platform` | SQLite and migrations; Git; checks; processes and folders | Developer |
 | `packages/provider-claude`, `provider-codex` | The real agents | Developer |
 | `packages/provider-fake` | The simulated agents of tests and the demo | Developer, Tester |
-| `packages/brain`, `mcp`, `graph-view` | Project index, tools for agents, graph | Developer |
+| `packages/brain`, `mcp`, `graph-view`, `video` | Project index, tools for agents, graph, looking through videos | Developer |
 | `docs` | Plan, notes, design notes | Whoever changes what they describe |
 | `**/*.test.ts(x)`, `**/testing` | Tests and their helpers | Developer with the change, Tester for the rest |
 

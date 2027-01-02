@@ -3,7 +3,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { APP_NAME, isMcpRequest, MCP_PATH, MCP_SERVER_NAME, OrcError, type Caller, type TeamService } from '@orc/contracts';
 import type { FastifyBaseLogger, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { listTools, runTool } from './tools.ts';
+import { answerTool, listTools } from './tools.ts';
 
 export interface McpRouteOptions {
   team: TeamService;
@@ -36,8 +36,8 @@ const serverFor = (team: TeamService, caller: Caller, timeoutMs: number, log: Fa
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listTools(team, caller) }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, { requestId }): Promise<CallToolResult> => {
     try {
-      const text = await runTool({ team, caller, name: params.name, args: params.arguments, requestId, timeoutMs });
-      return { content: [{ type: 'text', text }] };
+      const { text, pictures } = await answerTool({ team, caller, name: params.name, args: params.arguments, requestId, timeoutMs });
+      return { content: [{ type: 'text', text }, ...pictures.map(data => ({ type: 'image' as const, data, mimeType: 'image/jpeg' }))] };
     } catch (error) {
       // A tool result, not a protocol error, so that the agent reads it and can correct itself.
       if (error instanceof OrcError) {

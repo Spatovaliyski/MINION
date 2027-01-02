@@ -45,6 +45,8 @@ export interface Session {
   root: string;
   /** The same for all worktrees of a repository. */
   repoKey: string;
+  /** What Git keeps about this working tree alone, such as its index. */
+  gitDir: string;
   /** False for the folder that contains the repository itself, which is the owner's. */
   linked: boolean;
   run: Run;
@@ -223,7 +225,7 @@ export const createRunner = ({ platform, gitPath, identity }: RunnerOptions) => 
       throw new OrcError('not_found', `This is not the top folder of a Git working tree: ${cwd}`);
     }
     const linked = !(await sameFolder(path.resolve(commonDir), path.resolve(gitDir)));
-    return { session: { root, repoKey, linked, run: (args, options) => run(cwd, args, options) }, shas };
+    return { session: { root, repoKey, gitDir, linked, run: (args, options) => run(cwd, args, options) }, shas };
   };
   const open = async (cwd: string): Promise<Session> => (await openWith(cwd, [])).session;
 
@@ -258,6 +260,6 @@ export const createRunner = ({ platform, gitPath, identity }: RunnerOptions) => 
     };
   };
 
-  return { run, pipe, start, open, commitAt, makeSafe, openSafely: async (cwd: string) => makeSafe(await open(cwd)) };
+  return { run, pipe, start, open, openAt: openWith, commitAt, makeSafe, openSafely: async (cwd: string) => makeSafe(await open(cwd)) };
 };
 export type Runner = ReturnType<typeof createRunner>;

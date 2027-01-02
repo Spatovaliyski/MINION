@@ -74,7 +74,7 @@ describe('buildInstructions', () => {
 
   it('tells the lead when a report is the right kind, and how to review one', () => {
     const text = buildInstructions({ ...base, role: 'lead' });
-    expect(text).toMatch(/more reading than you should do yourself.*kind "report"/);
+    expect(text).toMatch(/much reading.*kind "report"/);
     expect(text).toMatch(/A report has no diff.*check its main claims.*accept_report/);
   });
 
@@ -98,7 +98,7 @@ describe('buildInstructions', () => {
 
   it('numbers the rules without gaps', () => {
     const text = buildInstructions({ ...base, role: 'lead', tools: ['get_board', 'create_task'] });
-    expect([...text.matchAll(/^(\d+)\. /gm)].map(m => Number(m[1]))).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect([...text.matchAll(/^(\d+)\. /gm)].map(m => Number(m[1]))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
   it('tells only a lead that gives out tasks how to choose a model', () => {
@@ -302,9 +302,10 @@ describe('messages of the app', () => {
   });
 
   it('names the files in conflict and keeps the merge open', () => {
-    const text = mergeConflictMessage({ baseBranch: 'main', files: ['src/a.ts', 'src/b.ts'], passesLeft: 1 });
+    const text = mergeConflictMessage({ baseBranch: 'main', files: ['src/a.ts', 'src/b.ts'], landed: ['Task t2: Add search'] });
     expect(text).toContain('- src/a.ts\n- src/b.ts');
     expect(text).toMatch(/Don't abort the merge/);
+    expect(text).toContain('> - Task t2: Add search');
   });
 
   it('says of a changed task what is new, and that it counts', () => {

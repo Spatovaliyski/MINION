@@ -54,6 +54,16 @@ describe('a dangerous command', () => {
     expect(open()).toEqual([]);
     expect(bench.events('approval.created')).toHaveLength(2);
     expect(bench.events('turn.ended').filter(({ payload }) => (payload as { outcome: string }).outcome === 'interrupted')).toHaveLength(1);
+
+    // The Manager is told and not woken, and can't have it go on either.
+    expect(bench.app.store.read.pendingMessages(bench.projectId, 'lead').filter(({ wakes }) => wakes)).toEqual([]);
+    await bench.say('Go');
+    const session = await bench.until('the Manager', () => {
+      const lead = bench.app.store.read.openLeadSession(bench.projectId);
+      return lead && bench.app.store.read.runningTurn(lead.id) ? lead.id : null;
+    });
+    expect(await bench.call(session, 'request_changes', { taskId: id, feedback: 'Try again' })).toMatchObject({ ok: false, value: expect.stringContaining('Only the owner') });
+    expect(bench.task(id).state).toBe('needs_owner');
   });
 });
 
@@ -72,7 +82,7 @@ describe('the agent without a team', () => {
     expect(push.detail).toMatchObject({ command: 'git push', danger: { isCertain: false, why: 'push' } });
     await decide(push.id, 'allow');
     const forced = await bench.until('the second', () => open().find(({ id }) => id !== push.id));
-    expect(forced.detail).toMatchObject({ danger: { isCertain: true, why: 'push' } });
+    expect(forced.detail).toMatchObject({ danger: { isCertain: true, why: 'force_push' } });
   });
 
   it('is stopped after several, and stays so until the owner writes again', async () => {

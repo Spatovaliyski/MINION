@@ -5,7 +5,11 @@ export default {
   memory: 'Memory',
   percent: '{{pct}}%',
   free: '{{disk}} disk free · {{memory}} memory free',
-  workers: '{{inUse}} of {{total}} workers',
+  workers: 'Workers',
+  workers_used: '{{inUse}} of {{total}}',
+  /** Under an account's bar. The second where the bar shows another limit, such as the weekly one. */
+  short_reset: '5h limit resets in {{left}}',
+  short_used: '5h: {{pct}}%, resets in {{left}}',
   slots: 'Workers: {{inUse}} of {{total}} slots in use',
   resources_paused: 'New turns paused: {{reason}}',
   accounts: 'Accounts',

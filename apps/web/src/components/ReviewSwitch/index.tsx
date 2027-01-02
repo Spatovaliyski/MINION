@@ -9,12 +9,12 @@ import { isUnchanged } from 'utils/taskStatus';
 type Reviewed = Pick<TaskView, 'kind' | 'state' | 'headSha' | 'flags' | 'lastError'>;
 
 /** What was handed in doesn't merge by itself, whatever the policy says. Before that, nobody can tell. */
-const needsReview = (task: Reviewed): boolean =>
-  isUnchanged(task) || (task.state === 'review' && (task.lastError !== null || needsOwnerApproval(task.flags)));
+const needsReview = (task: Reviewed, freshReview: boolean): boolean =>
+  isUnchanged(task) || (task.state === 'review' && (task.lastError !== null || needsOwnerApproval(task.flags, freshReview)));
 
 /**
- * Whether the Manager looks at results before the owner does, with what that costs. Where work merges by
- * itself nobody reviews it, so there it says that instead of naming the Manager. Off always means the owner.
+ * Whether a reviewer reads results before the owner does, with what that costs. Where work merges by
+ * itself nobody reviews it, so there it says that instead of promising one. Off always means the owner.
  */
 export function ReviewSwitch({ project, task, kind = task?.kind ?? 'change', checked, saved = checked, disabled = false, row, onChange }: ReviewSwitch.Props) {
   const { t } = useTranslation();
@@ -22,7 +22,7 @@ export function ReviewSwitch({ project, task, kind = task?.kind ?? 'change', che
   const hintId = React.useId();
   const { isLocal } = useEnvironment();
   const { mergePolicy, config } = project;
-  const isUnreviewed = kind === 'change' && mergePolicy === 'auto' && config.gates.length > 0 && !(task && needsReview(task));
+  const isUnreviewed = kind === 'change' && mergePolicy === 'auto' && config.gates.length > 0 && !(task && needsReview(task, project.freshReview));
   // The daemon refuses this from elsewhere: work could then be merged without the owner.
   const isLocked = !checked && !saved && mergePolicy !== 'manual' && isLocal !== true;
   const hint = isLocked ? 'only_pc' : !checked ? 'yours' : isUnreviewed ? 'unreviewed' : 'cost';
@@ -40,7 +40,7 @@ export function ReviewSwitch({ project, task, kind = task?.kind ?? 'change', che
 
 export namespace ReviewSwitch {
   export interface Props {
-    project: Pick<ProjectView, 'mergePolicy' | 'config'>;
+    project: Pick<ProjectView, 'mergePolicy' | 'freshReview' | 'config'>;
     /** The one task that this is about. */
     task?: Reviewed;
     /** Of a task that doesn't exist yet. A report is never merged, so the Manager reads it whatever the policy says. */

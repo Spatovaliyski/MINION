@@ -127,7 +127,7 @@ describe('an old main in the wrong hands', () => {
     made.sent.rows.splice(at ?? made.sent.rows.length, 0, more(made));
     return {};
   };
-  const note = (id: Id): Row => ({ row: 'note', id, text: 'x', author: null, pinned: false, createdAt: AT, updatedAt: AT });
+  const note = (id: Id): Row => ({ row: 'note', id, text: 'x', author: null, pinned: false, createdAt: AT, updatedAt: AT, files: [], isOutdated: false, usedAt: AT, retiredAt: null });
   const picture = Buffer.from(PICTURE, 'base64');
 
   it.each<[string, string, (made: ReturnType<typeof prepared>) => Tamper]>([

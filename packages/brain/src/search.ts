@@ -5,7 +5,7 @@ import type { FileEntry, HeadingEntry, SymbolEntry } from './types.ts';
  * Words that say nothing about code. Kept when a query has no others. Short on purpose:
  * bm25 already gives common words little weight.
  */
-const STOP_WORDS = new Set(
+export const STOP_WORDS = new Set(
   ('a an and are as at be been but by can could do does for from has have how i if in into is it its me my no not of on or our should ' +
     'so some than that the their them then there these they this to was we were what when where which who why will with would you your').split(' '),
 );

@@ -1,0 +1,113 @@
+@use 'styles/variables' as *;
+
+.wrapper {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  border-bottom: $border-width solid $color-border;
+}
+
+.tree {
+  flex: none;
+  margin: 0 $space-2xs;
+
+  @container files (min-width: #{$files-split}) {
+    display: none;
+  }
+}
+
+.tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+
+.tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-right: $border-width solid $color-border;
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  &.shown {
+    background: $color-selected;
+  }
+}
+
+.choose {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  max-width: $menu-width;
+  height: $control-height;
+  padding: 0 0 0 $control-inset;
+  border: 0;
+  background: transparent;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  cursor: pointer;
+
+  > svg {
+    flex: none;
+  }
+
+  &:focus-visible {
+    outline-offset: -$focus-width;
+  }
+
+  .shown & {
+    color: $color-ink;
+  }
+
+  @include touch {
+    height: $touch-target;
+  }
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// The dot stands where the button is until somebody reaches for it.
+.end {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: $space-sm;
+  height: $space-sm;
+  border-radius: $radius-pill;
+  background: $color-warn-bar;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+
+  .tab:hover &,
+  .tab:focus-within & {
+    display: none;
+  }
+}
+
+.dirty:not(:hover, :focus-within) .close {
+  opacity: 0;
+}
+
+.unseen {
+  @include visually-hidden;
+}

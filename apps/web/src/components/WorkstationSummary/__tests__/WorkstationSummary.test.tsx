@@ -7,7 +7,7 @@ const accounts = [
   account({ readings: [reading('5h', 20), reading('weekly', 84)] }),
   account({ id: 'a2', alias: 'Claude Home', provider: 'claude', readings: [] }),
 ];
-// A page whose workstation column starts closed, so the side bar says it in short.
+// A page whose side panel starts closed, so the side bar says it in short.
 const open = () => openApp('/projects/p1/board', { 'GET /api/overview': overview({ accounts }), 'GET /api/system': system() });
 const summary = () => screen.getByTitle('workspace.open_workstation');
 
@@ -26,6 +26,18 @@ describe('WorkstationSummary', () => {
     // Unknown usage is never drawn as nothing used.
     expect(screen.queryByRole('progressbar', { name: 'Claude Home' })).toBeNull();
     expect(screen.getByRole('img', { name: 'usage.unknown' })).toBeTruthy();
+  });
+
+  it('should show how busy the computer is, and when the 5-hour limit starts again', async () => {
+    const soon = Date.now() + 90 * 60_000;
+    await openApp('/projects/p1/board', {
+      'GET /api/overview': overview({ accounts: [account({ readings: [{ ...reading('5h', 20, soon), minutes: 300 }, reading('weekly', 84)] }), account({ id: 'a2', alias: 'Claude Home', readings: [{ ...reading('5h', 30, soon), minutes: 300 }] }), account({ id: 'a3', alias: 'Past', readings: [{ ...reading('5h', 30, 1), minutes: 300 }] })] }),
+      'GET /api/system': system(),
+    });
+    for (const name of ['rail.cpu', 'rail.memory', 'rail.workers']) expect(summary().textContent).toContain(name);
+    // The bar of the first shows its weekly limit, so the used part of the other is named.
+    expect(within(summary()).getAllByText('rail.short_used')).toHaveLength(1);
+    expect(within(summary()).getAllByText('rail.short_reset')).toHaveLength(1);
   });
 
   it('should say what pressing it does in its name', async () => {
@@ -56,7 +68,7 @@ describe('WorkstationSummary', () => {
     fireEvent.click(summary());
     await settle();
 
-    expect(screen.getByRole('complementary', { name: 'workspace.workstation' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'sidePanel.workstation' })).toHaveProperty('checked', true);
     expect(screen.queryByTitle('workspace.open_workstation')).toBeNull();
   });
 
@@ -68,14 +80,14 @@ describe('WorkstationSummary', () => {
     });
     const small = screen.getByRole('button', { name: /workspace\.open_workstation/ });
 
-    expect(small.title).toMatch(/LYCCE: rail\.workers/);
+    expect(small.title).toMatch(/LYCCE: rail\.cpu .*rail\.workers/);
     expect(small.title).toContain('Codex Work: rail.percent');
     expect(small.title).toContain('Claude Home: usage.unknown');
     expect(small.title).toContain('rail.status.signed_out');
     fireEvent.click(small);
     await settle();
 
-    expect(screen.getByRole('complementary', { name: 'workspace.workstation' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'sidePanel.workstation' })).toHaveProperty('checked', true);
   });
 
   it('should say that the PC is away instead of who works', async () => {

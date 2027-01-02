@@ -69,7 +69,7 @@ describe('a hostile helper', () => {
   it('reaches only the tools of a worker, for its own task, and only while its turn runs', async () => {
     const { pc, project, helper, accept } = await startMain();
     const raw = await helper('Raw');
-    pc.app.store.tx(w => w.createNote({ id: 'global', projectId: null, text: 'Secret of another project', author: { by: 'owner' }, pinned: true, approved: true, createdAt: 1, updatedAt: 1 }));
+    pc.app.store.tx(w => w.createNote({ id: 'global', projectId: null, text: 'Secret of another project', author: { by: 'owner' }, pinned: true, approved: true, createdAt: 1, updatedAt: 1, files: [], isOutdated: false, usedAt: 1, retiredAt: null }));
     addTask(pc, project.id, 'Mine');
     const turn = await accept(raw);
     expect(turn.prompt + turn.instructions).not.toContain('Secret of another project');

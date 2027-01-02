@@ -13,7 +13,7 @@ const dist = path.join(desktop, 'dist');
 const daemon = path.join(stage, 'apps', 'daemon', 'src');
 const modules = path.join(stage, 'apps', 'daemon', 'node_modules');
 /** Native or loading files beside themselves, so they stay as packages. */
-const EXTERNAL = ['better-sqlite3', '@vscode/tree-sitter-wasm'];
+const EXTERNAL = ['better-sqlite3', 'node-pty', '@vscode/tree-sitter-wasm'];
 
 const run = (script, args, cwd) => execFileSync(process.execPath, [script, ...args], { cwd, stdio: 'inherit' });
 
@@ -53,6 +53,11 @@ const copyPackage = (from, name, parts) => {
   for (const part of ['package.json', ...parts]) cpSync(path.join(source, part), path.join(modules, name, part), { recursive: true });
 };
 copyPackage('packages/db', 'better-sqlite3', ['lib', `prebuilds/${process.platform}-${process.arch}.node`]);
+// On a Mac the signing finds both of them by itself, as it finds the database library and Node.
+const shell = `prebuilds/${process.platform}-${process.arch}`;
+copyPackage('packages/platform', 'node-pty', ['lib', ...(process.platform === 'win32' ? ['conpty.node', 'conpty'] : ['pty.node', 'spawn-helper']).map(file => `${shell}/${file}`)]);
+// The package comes without this right, and in a signed app nothing can be changed any more.
+if (process.platform !== 'win32') chmodSync(path.join(modules, 'node-pty', shell, 'spawn-helper'), 0o755);
 copyPackage('packages/brain', '@vscode/tree-sitter-wasm', ['wasm']);
 
 const node = path.join(stage, 'node', process.platform === 'win32' ? 'node.exe' : 'node');
@@ -75,7 +80,11 @@ await build({
   outdir: dist,
   outExtension: { '.js': '.cjs' },
 });
+// Runs in the window that reads videos, which has nothing but a browser.
+await build({ bundle: true, platform: 'browser', format: 'iife', target: 'chrome140', logLevel: 'warning', entryPoints: [path.join(desktop, 'src', 'watchPage.ts')], outfile: path.join(dist, 'watchPage.js') });
 for (const page of ['connect', 'preview', 'starting']) cpSync(path.join(desktop, 'src', page), dist, { recursive: true });
+// The typeface of the page that the bar of the preview stands beside.
+cpSync(path.join(desktop, '..', 'web', 'node_modules', '@fontsource-variable', 'geist', 'files', 'geist-latin-wght-normal.woff2'), path.join(dist, 'geist.woff2'));
 
 if (process.argv.includes('--installer')) {
   const config = process.platform === 'darwin' && !isMacSigned ? 'electron-builder.unsigned.yml' : 'electron-builder.yml';

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { buildInstructions, buildPrompt, nudgeMessage, overloadBackoff, systemHandoff, takePictures, transition, turnEndEvent } from '@orc/core';
 import {
   APP_NAME,
@@ -25,21 +26,25 @@ import { lastText, recoveryOf, turnsInARow } from '../lead/history.ts';
 import { describeError } from '../log.ts';
 import type { Notes } from '../memory/notes.ts';
 import { NotNow, NotThere, type Elsewhere, type PlaceOf } from '../places.ts';
+import type { Outcomes } from '../merging/outcomes.ts';
 import type { Review } from '../merging/review.ts';
-import { stoppedMessage } from '../merging/texts.ts';
 import type { ConfigReader } from '../projects/projectConfig.ts';
 import { readRepoRules } from '../projects/repoRules.ts';
 import { redact } from '../redact.ts';
 import { relationsOf, toolsFor } from '../team/tools.ts';
+import { videoFactsOf, type Pictures } from '../pictures/pictures.ts';
 import { writeAccess } from '../turns/access.ts';
 import type { Lane } from '../turns/dispatcher.ts';
 import type { Runner, TurnEnd } from '../turns/runner.ts';
 import { createChanges } from './changes.ts';
+import { tellConflict, type FoundConflict } from './conflicts.ts';
+import { createNewestBase, type Brought } from './newestBase.ts';
 import { openHold } from './holds.ts';
 import { effortOfTurn, modelOfTurn } from './models.ts';
 import { post } from './post.ts';
 import { markGiven, reportsToGive } from './reports.ts';
-import { emitTask, endTaskSession, hasUnread, isOver, isOwnersTask, release, setWait, step, tellLead, wakesLead } from './steps.ts';
+import { emitTask, endTaskSession, isOutdated, isOver, release, setWait, step, tellLead, wakesLead } from './steps.ts';
+import { endKey, endOf, tellStopped, type StoredEnd } from './stuck.ts';
 import { cut } from './text.ts';
 import type { WindDown } from './windDown.ts';
 import type { Workspace } from './workspace.ts';
@@ -51,6 +56,7 @@ export interface WorkerParts {
   runner: Runner;
   git: Git;
   gates: Pick<GatesPort, 'flags'>;
+  canSeeVideos: Pictures['canSeeVideos'];
   workspaceOn: PlaceOf<Workspace>;
   /** Null while no other computer can take a task. */
   elsewhere(): Elsewhere | null;
@@ -60,6 +66,8 @@ export interface WorkerParts {
   readConfig: ConfigReader;
   runChecks(taskId: Id): Promise<void>;
   review: Pick<Review, 'openReport'>;
+  /** Sends a task back that no longer fits the base branch. */
+  conflict: Outcomes['conflict'];
 }
 
 export interface Workers {
@@ -90,17 +98,16 @@ interface Committed {
 
 // Two facts that a turn's own row has no place for. Kept with the results of tool calls, which are
 // just as much what a session has already done.
-const endKey = (turnId: Id): string => `turn:${turnId}:end`;
 const storedKey = (turnId: Id): string => `turn:${turnId}:stored`;
-type StoredEnd = Pick<TurnEnd, 'stoppedBy' | 'retryAfterMs'>;
 
 const aboutOf = ({ title, brief, acceptance }: TaskRecord): string => `${title}\n${brief}\n${acceptance}`;
 
 /** A worker's side of a turn: its folder, session and prompt, and what follows from an outcome. */
 export const createWorkers = (parts: WorkerParts): Workers => {
-  const { core, runner, git, workspaceOn, elsewhere, notes, brain, windDown, readConfig, runChecks, review } = parts;
+  const { core, runner, git, workspaceOn, elsewhere, notes, brain, canSeeVideos, windDown, readConfig, runChecks, review, conflict: giveConflict } = parts;
   const { store, clock, newId, log } = core;
-  const changes = createChanges(git, parts.gates);
+  const changes = createChanges(git, parts.gates, log);
+  const newestBase = createNewestBase(core, git);
   const preparing = new Map<Id, AbortController>();
   const closing = new AbortController();
   const jobs = new Set<Promise<void>>();
@@ -112,8 +119,8 @@ export const createWorkers = (parts: WorkerParts): Workers => {
 
   const isStored = (read: Reader, turn: TurnRecord): boolean => read.toolCallResult(turn.sessionId, storedKey(turn.id)) !== null;
 
-  const stuck = (w: Writer, task: TaskRecord, key: string, reason: string, at: Ms): void =>
-    tellLead(w, newId, { key, task, body: stoppedMessage(task, reason, isOwnersTask(w, task)), badge: 'failed', wakes: false }, at);
+  const stuck = (w: Writer, task: TaskRecord, key: string, reason: string, at: Ms, isForWorker = true): void =>
+    tellStopped(w, newId, { key, task, reason, isForWorker }, at);
 
   /** Why this event sends the task to the owner, for its card. Null when it doesn't. */
   const whyStuck = (task: TaskRecord, event: TaskEvent, reason: string | null): string | null => {
@@ -178,10 +185,11 @@ export const createWorkers = (parts: WorkerParts): Workers => {
       const project = need(store.read.project(task.projectId), 'project');
       const workspace = workspaceOn(task.machineId);
       const { cwd, gates } = task.kind === 'report' ? { cwd: await workspace.forReading(project, taskId, signal), gates: [] } : await prepareFolder(workspace, project, taskId, signal);
+      await freshen(project, taskId);
       const repoRules = await readRepoRules(git, project);
       const isNew = need(store.read.openTaskSession(taskId), 'session').providerRef === null;
       // Only a handoff needs them, and nothing can add a commit to them meanwhile.
-      const facts = isNew ? await changes.facts(project, task) : { commits: [], files: [] };
+      const facts = isNew ? await changes.facts(project, need(store.read.task(taskId), 'task')) : { commits: [], files: [] };
       const known = isNew ? await brain.lookUp(project.id, aboutOf(task)) : { model: null, hits: [] };
       signal.throwIfAborted();
 
@@ -199,6 +207,27 @@ export const createWorkers = (parts: WorkerParts): Workers => {
       else if (signal.aborted) giveBack(taskId);
       else setupFailed(taskId, error);
     }
+  };
+
+  /** Before each turn that goes on with a task. What conflicts is then part of a turn that runs anyway. */
+  const freshen = async (project: ProjectRecord, taskId: Id): Promise<void> => {
+    const brought = await newestBase.bring(project, taskId);
+    if (brought === null) return;
+    const before = need(store.read.task(taskId), 'task');
+    if (brought.kind === 'conflict') {
+      const { conflict } = brought;
+      store.tx(w => {
+        const at = clock();
+        w.updateTask(taskId, { conflict: { ...conflict, at }, bringing: null }, at);
+        tellConflict(w, newId, before, project.baseBranch, conflict, at);
+        emitTask(w, taskId, at);
+      });
+      return;
+    }
+    const { sha, baseSha } = brought;
+    // Without commits of its own, the branch only follows.
+    const headSha = sha === baseSha ? null : sha;
+    store.tx(w => w.updateTask(taskId, { headSha, baseSha, bringing: null }, clock()));
   };
 
   const begin = (
@@ -247,6 +276,9 @@ export const createWorkers = (parts: WorkerParts): Workers => {
         recovery,
         messages,
         taskPictures,
+        videos: videoFactsOf(w, attach),
+        // On a linked computer its tools answer with text alone.
+        canSeeVideos: canSeeVideos() && task.machineId === null,
       }),
       messageIds: messages.map(message => message.id),
       pictures: attach,
@@ -326,7 +358,7 @@ export const createWorkers = (parts: WorkerParts): Workers => {
       if (task.state !== 'running') return endTaskSession(w, taskId, at);
       const lastError = cut(reason, MAX_ERROR);
       step(w, taskId, { t: 'setup_failed' }, at, { patch: { lastError } });
-      stuck(w, task, `setup-failed:${newId()}`, lastError, at);
+      stuck(w, task, `setup-failed:${newId()}`, lastError, at, false);
     });
   };
 
@@ -350,14 +382,22 @@ export const createWorkers = (parts: WorkerParts): Workers => {
   const isOnBase = async ({ rootPath, baseBranch }: ProjectRecord, sha: Sha): Promise<boolean> =>
     git.isAncestor(rootPath, sha, await git.head(rootPath, baseBranch));
 
+  /** Where the task starts from now: whoever brought the base branch in, what came with it is not its work. */
+  const startOf = async ({ rootPath, baseBranch }: ProjectRecord, { baseSha }: TaskRecord, headSha: Sha): Promise<Sha | null> => {
+    const met = await git.mergeBase(rootPath, await git.head(rootPath, baseBranch), headSha);
+    return met !== null && met !== baseSha && baseSha !== null && (await git.isAncestor(rootPath, baseSha, met)) ? met : baseSha;
+  };
+
   const commitWork = async (project: ProjectRecord, task: TaskRecord, message: string): Promise<Committed> => {
+    await newestBase.undo(task);
     const stored = await workspaceOn(task.machineId).commit(project, task, message, closing.signal);
     if (stored === null) return { headSha: task.headSha, baseSha: task.baseSha, problem: null };
     const { headSha, problem } = stored;
     if (headSha === task.baseSha) return { headSha: null, baseSha: headSha, problem };
     // The commits of a merged task are on the base branch too, and they stay its own.
-    if (!isOver(task) && (await isOnBase(project, headSha))) return { headSha: null, baseSha: headSha, problem };
-    return { headSha, baseSha: task.baseSha, problem };
+    if (isOver(task)) return { headSha, baseSha: task.baseSha, problem };
+    if (await isOnBase(project, headSha)) return { headSha: null, baseSha: headSha, problem };
+    return { headSha, baseSha: await startOf(project, task, headSha), problem };
   };
 
   const messageOf = (read: Reader, { id, projectId, title, role, submission }: TaskRecord, turnId: Id | null): string => {
@@ -367,11 +407,11 @@ export const createWorkers = (parts: WorkerParts): Workers => {
   };
 
   /** Broken configuration must not lose the work. The checks say what is wrong with it. */
-  const flagsOf = async (project: ProjectRecord, task: TaskRecord, headSha: Sha | null): Promise<TaskRecord['flags']> => {
+  const flagsOf = async (project: ProjectRecord, task: TaskRecord, { headSha, baseSha }: Pick<Committed, 'headSha' | 'baseSha'>): Promise<TaskRecord['flags']> => {
     if (headSha === null) return [];
-    if (headSha === task.headSha || task.baseSha === null) return task.flags;
+    if (headSha === task.headSha || baseSha === null) return task.flags;
     const { config } = await readConfig(project);
-    return config ? changes.flags(project, task.baseSha, headSha, config) : [];
+    return config ? changes.flags(project, baseSha, headSha, config) : [];
   };
 
   /**
@@ -390,15 +430,21 @@ export const createWorkers = (parts: WorkerParts): Workers => {
     const endsSession = turn.errorKind === 'context_full' || turn.errorKind === 'session_lost';
 
     let work: Committed & { flags: TaskRecord['flags'] };
+    let brought: Brought | null = null;
     let facts: Awaited<ReturnType<typeof changes.facts>> = { commits: [], files: [] };
     /** Not the worker's fault, and nothing it could do about it. */
     let lost: string | null = null;
     /** The computer with the work is. What the turn has handed in, such as a report, is here. */
     let isGone = false;
     try {
-      const committed = await commitWork(project, before, messageOf(read, before, turnId));
-      work = { ...committed, flags: await flagsOf(project, before, committed.headSha) };
-      if (turn.state === 'limit' || endsSession) facts = await changes.facts(project, { ...before, headSha: committed.headSha });
+      let committed = await commitWork(project, before, messageOf(read, before, turnId));
+      // Before anything is spent on checks and a review of work that no longer fits.
+      if (isSubmitted && turn.state === 'ok' && before.state === 'running' && committed.headSha !== null && committed.problem === null) {
+        brought = await newestBase.bring(project, taskId);
+        if (brought?.kind === 'merged') committed = { headSha: brought.sha, baseSha: brought.baseSha, problem: null };
+      }
+      work = { ...committed, flags: await flagsOf(project, before, committed) };
+      if (turn.state === 'limit' || endsSession) facts = await changes.facts(project, { ...before, ...committed });
     } catch (error) {
       // The turn stays as it is, and the next start of the app goes on from here.
       if (error instanceof NotNow) return;
@@ -423,16 +469,17 @@ export const createWorkers = (parts: WorkerParts): Workers => {
         goneAfter(w, task, turn, facts, at);
         return false;
       }
-      const found: TaskPatch = { headSha: work.headSha, baseSha: work.baseSha, flags: work.flags };
+      const found: TaskPatch = { headSha: work.headSha, baseSha: work.baseSha, flags: work.flags, bringing: null };
+      const conflict = brought?.kind === 'conflict' ? brought.conflict : null;
       if (task.state !== 'running') {
         // Cancelled while the agent worked. What it did is kept on the branch.
-        w.updateTask(taskId, found, at);
+        w.updateTask(taskId, { ...found, ...(conflict && { conflict: { ...conflict, at } }) }, at);
         endTaskSession(w, taskId, at);
         emitTask(w, taskId, at);
         return false;
       }
       if (turn.state === 'limit' || endsSession) writeHandoff(w, { ...task, headSha: work.headSha }, session.id, facts, turn.reason ?? turn.state, at);
-      return move(w, task, { turn, session, work: { ...found, problem: work.problem }, lost, isSubmitted, endsSession }, at);
+      return move(w, task, { turn, session, work: { ...found, problem: work.problem }, conflict, baseBranch: project.baseBranch, lost, isSubmitted, endsSession }, at);
     });
     if (mustCheck) await runChecks(taskId);
   };
@@ -445,6 +492,9 @@ export const createWorkers = (parts: WorkerParts): Workers => {
       turn: TurnRecord;
       session: SessionRecord;
       work: TaskPatch & { problem: string | null };
+      /** Of what it handed in, with the newest base branch. */
+      conflict: FoundConflict | null;
+      baseBranch: string;
       lost: string | null;
       isSubmitted: boolean;
       endsSession: boolean;
@@ -453,12 +503,12 @@ export const createWorkers = (parts: WorkerParts): Workers => {
   ): boolean => {
     const { turn, session, isSubmitted, endsSession } = end;
     const { problem, ...work } = end.work;
-    const { stoppedBy, retryAfterMs } = (w.toolCallResult(session.id, endKey(turn.id))?.result as StoredEnd | undefined) ?? { stoppedBy: null, retryAfterMs: null };
+    const { stoppedBy, retryAfterMs } = endOf(w, turn);
     // Only the owner can say whether such an agent goes on.
     const lost = end.lost ?? (stoppedBy === 'danger' ? turn.reason : null);
     if (lost !== null) {
       step(w, task.id, { t: 'setup_failed' }, at, { patch: { ...work, lastError: cut(lost, MAX_ERROR) }, endSession: endsSession });
-      stuck(w, task, `lost:${turn.id}`, lost, at);
+      stuck(w, task, `lost:${turn.id}`, lost, at, stoppedBy !== 'danger');
       return false;
     }
     const outcome = turn.state as TurnEnd['outcome'];
@@ -472,8 +522,18 @@ export const createWorkers = (parts: WorkerParts): Workers => {
     });
     // Not what the worker meant to hand in, so nobody should review it.
     if (event.t === 'submitted' && problem !== null) event = { t: 'turn_ended_without_result' };
-    // The owner wrote while it worked. Its next turn reads that, and only then there is a result to check.
-    if ((event.t === 'submitted' || event.t === 'reported') && hasUnread(w, task)) event = { t: 'submitted_unread' };
+    // The owner wrote, or its task changed, while it worked. Its next turn reads that, and only then there is a result to check.
+    if ((event.t === 'submitted' || event.t === 'reported') && isOutdated(w, task)) event = { t: 'submitted_unread' };
+
+    if (end.conflict !== null) {
+      if (event.t === 'submitted') {
+        giveConflict(w, task, end.baseBranch, end.conflict, at, work);
+        return false;
+      }
+      // Its next turn finds the open merge, whatever else it is about.
+      w.updateTask(task.id, { conflict: { ...end.conflict, at } }, at);
+      tellConflict(w, newId, task, end.baseBranch, end.conflict, at);
+    }
 
     const why = whyStuck(task, event, turn.reason ?? problem);
     const patch: TaskPatch = { ...work, lastError: why ?? (outcome === 'error' ? turn.reason : problem) };
@@ -522,10 +582,13 @@ export const createWorkers = (parts: WorkerParts): Workers => {
     },
     commit: async task => {
       const project = need(store.read.project(task.projectId), 'project');
+      const { worktree, conflict } = task;
+      // Nobody will resolve it any more, and its markers are not the work.
+      if (isOver(task) && conflict !== null && worktree !== null && existsSync(worktree) && (await git.isMerging(worktree))) await git.undoMerge(worktree, conflict.baseSha);
       const { headSha, baseSha, problem } = await commitWork(project, task, messageOf(store.read, task, null));
       if (problem !== null) throw new OrcError('rule_broken', problem);
       if (headSha === task.headSha && baseSha === task.baseSha) return;
-      const flags = await flagsOf(project, task, headSha);
+      const flags = await flagsOf(project, task, { headSha, baseSha });
       store.tx(w => w.updateTask(task.id, { headSha, baseSha, flags }, clock()));
     },
     recover: () => {
@@ -541,15 +604,19 @@ export const createWorkers = (parts: WorkerParts): Workers => {
         if (turn && !isStored(store.read, turn)) track(finish(turn.id));
         // Otherwise only the folder was being prepared. All of that can be done again.
         else {
-          store.tx(w => {
+          const again = (): void => store.tx(w => {
             const at = clock();
-            if (state === 'cancelled') return endTaskSession(w, id, at);
             const task = need(w.task(id), 'task');
+            if (isOver(task)) return endTaskSession(w, id, at);
             const event: TaskEvent = { t: 'turn_interrupted', asked: false };
             const lastError = whyStuck(task, event, `${APP_NAME} was stopped while the task was being prepared`);
             const effects = step(w, id, event, at, { patch: { lastError } });
             if (lastError !== null && wakesLead(effects)) stuck(w, task, `stuck:${newId()}`, lastError, at);
           });
+          const task = need(store.read.task(id), 'task');
+          if (task.bringing === null) again();
+          // Before anybody can work in the folder, because it takes the files back.
+          else track(newestBase.undo(task).catch((error: unknown) => log('error', 'Half a merge could not be undone', { taskId: id, ...describeError(error) })).then(again));
         }
       }
     },

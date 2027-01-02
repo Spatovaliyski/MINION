@@ -1,0 +1,81 @@
+@use 'styles/variables' as *;
+
+// As calm as the plan card below it.
+.card {
+  margin-bottom: $space-sm;
+  border: $border-width solid $color-border;
+  border-radius: $radius-lg;
+  background: $color-surface-card;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: $space-md;
+  min-height: $row-height;
+  padding: $space-2xs $space-2xs $space-2xs $space-md;
+}
+
+.title {
+  margin: 0;
+  font-size: $font-md;
+  font-weight: $weight-semibold;
+}
+
+.close {
+  margin-left: auto;
+}
+
+.items {
+  max-height: $plan-height;
+  margin: 0;
+  padding: 0 $space-md $space-sm;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: $space-2xs $space-md;
+  padding: $space-xs 0;
+  font-size: $font-md;
+
+  p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+.link {
+  color: $color-ink;
+  text-decoration: underline;
+  text-decoration-color: $color-ink-subtle;
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.command {
+  font-family: $font-family-mono;
+  font-size: $font-sm;
+}
+
+.reason,
+.time,
+.more {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+.more {
+  margin: 0;
+  padding: 0 $space-md $space-sm;
+}

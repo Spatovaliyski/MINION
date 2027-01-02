@@ -89,7 +89,7 @@ describe('LeftBehind', () => {
   it('should offer nothing where another computer decides', async () => {
     await open({}, left, { main: { state: 'elsewhere', machineId: 'm1', epoch: 2 } });
     expect(screen.queryByRole('region', { name: 'linked.task.left.title' })).toBeNull();
-    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: /taskPanel\.action/ })).toBeNull();
+    expect(within(screen.getByRole('complementary', { name: 'workspace.panel' })).queryByRole('button', { name: /taskPanel\.action/ })).toBeNull();
   });
 });
 

@@ -59,7 +59,7 @@ const PAIRS: readonly (readonly [string, string])[] = [
 ];
 
 /** Shapes whose colour says something: a quota, a share of the tasks, a switch. */
-const BARS = ['accent-bar', 'pipe-bar', 'ok', 'warn-bar', 'danger-bar', 'switch-off', ...['violet', 'blue', 'teal', 'slate', 'amber', 'green', 'pink', 'brown'].map(name => `chart-${name}`)];
+const BARS = ['accent-bar', 'pipe-bar', 'ok', 'warn-bar', 'danger-bar', 'switch-on', 'switch-off', ...['violet', 'blue', 'teal', 'slate', 'amber', 'green', 'pink', 'brown'].map(name => `chart-${name}`)];
 
 describe.each(['light', 'dark'] as const)('colours of the %s theme', name => {
   const theme = themeOf(name);
@@ -83,6 +83,10 @@ describe.each(['light', 'dark'] as const)('colours of the %s theme', name => {
 
   it.each(BARS)('should keep %s visible on every surface', token => {
     for (const surface of SURFACES) expect(contrast(theme[token], theme[surface]), surface).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(['on', 'off'])('should keep the knob of a switch that is %s visible on its track', state => {
+    expect(contrast(theme[`switch-${state}-knob`], theme[state === 'on' ? 'switch-on' : 'switch-off-track'])).toBeGreaterThanOrEqual(3);
   });
 
   it('should make a disabled main button look disabled', () => {

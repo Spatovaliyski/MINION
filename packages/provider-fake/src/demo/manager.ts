@@ -22,7 +22,7 @@ const requests = ({ request }: FakeContext): FakeStep[] =>
   ]);
 
 /** A line that was added and is marked as unfinished. */
-const unfinished = (patch: string): string | null => /^\+(?!\+\+).*\bTODO:?\s*(.*)$/m.exec(patch)?.[1]?.trim() ?? null;
+export const unfinished = (patch: string): string | null => /^\+(?!\+\+).*\bTODO:?\s*(.*)$/m.exec(patch)?.[1]?.trim() ?? null;
 
 const verdict = ({ id, title }: BoardTask, { saved, memory }: FakeContext): FakeStep[] => {
   const { headSha, patch, files } = readDiff(saved.get(`diff-${id}`));
@@ -74,8 +74,11 @@ const review = (task: BoardTask): FakeStep[] => {
   ];
 };
 
-const reviews = (tasks: BoardTask[], { memory }: FakeContext): FakeStep[] =>
-  tasks.filter(({ id, state, headSha }) => state === 'review' && (headSha === null || memory.get(`reviewed ${id}`) !== headSha)).flatMap(review);
+/** Changes only when it was asked: a reviewer reads them first. */
+const reviews = (tasks: BoardTask[], { memory, request }: FakeContext): FakeStep[] =>
+  tasks
+    .filter(({ id, state, headSha }) => state === 'review' && (headSha === null || (request.prompt.includes(`Task ${id} is finished and waits for your review`) && memory.get(`reviewed ${id}`) !== headSha)))
+    .flatMap(review);
 
 /** "Hello" and "How far are you?" are not goals. */
 const isGoal = (message: string): boolean => !message.endsWith('?') && (message.split(/\s+/).length >= 3 || message.length >= 15);
@@ -195,6 +198,7 @@ const ANSWERED = /^> ?The next message answers this question of yours:/m;
 export const managerScript: FakeScript = {
   name: 'demo-manager',
   match: { role: 'lead' },
+  told: message => [say(`I read your message while I work: ${message.split('\n> ')[1] ?? ''}`)],
   steps: [
     think(1500),
     { type: 'next', steps: requests },

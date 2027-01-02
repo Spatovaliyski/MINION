@@ -1,6 +1,7 @@
 import { agentRoleOf, DIRECT_ROLE, LEAD_ROLE, roleAddress, taskAddress, type AccountView, type Id, type ProjectView, type SessionView, type TaskView } from '@orc/contracts';
-import { ApprovalMenu } from 'components/ApprovalMenu';
+import { AutonomyMenu } from 'components/AutonomyMenu';
 import { EmptyPlaceholder } from 'components/EmptyPlaceholder';
+import type { Facts } from 'components/Facts';
 import type { QuestionCard } from 'components/QuestionCard';
 import { Button } from 'components/ui/Button';
 import { Dialog } from 'components/ui/Dialog';
@@ -19,18 +20,20 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { dockItems } from 'utils/dockItems';
+import { endOfPath } from 'utils/folderName';
+import { goingOn, isStill, statusOf } from 'utils/going';
 import type { ProjectData } from 'utils/liveViews';
 import { decidesHere, silenceOf } from 'utils/machines';
 import { isGivenUp, mainNeeds } from 'utils/mainNeed';
 import { FOCUS_COMPOSER, paths } from 'utils/paths';
 import { chatStateOf, leadNaming, roleNameOf } from 'utils/roleChats';
 import { sessionPlace } from 'utils/sessionPlace';
-import { lineText, workingSince } from 'utils/taskLine';
+import { lineText } from 'utils/taskLine';
 import { setupOf, setupText } from 'utils/turnSetup';
-import { managerState } from 'utils/managerState';
 import { todoProgress } from 'utils/todoProgress';
 import { AskPicker } from './components/AskPicker';
 import { ChatSetup } from './components/ChatSetup';
+import { AwayCard } from './components/AwayCard';
 import { Composer } from './components/Composer';
 import { ContextMeter } from './components/ContextMeter';
 import { FirstTeam } from './components/FirstTeam';
@@ -38,10 +41,9 @@ import { LiveRow } from './components/LiveRow';
 import { OwnerDock } from './components/OwnerDock';
 import { PastDock } from './components/PastDock';
 import { PolicyLine } from './components/PolicyLine';
-import { SessionFacts } from './components/SessionFacts';
-import { TodoCard } from './components/TodoCard';
 import { Transcript } from './components/Transcript';
 import { Welcome } from './components/Welcome';
+import { WorkLine } from './components/WorkLine';
 import { useOwnerDock } from './hooks/useOwnerDock';
 import cssClasses from './Project.scss';
 import { Loading } from './Project.skeleton';
@@ -57,14 +59,6 @@ const readOnlyKey = ({ id, main }: ProjectView, { machines, handovers }: Linked)
 };
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
-
-/** How many workers the Manager waits for and since when, null while it does something else or nobody works. */
-const awaitedBy = ({ project, sessions, tasks }: ProjectData): LiveRow.Workers | null => {
-  const state = managerState({ projects: [project], sessions, tasks }, project.id);
-  if (state.kind !== 'workers') return null;
-  const starts = tasks.flatMap(task => (task.state === 'running' && !task.reportsToOwner ? (workingSince(task, sessions) ?? []) : []));
-  return { count: state.count, since: starts.length > 0 ? Math.min(...starts) : null };
-};
 
 type State = { key: string; reason?: string };
 
@@ -164,7 +158,6 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
   const isDirect = !task && role === DIRECT_ROLE;
   const isOff = !task && data.roles.some(({ name, active }) => name === role && !active);
   const isManagers = !task && role === LEAD_ROLE && !hasEnded;
-  const workers = canDecide && isManagers && !isAway ? awaitedBy(data) : null;
   // The Manager's chat is where the owner looks, so it has all of the project. Any other one has what its own agent waits for.
   // A project that is offered to this computer has no chat here yet, so each Manager's chat says so.
   const mains = isManagers ? mainNeeds([data.project], handovers).filter(({ kind, projectId }) => kind === 'proposal' || projectId === data.project.id) : [];
@@ -173,8 +166,6 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
     : dockItems(data, isManagers ? null : { address: recipient, taskId: task?.id ?? null, turnId: session?.runningTurn?.id ?? null }, mains).filter(({ kind }) => canDecide || kind === 'main');
   // Of an ended conversation nobody knows, because a task can have changed the computer since.
   const silence = task && !hasEnded ? silenceOf(task, machines, now) : null;
-  const hasHelpers = canDecide && (data.project.helpers?.length ?? 0) > 0;
-  const machine = hasEnded ? null : task?.machineId !== undefined ? nameOf(task.machineId) : hasHelpers ? t('linked.this_computer') : null;
   // These belong to no turn, so no transcript has them.
   const merges = isManagers ? data.approvals.filter(({ detail }) => detail.kind === 'merge' || detail.kind === 'push') : [];
   const dock = useOwnerDock(items, `${data.project.id}/${recipient}`);
@@ -192,6 +183,10 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
   const queued = hasEnded && !task
     ? []
     : data.queuedMessages.filter(message => message.sender === 'owner' && message.recipient === recipient && !shown.has(message.id));
+
+  // A clock that goes on would claim that somebody is watching, and that the agent is heard.
+  const running = hasEnded || isAway || silence !== null || !session?.runningTurn ? null : { ...session.runningTurn, usage: todo?.usage };
+  const waitsFor = session?.runningTurn ? t('session.receipt.until_turn_ends') : (pausedReason ?? (wait.map(({ text }) => text).join(' · ') || null));
 
   const runsWith = setupOf(data, { role, session, task, hasEnded }, accounts);
 
@@ -225,6 +220,9 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
           queued={queued}
           merges={merges}
           runningTurnId={session?.runningTurn?.id ?? null}
+          now={running}
+          waitsFor={waitsFor}
+          statusOf={isManagers ? row => statusOf(row, data) : undefined}
           // Whose an archived session was is unknown until it was looked up.
           author={{ name: isArchived && !session ? t('session.agent') : roleName, provider: account?.provider }}
           sessions={data.sessions}
@@ -239,22 +237,15 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
         />
       )}
       <div className={classnames(cssClasses.dock, dock.inView !== null && cssClasses.waiting, isBehindCard && cssClasses.asking)}>
-        {todo && (
-          <div className={cssClasses.todo}>
-            <TodoCard progress={todo} isBehind={dock.inView !== null} />
-          </div>
+        {isManagers && canDecide && !hasEnded && <AwayCard projectId={data.project.id} tasks={data.tasks} />}
+        <WorkLine data={data} isManagers={isManagers && canDecide} hasTask={task !== undefined} todo={todo} isAway={isAway} />
+        {running === null && (
+          <LiveRow
+            wait={hasEnded ? [] : wait}
+            silence={silence && lineText(silence, t)}
+            paused={canDecide && !hasEnded && pausedReason !== null ? { projectId: data.project.id, role, name: roleName, reason: pausedReason } : null}
+          />
         )}
-        <LiveRow
-          // A clock that goes on would claim that somebody is watching.
-          turn={isAway ? null : (session?.runningTurn ?? null)}
-          items={timeline.items}
-          progressNote={task?.progressNote ?? null}
-          usage={todo?.usage}
-          wait={hasEnded ? [] : wait}
-          workers={workers}
-          silence={silence && lineText(silence, t)}
-          paused={canDecide && !hasEnded && pausedReason !== null ? { projectId: data.project.id, role, name: roleName, reason: pausedReason } : null}
-        />
         {hasSetup && (
           <div className={cssClasses.setup}>
             <ChatSetup
@@ -287,10 +278,10 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
             naming={naming}
             picker={isPickerInComposer && !isDirect ? askPicker : undefined}
             onSendingChange={setIsSending}
-            approvals={<ApprovalMenu project={data.project} isFolding />}
+            approvals={<AutonomyMenu project={data.project} />}
             runningSessionId={session?.runningTurn ? session.id : null}
             isWaiting={wait.length > 0 || pausedReason !== null}
-            hasWorkers={workers !== null}
+            isBusy={!isStill(goingOn(data, data.project.id))}
             hasQuestion={hasQuestion}
             handle={composer}
             onAnswerKeys={hasQuestion ? () => card.current?.sendByKeys() : undefined}
@@ -305,16 +296,8 @@ function Conversation({ data, role, accounts, sessionId, session, isArchived }: 
               <PolicyLine project={data.project} task={task} naming={naming} isDirect={isDirect} />
             </div>
           )}
-          {/* Whose an archived session was is unknown until it was looked up. */}
-          {(session || !isArchived) && (
-            <SessionFacts
-              className={classnames(cssClasses.facts, !task && cssClasses.beside)}
-              machine={machine}
-              setup={runsWith && setupText(runsWith.setup, runsWith.models, t)}
-              skills={session?.skills ?? []}
-              {...sessionPlace(data.project, session, task)}
-            />
-          )}
+          {/* Everything else about it is in the side panel. */}
+          {runsWith && <span className={cssClasses.model}>{setupText(runsWith.setup, runsWith.models, t)}</span>}
           {meter}
         </div>
       </div>
@@ -336,6 +319,24 @@ interface ConversationProps {
   isArchived: boolean;
 }
 
+/** What the agent of this chat runs with and where, for the side panel. The task of a worker says it there. */
+const useChatFacts = (data: ProjectData | null, { role, session, hasTask, hasEnded }: { role: string; session: SessionView | undefined; hasTask: boolean; hasEnded: boolean }): readonly Facts.Fact[] => {
+  const { t } = useTranslation();
+  const accounts = useOverview()?.accounts;
+  return React.useMemo(() => {
+    if (!data || hasTask) return [];
+    const runsWith = setupOf(data, { role, session, task: undefined, hasEnded }, accounts ?? []);
+    const { folder } = sessionPlace(data.project, session, undefined);
+    const skills = session?.skills.join(', ') ?? '';
+    return [
+      ...((data.project.helpers?.length ?? 0) > 0 && !hasEnded ? [{ name: t('facts.computer'), value: t('linked.this_computer') }] : []),
+      ...(runsWith ? [{ name: t('facts.model'), value: setupText(runsWith.setup, runsWith.models, t) }] : []),
+      ...(skills ? [{ name: t('facts.skills'), value: skills }] : []),
+      ...(folder ? [{ name: t('facts.folder'), value: endOfPath(folder), full: folder, copy: folder }] : []),
+    ];
+  }, [data, role, session, hasTask, hasEnded, accounts, t]);
+};
+
 /** `namedRole`: from the address. Without it and without a session this is the project's own chat. */
 function ProjectPage({ projectId, sessionId, namedRole }: { projectId: Id; sessionId: Id | undefined; namedRole: string | undefined }) {
   const { t } = useTranslation();
@@ -356,6 +357,15 @@ function ProjectPage({ projectId, sessionId, namedRole }: { projectId: Id; sessi
   const askedRole = namedRole ?? ownRole;
   const isRoleGone = data !== null && askedRole !== LEAD_ROLE && !(askedRole === DIRECT_ROLE ? data.direct !== null : data.roles.some(({ name }) => name === askedRole));
   const isGone = error === 'not_found' || (wasListed && !isListed) || isRoleGone;
+
+  const asked = data && (askedRole === LEAD_ROLE ? data.leadSessionId : data.sessions.find(row => row.endedAt === null && row.role === askedRole && row.taskId === null)?.id);
+  const shownId = sessionId ?? asked ?? null;
+  const session = data?.sessions.find(row => row.id === shownId) ?? archived ?? undefined;
+  const task = data?.tasks.find(row => row.id === session?.taskId);
+  const hasEnded = isArchived || (session !== undefined && session.endedAt !== null);
+  const role = session?.role ?? askedRole;
+  const facts = useChatFacts(data, { role, session, hasTask: session?.taskId != null, hasEnded });
+
   if (isGone || (error !== null && !data)) {
     return (
       <AppFrame title={t('common.app_name')} isStream>
@@ -374,12 +384,6 @@ function ProjectPage({ projectId, sessionId, namedRole }: { projectId: Id; sessi
   // One address for one conversation, so that the page and what marks it in the side bar agree.
   if (namedRole === ownRole) return <Navigate to={{ pathname: paths.lead(projectId), search: location.search }} replace state={location.state} />;
 
-  const asked = askedRole === LEAD_ROLE ? data.leadSessionId : data.sessions.find(row => row.endedAt === null && row.role === askedRole && row.taskId === null)?.id;
-  const shownId = sessionId ?? asked ?? null;
-  const session = data.sessions.find(row => row.id === shownId) ?? archived ?? undefined;
-  const task = data.tasks.find(row => row.id === session?.taskId);
-  const hasEnded = isArchived || (session !== undefined && session.endedAt !== null);
-  const role = session?.role ?? askedRole;
   const { key, reason } = hasEnded ? { key: 'session.state.ended' } : stateOf(data, session, task, role);
   const title = task?.title ?? (hasEnded ? (session?.title ?? t('session.earlier')) : roleNameOf(data.roles, role, t));
 
@@ -390,6 +394,11 @@ function ProjectPage({ projectId, sessionId, namedRole }: { projectId: Id; sessi
       subtitle={connection === 'offline' ? data.project.name : t('session.subtitle', { project: data.project.name, state: t(key, { reason }) })}
       tools={decidesHere(data.project) ? <Actions data={data} chatRole={session && !task && !hasEnded ? role : null} /> : undefined}
       projectId={projectId}
+      sessionId={shownId}
+      // A worker's chat ends with its task, so a mark goes to the project's own.
+      chat={task ? undefined : roleAddress(role)}
+      taskId={task?.id}
+      facts={facts}
       isStream
       // The Chat tab and the switch above the composer say whose the project's own chat is. Any other one has to be named.
       isTitleShown={sessionId !== undefined || namedRole !== undefined}

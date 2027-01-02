@@ -1,6 +1,6 @@
 import { isTaskOver, type TaskState, type TaskView } from '@orc/contracts';
 
-export type TaskStatus = 'working' | 'waiting' | 'checking' | 'review' | 'merging' | 'needs_you' | 'done' | 'closed' | 'cancelled';
+export type TaskStatus = 'working' | 'waiting' | 'backlog' | 'checking' | 'review' | 'merging' | 'needs_you' | 'done' | 'closed' | 'cancelled';
 /** What a page can show for a task: its status, or that something about it broke. */
 export type ShownStatus = TaskStatus | 'failed';
 
@@ -17,8 +17,11 @@ const BY_STATE: Record<TaskState, TaskStatus> = {
   cancelled: 'cancelled',
 };
 
+/** Nothing starts it until somebody takes it out of the backlog. */
+export const isParked = ({ state, backlog }: Pick<TaskView, 'state' | 'backlog'>): boolean => backlog === true && state === 'ready';
+
 /** The one word for what a worker's task is doing. */
-export const taskStatus = (task: Pick<TaskView, 'state'>): TaskStatus => BY_STATE[task.state];
+export const taskStatus = (task: Pick<TaskView, 'state' | 'backlog'>): TaskStatus => (isParked(task) ? 'backlog' : BY_STATE[task.state]);
 
 /** Nothing happens to the task any more. */
 export const isOver = ({ state }: Pick<TaskView, 'state'>): boolean => isTaskOver(state);

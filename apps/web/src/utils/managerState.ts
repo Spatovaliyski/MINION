@@ -1,27 +1,28 @@
 import type { Id, Ms, WaitReason } from '@orc/contracts';
 import { attentionList } from './attention';
 import type { OverviewData } from './liveViews';
+import { goingOn, isStill, type Going, type GoingViews } from './going';
 import { isLeadSession } from './roleChats';
 
-/** What a project's Manager is doing. `workers`: it has nothing to do until one of them reports. */
+/** What a project's Manager is doing. `busy`: it has nothing to do until some of its tasks get further. */
 export type ManagerState =
   | { kind: 'working'; since: Ms }
   | { kind: 'paused'; reason: string }
   | { kind: 'waiting'; reasons: WaitReason[] }
-  | { kind: 'workers'; count: number }
+  | { kind: 'busy'; going: Going }
   | { kind: 'idle' }
   | { kind: 'none' };
 
-type Views = Pick<OverviewData, 'projects' | 'sessions' | 'tasks'>;
-
-export const managerState = ({ projects, sessions, tasks }: Views, projectId: Id): ManagerState => {
+export const managerState = ({ projects, ...views }: GoingViews & Pick<OverviewData, 'projects'>, projectId: Id): ManagerState => {
+  const { sessions, tasks } = views;
   const project = projects.find(row => row.id === projectId);
   const manager = sessions.find(session => isLeadSession(session, projectId));
   if (manager?.runningTurn) return { kind: 'working', since: manager.runningTurn.startedAt };
   if (project && project.leadPausedReason !== null) return { kind: 'paused', reason: project.leadPausedReason };
   if (project && project.leadWait.length > 0) return { kind: 'waiting', reasons: project.leadWait };
-  const count = tasks.filter(task => task.projectId === projectId && task.state === 'running' && !task.reportsToOwner).length;
-  if (count > 0) return { kind: 'workers', count };
+  // What reports to the owner goes on in the project too, but the Manager doesn't wait for it.
+  const going = goingOn({ ...views, sessions: [], tasks: tasks.filter(task => !task.reportsToOwner) }, projectId);
+  if (!isStill(going)) return { kind: 'busy', going };
   return { kind: manager ? 'idle' : 'none' };
 };
 

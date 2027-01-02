@@ -3,10 +3,16 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { APP_NAME, isToolName, mayCall, mcpTools, OrcError, type Caller, type TeamService, type ToolInput, type ToolName } from '@orc/contracts';
 import { z } from 'zod';
 
-const READS: ReadonlySet<ToolName> = new Set<ToolName>(['get_board', 'get_task', 'get_diff', 'search_project', 'search_notes']);
+const READS: ReadonlySet<ToolName> = new Set<ToolName>(['get_board', 'get_task', 'get_diff', 'search_project', 'search_notes', 'look_at_page', 'see_video']);
 
 /** Changes nothing, so a repeat must be answered afresh and its result is never stored. */
 export const isReadTool = (name: ToolName): boolean => READS.has(name);
+
+/** Without the name of the schema language: it is the one that MCP takes for granted, and every request would carry it once per tool. */
+const schemaOf = (name: ToolName): Tool['inputSchema'] => {
+  const { $schema: _, ...schema } = z.toJSONSchema(mcpTools[name].input, { io: 'input' });
+  return schema as Tool['inputSchema'];
+};
 
 /** The service may only narrow a role's tools: the role rule holds even if it doesn't. */
 const available = (team: TeamService, caller: Caller): ToolName[] =>
@@ -17,7 +23,7 @@ export const listTools = (team: TeamService, caller: Caller): Tool[] =>
     name,
     description: mcpTools[name].description,
     // `input`: what the agent has to send, not what parsing makes of it.
-    inputSchema: z.toJSONSchema(mcpTools[name].input, { io: 'input' }) as Tool['inputSchema'],
+    inputSchema: schemaOf(name),
     // Lets a client run these side by side.
     ...(isReadTool(name) ? { annotations: { readOnlyHint: true } } : {}),
   }));
@@ -69,8 +75,11 @@ export interface ToolRequest {
   timeoutMs: number;
 }
 
-/** Returns the JSON text for the agent. Throws OrcError for everything the agent may read. */
-export const runTool = async ({ team, caller, name, args, requestId, timeoutMs }: ToolRequest): Promise<string> => {
+/** These answer with pictures. As text they would cost the agent a hundred times as much, and show it nothing. */
+const SHOWS: ReadonlySet<ToolName> = new Set<ToolName>(['look_at_page', 'see_video']);
+
+/** The JSON text for the agent, and pictures beside it: JPEG files in base64. Throws OrcError for everything the agent may read. */
+export const answerTool = async ({ team, caller, name, args, requestId, timeoutMs }: ToolRequest): Promise<{ text: string; pictures: string[] }> => {
   if (!isToolName(name)) throw new OrcError('not_found', 'There is no tool with that name.');
   const allowed = available(team, caller);
   if (!allowed.includes(name)) {
@@ -81,5 +90,12 @@ export const runTool = async ({ team, caller, name, args, requestId, timeoutMs }
   const input = parsed.data as ToolInput<typeof name>;
   const key = idempotencyKey(caller, name, requestId, input);
   const result = await withDeadline(team.call(caller, name, input, key), timeoutMs);
-  return JSON.stringify(result) ?? 'null';
+  if (SHOWS.has(name) && result !== null && typeof result === 'object' && 'pictures' in result && Array.isArray(result.pictures)) {
+    const { pictures, ...rest } = result;
+    return { text: JSON.stringify(rest), pictures };
+  }
+  return { text: JSON.stringify(result) ?? 'null', pictures: [] };
 };
+
+/** For an agent on another computer, where no tool answers with a picture. */
+export const runTool = async (request: ToolRequest): Promise<string> => (await answerTool(request)).text;

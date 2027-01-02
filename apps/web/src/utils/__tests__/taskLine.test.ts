@@ -1,20 +1,7 @@
-import type { GateRunView, SystemView } from '@orc/contracts';
-import { approval, hold, project, T0, task } from '../../testing/fixtures';
+import type { SystemView } from '@orc/contracts';
+import { approval, gateRun as run, hold, project, T0, task } from '../../testing/fixtures';
 import { cardLines, taskLine, waitOf } from '../taskLine';
 
-const run = (o: Partial<GateRunView> = {}): GateRunView => ({
-  id: 'g1',
-  taskId: 't1',
-  phase: 'verify',
-  gate: 'test',
-  sha: 'abc1234',
-  configHash: 'h',
-  status: 'running',
-  exitCode: null,
-  startedAt: T0,
-  endedAt: null,
-  ...o,
-});
 const machine = (inUse: number, o: Partial<SystemView> = {}) =>
   ({ slots: { lead: { total: 1, inUse: 0 }, worker: { total: 2, inUse } }, resourceBlock: null, ...o }) as SystemView;
 const nothing = { project: project(), tasks: [], gateRuns: [], holds: [], approvals: [] };

@@ -4,15 +4,23 @@
   // Holds the labels that are only read out, which would otherwise make what is around it scroll.
   position: relative;
   display: flex;
+  // In a narrow chat they go below each other before a name is cut off.
+  flex-wrap: wrap;
   min-width: 0;
 }
 
 .choice {
   min-width: 0;
+  max-width: 100%;
 }
 
-.columns .choice {
-  flex: 1 1 0;
+// Takes the columns of what is around it, see Member.
+@container (min-width: #{$editor-row}) {
+  .columns {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+  }
 }
 
 // Quieter than the model that it belongs to.

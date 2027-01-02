@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { CONFIG_FILE, type DiffFile, type ReviewFlag } from '@orc/contracts';
 import { describe, expect, it } from 'vitest';
 import { parseConfig } from './config.ts';
@@ -58,8 +59,44 @@ describe('protected paths', () => {
     'deploy.sh',
     '.claude/skills/x/scripts/run.sh',
     '.agents/skills/x/scripts/run.sh',
+    // In each project, although this one lists others.
+    'apps/web/CLAUDE.md',
+    'CLAUDE.local.md',
+    '.mcp.json',
+    '.gitlab-ci.yml',
+    '.husky/pre-commit',
+    'app/.husky/pre-commit',
+    '.githooks/pre-push',
+    'lefthook.yml',
+    '.pre-commit-config.yaml',
+    '.gitea/workflows/ci.yml',
+    '.travis.yml',
+    'bitbucket-pipelines.yml',
+    'azure-pipelines.yaml',
+    '.vscode/tasks.json',
+    '.devcontainer/devcontainer.json',
+    '.gitmodules',
+    'certs/server.pem',
+    // Another name of .claude and minion.json on Windows.
+    'CLAUDE~1/settings.local.json',
+    'MINION~1.JSO',
   ])('flags %s', path => {
     expect(flags({ path, ...code })).toContainEqual({ kind: 'protected', path });
+  });
+
+  it('keeps the code of this app that decides about permissions and merges for the owner', () => {
+    const own = parseConfig(readFileSync(new URL('../../../minion.json', import.meta.url), 'utf8'));
+    const files = [
+      'TESTS.md', 'apps/daemon/src/merging/review.ts', 'apps/daemon/src/tasks/takeBack.ts', 'apps/daemon/src/team/team.ts', 'apps/daemon/src/turns/approvals.ts', 'apps/daemon/src/turns/danger.ts',
+      'apps/daemon/src/turns/leadRequests.ts', 'packages/contracts/src/danger.ts', 'packages/contracts/src/gates.ts', 'packages/contracts/src/mcp.ts', 'packages/core/src/danger/harmless.ts',
+      'packages/core/src/transition.ts', 'packages/gates/src/flags.ts',
+    ];
+    for (const path of files) {
+      // Moved without a word to the list, nothing would protect it any more.
+      expect(existsSync(new URL(`../../../${path}`, import.meta.url)), path).toBe(true);
+      const { files: changed, patch } = build([{ path, ...code }]);
+      expect(findFlags(changed, patch, own), path).toContainEqual({ kind: 'protected', path });
+    }
   });
 
   it('flags a rename out of or into a protected place', () => {
@@ -80,6 +117,28 @@ describe('protected paths', () => {
 
 describe('gate scripts and configuration', () => {
   it.each([
+    'App/App.Tests.csproj',
+    'Directory.Build.props',
+    'ci.runsettings',
+    '.cargo/config.toml',
+    'build.rs',
+    'Makefile',
+    'game/project.godot',
+    '.gutconfig.json',
+    'addons/gut/gut_cmdln.gd',
+    '.npmrc',
+    'pnpm-workspace.yaml',
+    'scripts/check-boundaries.mjs',
+    'tools/verify.ps1',
+    'bun.lockb',
+    'libs.versions.toml',
+    '.yarnrc.yml',
+    '.pnpmfile.cjs',
+  ])('flags %s', path => {
+    expect(flags({ path, ...code })).toContainEqual({ kind: 'gate_script_changed', path });
+  });
+
+  it.each([
     'vitest.config.ts',
     'apps/web/Vite.Config.mts',
     'jest.config.cjs',
@@ -91,26 +150,12 @@ describe('gate scripts and configuration', () => {
     'py/conftest.py',
     'pyproject.toml',
     'tox.ini',
-    'App/App.Tests.csproj',
-    'Directory.Build.props',
-    'ci.runsettings',
-    '.cargo/config.toml',
-    'build.rs',
-    'Makefile',
-    'game/project.godot',
-    '.gutconfig.json',
-    'addons/gut/gut_cmdln.gd',
     'eslint.config.js',
-    '.npmrc',
-    'pnpm-workspace.yaml',
-    'scripts/check-boundaries.mjs',
-    'tools/verify.ps1',
     'package-lock.json',
     'npm-shrinkwrap.json',
     'apps/web/pnpm-lock.yaml',
     'yarn.lock',
     'bun.lock',
-    'bun.lockb',
     'Cargo.lock',
     'go.sum',
     'poetry.lock',
@@ -120,22 +165,30 @@ describe('gate scripts and configuration', () => {
     'Gemfile.lock',
     'composer.lock',
     'src/App/packages.lock.json',
-    'libs.versions.toml',
-    '.yarnrc.yml',
-    '.pnpmfile.cjs',
     '.gitignore',
     'src/.gitattributes',
-  ])('flags %s', path => {
-    expect(flags({ path, ...code })).toContainEqual({ kind: 'gate_script_changed', path });
+  ])('flags %s as a setting, which a fresh review can judge', path => {
+    expect(flags({ path, ...code })).toEqual([{ kind: 'check_settings_changed', path }]);
+  });
+
+  it.each(['bun.lockb', 'node_modules/vitest/package.json', '.yarn/plugins/tsconfig.json', 'addons/gut/.editorconfig', 'tests/setup.js'])('leaves %s to the owner, although its name sounds like a setting', path => {
+    const own = parseConfig(JSON.stringify({ gates: [{ name: 'unit', run: 'node tests/setup.js' }] }));
+    const { files, patch } = build([{ path, ...code }]);
+    expect(findFlags(files, patch, own).map(flag => flag.kind)).toContain('gate_script_changed');
+  });
+
+  it('leaves a setting to the owner when its change can not be read whole', () => {
+    const file: DiffFile = { path: 'pnpm-lock.yaml', status: 'M', oldPath: null, added: 9, removed: 0 };
+    expect(findFlags([file], '', config)).toEqual([{ kind: 'gate_script_changed', path: 'pnpm-lock.yaml' }]);
   });
 
   it('flags a deleted lockfile too, because the setup then installs whatever is new', () => {
-    expect(kinds({ path: 'pnpm-lock.yaml', status: 'D', lines: ['-lockfileVersion: 9'] })).toEqual(['gate_script_changed']);
+    expect(kinds({ path: 'pnpm-lock.yaml', status: 'D', lines: ['-lockfileVersion: 9'] })).toEqual(['check_settings_changed']);
   });
 
   it('flags a test configuration renamed away or added', () => {
-    expect(kinds({ path: 'old.txt', status: 'R', oldPath: 'vitest.config.ts' })).toEqual(['gate_script_changed']);
-    expect(kinds({ path: 'sub/jest.config.js', status: 'A', lines: ['+module.exports = {}'] })).toEqual(['gate_script_changed']);
+    expect(kinds({ path: 'old.txt', status: 'R', oldPath: 'vitest.config.ts' })).toEqual(['check_settings_changed']);
+    expect(kinds({ path: 'sub/jest.config.js', status: 'A', lines: ['+module.exports = {}'] })).toEqual(['check_settings_changed']);
   });
 
   it.each([
@@ -149,7 +202,7 @@ describe('gate scripts and configuration', () => {
     ['a jest section', ['+  "jest": { "testMatch": [] },']],
     ['a script that calls another', ['+    "test:unit": "1.0.0",']],
   ])('flags package.json with %s', (_, lines) => {
-    expect(kinds({ path: 'package.json', lines })).toEqual(['gate_script_changed']);
+    expect(kinds({ path: 'package.json', lines })).toEqual(['check_settings_changed']);
   });
 
   it('lets package.json dependencies and version numbers change', () => {
@@ -174,18 +227,18 @@ describe('gate scripts and configuration', () => {
   });
 
   it('flags a renamed or deleted package.json', () => {
-    expect(kinds({ path: 'package.json.bak', status: 'R', oldPath: 'package.json' })).toEqual(['gate_script_changed']);
-    expect(kinds({ path: 'a/package.json', status: 'D', lines: ['-{}'] })).toEqual(['gate_script_changed']);
+    expect(kinds({ path: 'package.json.bak', status: 'R', oldPath: 'package.json' })).toEqual(['check_settings_changed']);
+    expect(kinds({ path: 'a/package.json', status: 'D', lines: ['-{}'] })).toEqual(['check_settings_changed']);
   });
 
   it('tells Cargo.toml dependencies from the rest', () => {
     expect(flags({ path: 'Cargo.toml', lines: [' [dependencies]', '+serde = { version = "1.0", features = ["derive"] }', '+rand = "0.9"'] })).toEqual([]);
-    expect(kinds({ path: 'Cargo.toml', lines: ['+[[test]]', '+harness = false'] })).toEqual(['gate_script_changed']);
+    expect(kinds({ path: 'Cargo.toml', lines: ['+[[test]]', '+harness = false'] })).toEqual(['check_settings_changed']);
   });
 
   it('flags a go.mod replacement only', () => {
     expect(flags({ path: 'go.mod', lines: ['+require example.com/x v1.2.0'] })).toEqual([]);
-    expect(kinds({ path: 'go.mod', lines: ['+replace example.com/x => ./stub'] })).toEqual(['gate_script_changed']);
+    expect(kinds({ path: 'go.mod', lines: ['+replace example.com/x => ./stub'] })).toEqual(['check_settings_changed']);
   });
 });
 

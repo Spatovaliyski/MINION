@@ -57,13 +57,14 @@ describe('the update for linked computers', () => {
     const old = TABLES.map(table => rowsOf(path, table));
     open(path).close();
     const added: Record<string, Row> = {
-      // The last one of these and of the tasks comes from a later update, which `open` makes as well.
-      projects: { main_state: 'here', main_machine_id: null, main_epoch: 1, helper_gates: null, agent_todos: 1 },
-      tasks: { machine_id: null, run_epoch: 0, from_helper: 0, setbacks: '{}' },
-      turns: { machine_id: null },
+      // The last ones of these come from later updates, which `open` makes as well.
+      projects: { main_state: 'here', main_machine_id: null, main_epoch: 1, helper_gates: null, fresh_review: 0, agent_todos: 1 },
+      tasks: { machine_id: null, run_epoch: 0, from_helper: 0, setbacks: '{}', state_since: NOW, merge_yes: null, takes_back: null, conflicts: 0, facts: null, conflict: null, bringing: null, backlog: 0, cleared_at: null },
+      turns: { machine_id: null, first_output_at: null, tool_use: '{}' },
       gate_runs: { machine_id: null },
       approvals: { machine_id: null, lead: null, owner_until: null, unanswered: 0 },
-      notes: {},
+      // A note counts as used on the day of the update.
+      notes: { files: '[]', is_outdated: 0, used_at: expect.toSatisfy((at: number) => Math.abs(Date.now() - at) < 60_000), retired_at: null },
     };
     expect(TABLES.map(table => rowsOf(path, table))).toEqual(old.map((rows, index) => rows.map(row => ({ ...row, ...added[TABLES[index]!] }))));
     expect(inspect(path, db => [db.pragma('foreign_key_check'), db.pragma('integrity_check')])).toEqual([[], [{ integrity_check: 'ok' }]]);

@@ -37,6 +37,20 @@ describe('PictureThumbnails', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('should show a video with its length, how far it is, and all its sheets', () => {
+    const video = { durationMs: null, sheets: [], progress: 0.4 };
+    const { rerender } = render(<PictureThumbnails pictures={[{ id: 'v', src: '', video }]} onRemove={() => {}} />);
+    expect((screen.getByRole('button', { name: 'common.pictures.video' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('progressbar') as HTMLProgressElement).value).toBe(0.4);
+    expect(screen.getByRole('button', { name: 'common.pictures.remove_video' })).toBeTruthy();
+
+    rerender(<PictureThumbnails pictures={[{ id: 'v', src: '/one', video: { durationMs: 65_000, sheets: ['/one', '/two'], progress: null } }]} />);
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByText('1:05')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'common.pictures.video_of' }));
+    expect(screen.getByRole('dialog').querySelectorAll('img')).toHaveLength(2);
+  });
+
   it('should be nothing without pictures', () => {
     const { container } = render(<PictureThumbnails pictures={[]} />);
     expect(container.innerHTML).toBe('');

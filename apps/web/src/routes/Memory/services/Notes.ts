@@ -24,5 +24,5 @@ export class NotesService extends HttpClient {
 
 export namespace NotesService {
   export type NewNote = { projectId: Id | null; text: string; pinned: boolean };
-  export type Change = { text?: string; pinned?: boolean; approved?: true };
+  export type Change = { text?: string; pinned?: boolean; approved?: true; retired?: false };
 }

@@ -1,11 +1,12 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { MAX_CORRECTIVE_PASSES, MAX_UNASKED_INTERRUPTIONS, taskStateSchema, type ErrorKind, type TaskCore, type TaskEvent, type TaskState } from '@orc/contracts';
+import { MAX_CONFLICTS, MAX_CORRECTIVE_PASSES, MAX_UNASKED_INTERRUPTIONS, taskStateSchema, type ErrorKind, type TaskCore, type TaskEvent, type TaskState } from '@orc/contracts';
 import { transition, turnEndEvent } from '../index.ts';
 
 const task = (state: TaskState, patch: Partial<TaskCore> = {}): TaskCore => ({
   state,
   correctivePasses: 0,
+  conflicts: 0,
   errorCount: 0,
   nudges: 0,
   interruptions: 0,
@@ -42,14 +43,17 @@ const events: TaskEvent[] = [
   { t: 'checks_unavailable' },
   { t: 'merged' },
   { t: 'owner_answered' },
+  { t: 'lead_freed' },
+  { t: 'taken_back' },
   { t: 'cancelled' },
 ];
 
 /** Every legal pair and where it leads from a task without failures. Everything else must be refused. */
 const legal: Record<TaskState, Partial<Record<TaskEvent['t'], TaskState>>> = {
-  ready: { dispatched: 'running', cancelled: 'cancelled' },
+  ready: { dispatched: 'running', taken_back: 'verifying', cancelled: 'cancelled' },
   running: {
     submitted: 'verifying',
+    merge_conflict: 'ready',
     reported: 'review',
     submitted_unread: 'ready',
     asked_lead: 'ready',
@@ -71,7 +75,7 @@ const legal: Record<TaskState, Partial<Record<TaskEvent['t'], TaskState>>> = {
     checks_unavailable: 'needs_owner',
     cancelled: 'cancelled',
   },
-  needs_owner: { owner_answered: 'ready', cancelled: 'cancelled' },
+  needs_owner: { owner_answered: 'ready', lead_freed: 'ready', cancelled: 'cancelled' },
   merged: {},
   closed: {},
   accepted: {},
@@ -106,7 +110,6 @@ describe('transition', () => {
   it.each([
     ['verifying', { t: 'gates_failed' }],
     ['merging', { t: 'gates_failed' }],
-    ['merging', { t: 'merge_conflict' }],
     ['review', { t: 'changes_requested', by: 'lead' }],
   ] as const)('%s: %o uses a pass, and the third goes to the owner', (state, event) => {
     expect(after(task(state), event).next).toMatchObject({ state: 'ready', correctivePasses: 1 });
@@ -114,6 +117,12 @@ describe('transition', () => {
       state: 'needs_owner',
       correctivePasses: MAX_CORRECTIVE_PASSES,
     });
+  });
+
+  it.each(['running', 'merging'] as const)('%s: a conflict uses no pass, and only after several the owner hears of it', state => {
+    const before = task(state, { correctivePasses: MAX_CORRECTIVE_PASSES });
+    expect(after(before, { t: 'merge_conflict' })).toMatchObject({ next: { state: 'ready', correctivePasses: MAX_CORRECTIVE_PASSES, conflicts: 1 }, effects: [{ e: 'wake', who: 'task' }] });
+    expect(after({ ...before, conflicts: MAX_CONFLICTS }, { t: 'merge_conflict' })).toMatchObject({ next: { state: 'needs_owner' }, effects: [{ e: 'wake', who: 'lead' }] });
   });
 
   it('takes a report from its worker to the review and to its end, without checks or a merge', () => {
@@ -182,14 +191,13 @@ describe('transition', () => {
   it.each([
     ['verifying', { t: 'gates_failed' }],
     ['merging', { t: 'gates_failed' }],
-    ['merging', { t: 'merge_conflict' }],
   ] as const)('%s: %o wakes the lead only when the worker has no passes left', (state, event) => {
     expect(after(task(state), event).effects).toEqual([{ e: 'wake', who: 'task' }]);
     expect(after(task(state, { correctivePasses: MAX_CORRECTIVE_PASSES }), event).effects).toEqual([{ e: 'wake', who: 'lead' }]);
   });
 
   it('gives a task a clean start after an answer of the owner', () => {
-    const stuck = task('needs_owner', { correctivePasses: 2, errorCount: 2, nudges: 2, interruptions: 3 });
+    const stuck = task('needs_owner', { correctivePasses: 2, conflicts: 5, errorCount: 2, nudges: 2, interruptions: 3 });
     expect(after(stuck, { t: 'owner_answered' }).next).toEqual(task('ready'));
   });
 
@@ -226,6 +234,7 @@ describe('transition', () => {
   const anyTask = fc.record({
     state: fc.constantFrom(...taskStateSchema.options),
     correctivePasses: fc.nat(3),
+    conflicts: fc.nat(6),
     errorCount: fc.nat(3),
     nudges: fc.nat(3),
     interruptions: fc.nat(3),
@@ -256,6 +265,7 @@ describe('transition', () => {
           if (next.mergeRecorded) expect(['merging', 'merged']).toContain(next.state);
           if (next.state === 'cancelled') expect(current.mergeRecorded).toBe(false);
           expect(next.correctivePasses).toBeLessThanOrEqual(MAX_CORRECTIVE_PASSES);
+          expect(next.conflicts).toBeLessThanOrEqual(MAX_CONFLICTS);
           current = next;
         }
       }),

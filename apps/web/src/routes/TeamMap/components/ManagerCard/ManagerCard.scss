@@ -43,6 +43,11 @@
   }
 }
 
+// Several things can go on at once.
+.word {
+  white-space: normal;
+}
+
 .account {
   font-size: $font-sm;
 

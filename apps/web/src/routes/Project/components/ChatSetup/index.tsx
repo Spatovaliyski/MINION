@@ -6,7 +6,7 @@ import { useCarryDraft } from 'hooks/useDraft';
 import { useConnection } from 'hooks/useLive';
 import { useProjectMode } from 'hooks/useProjectMode';
 import { useStoredFlag } from 'hooks/useStoredFlag';
-import { ChevronUp } from 'lucide-react';
+import { ChevronUp, Users } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
@@ -66,7 +66,8 @@ export function ChatSetup({ data, accounts, to, picker }: ChatSetup.Props) {
             ))}
           </ul>
           <p className={cssClasses.hint}>
-            {t('chatSetup.hint')} <Link to={paths.team(project.id)}>{t('chatSetup.more')}</Link>
+            <span>{t('chatSetup.hint')}</span>
+            <Link to={paths.team(project.id)}>{t('chatSetup.more')}</Link>
           </p>
         </div>
       )}
@@ -90,6 +91,7 @@ export function ChatSetup({ data, accounts, to, picker }: ChatSetup.Props) {
           </div>
         ) : (
           <Button kind="ghost" size="sm" aria-expanded={isOpen} aria-controls={isOpen ? teamId : undefined} onClick={() => setIsOpen(!isOpen)}>
+            <Users size={14} strokeWidth={1.75} aria-hidden />
             {teamState}
             <ChevronUp className={classnames(cssClasses.chevron, isOpen && cssClasses.unfolded)} size={14} strokeWidth={1.75} aria-hidden />
           </Button>

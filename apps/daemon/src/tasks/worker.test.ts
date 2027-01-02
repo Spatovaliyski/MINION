@@ -147,7 +147,7 @@ describe('after a turn', () => {
     expect(bench.fakes.codex.turns[1]?.request.prompt).toContain('without a result or a question');
     expect(task.lastError).toMatch(/two turns in a row without a result/);
     expect(await bench.git('ls-tree', '--name-only', task.branch!)).toContain('b.txt');
-    expect(forLead(/two turns in a row without a result/)).toMatchObject([{ wakes: false }]);
+    expect(forLead(/two turns in a row without a result/)).toMatchObject([{ wakes: true }]);
   });
 
   it('says on the task how often it was interrupted before it went to the owner', async () => {

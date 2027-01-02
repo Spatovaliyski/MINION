@@ -49,7 +49,8 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    min-width: 0;
+    // With less room the board scrolls sideways, as beside an open side panel. Narrower cards would break words.
+    min-width: $board-column-width;
     border-right: $border-width solid $color-border;
     overflow-y: auto;
 

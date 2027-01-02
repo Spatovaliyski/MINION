@@ -3,6 +3,12 @@ import type { DesktopBridge } from '@orc/contracts';
 /** What the desktop app gives this page. Null in a browser and on a phone, where nothing of it is shown. */
 export const desktopBridge = (): DesktopBridge | null => (window as Window & { minionDesktop?: DesktopBridge }).minionDesktop ?? null;
 
+/** The preview of the owner's app over a part of this page. Null in a browser, and in an older desktop app, which has only a window for it. */
+export const desktopPreview = (): Pick<DesktopBridge, 'placePreview'> | null => {
+  const bridge = desktopBridge();
+  return bridge && 'placePreview' in bridge ? bridge : null;
+};
+
 /** System notifications through the desktop app. Null in a browser, and in an older desktop app. */
 export const desktopNotices = (): Pick<DesktopBridge, 'notify' | 'onOpen'> | null => {
   const bridge = desktopBridge();

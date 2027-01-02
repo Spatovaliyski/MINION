@@ -6,7 +6,8 @@ import { redact } from '../redact.ts';
 
 /** The adapters put these in place of the token of a turn, so the text is no longer what runs. */
 const STAND_IN = /\[(removed|hidden|redacted)\]/;
-const holdsSecret = (text: string): boolean => STAND_IN.test(text) || redact(text) !== text;
+/** Whether the owner and the Manager would see less than what runs. */
+export const holdsSecret = (text: string): boolean => STAND_IN.test(text) || redact(text) !== text;
 
 /** The way from `root` to `place`, with `/`. Null when it leads out. */
 const within = (root: string, place: string): string | null => {

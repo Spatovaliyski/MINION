@@ -1,10 +1,12 @@
-import { answerKey, askedKey, contactsOf, letteredOptions, OrcError, taskAddress, taskIdOf, type AgentAddress, type Id, type MessageView, type Ms, type QuestionAnswer, type QuestionOption, type QuestionRecord, type QuestionView, type Sender, type Writer } from '@orc/contracts';
+import { answerKey, askedKey, contactsOf, DECIDES_MS, letteredOptions, OrcError, taskAddress, taskIdOf, type AgentAddress, type EventType, type Id, type MessageView, type Ms, type QuestionAnswer, type QuestionOption, type QuestionRecord, type QuestionView, type Reader, type Sender, type Writer } from '@orc/contracts';
 import type { Core } from '../core.ts';
+import { watchDue } from '../due.ts';
 import { need, needMainProject } from '../emit.ts';
 import type { Handlers } from '../http/routes.ts';
+import { isLeadAble, LEAD_ABLE_EVENTS } from '../lead/able.ts';
 import { openHold, releaseHold } from './holds.ts';
 import { post } from './post.ts';
-import { isOver, isOwnersTask, needTask } from './steps.ts';
+import { isOver, isOwnersTask, needTask, withdrawFromLead } from './steps.ts';
 import { quoted } from './text.ts';
 
 export interface Asking {
@@ -32,8 +34,20 @@ export interface Questions {
   teamChanged(w: Writer, projectId: Id, at: Ms): void;
   /** For the worker of a task that is over: nobody has to answer any more. */
   close(w: Writer, taskId: Id, why: string, at: Ms): void;
+  /** Shows the owner what a worker has asked the Manager without an answer in time, and ends the wait for another role. Returns what ends it. */
+  watch(): () => void;
   handlers: Handlers;
 }
+
+/** What brings a question with a time limit, or takes the Manager away from one. */
+const RELEVANT: ReadonlySet<EventType> = new Set<EventType>(['question.created', 'turn.ended', ...LEAD_ABLE_EVENTS]);
+
+/** The Manager had it first, and may still answer: the first answer counts. */
+export const isPassedOn = (read: Reader, { audience, askedBy }: Pick<QuestionRecord, 'audience' | 'askedBy'>): boolean => {
+  const taskId = taskIdOf(askedBy);
+  const task = taskId === null ? null : read.task(taskId);
+  return audience === 'owner' && task !== null && !isOwnersTask(read, task);
+};
 
 /** All that was asked, for an agent that may not remember it. The letters are those the owner sees. */
 const wholeQuestion = ({ context, body, options }: QuestionRecord): string => [context, body, letteredOptions(options).join('\n')].filter(Boolean).join('\n\n');
@@ -50,12 +64,14 @@ const answerText = ({ options, multiple }: QuestionRecord, { answer, chosen = []
   return [`Chosen:\n${lines.join('\n')}`, ...(answer === undefined ? [] : [`Added:\n${answer}`])].join('\n\n');
 };
 
-export const createQuestions = ({ store, clock, newId }: Core): Questions => {
+export const createQuestions = ({ store, clock, newId, log }: Core): Questions => {
   const view = (w: Writer, id: Id): QuestionView => need(w.questionView(id), 'question');
 
   const settle = (w: Writer, question: QuestionRecord, text: string, by: 'owner' | 'system', at: Ms): void => {
     w.answerQuestion(question.id, text, at);
     if (question.askedRole !== null) w.withdrawMessage(askedKey(question.id));
+    // Otherwise it would be woken for a question that has its answer.
+    else if (by === 'owner') withdrawFromLead(w, question.projectId, ({ idempotencyKey }) => idempotencyKey === askedKey(question.id), at);
     for (const hold of w.activeHolds({ questionId: question.id }, at)) releaseHold(w, hold.id, by, at);
     w.emit({ type: 'question.answered', payload: { question: view(w, question.id) }, projectId: question.projectId, sessionId: question.sessionId, at });
   };
@@ -83,7 +99,38 @@ export const createQuestions = ({ store, clock, newId }: Core): Questions => {
     post(w, newId, { ...letter, ...from, key: answerKey(id), sender: by, body: text, wakes: true }, at);
   };
 
+  const passToOwner = (w: Writer, { id, projectId, sessionId }: QuestionRecord, at: Ms): void => {
+    w.passQuestionToOwner(id);
+    for (const { releasedAt: _, ...hold } of w.activeHolds({ questionId: id }, at)) w.emit({ type: 'hold.created', payload: { hold }, projectId, at });
+    w.emit({ type: 'question.created', payload: { question: view(w, id) }, projectId, sessionId, at });
+  };
+
+  /** Of a worker, to the Manager or another role. What the Manager itself asked has no part in this. */
+  const timed = (read: Reader): QuestionRecord[] => read.openQuestions({ audience: 'lead' }).filter(({ askedBy }) => taskIdOf(askedBy) !== null);
+  /** The role works on its answer at this moment. The end of that turn leads to another look. */
+  const isBeingAnswered = (read: Reader, { id, askedRole }: QuestionRecord): boolean => {
+    const turnId = askedRole === null ? null : read.messageByKey(askedKey(id))?.deliveredTurn;
+    return turnId != null && read.turn(turnId)?.state === 'running';
+  };
+  const giveUp = (w: Writer, question: QuestionRecord, at: Ms): void => {
+    if (question.askedRole === null) passToOwner(w, question, at);
+    else answer(w, question.id, 'system', `The role "${question.askedRole}" did not answer in time. Go on without its answer, or ask somebody else.`, at);
+  };
+
+  const look = (): Ms => {
+    const at = clock();
+    const isDue = (read: Reader, question: QuestionRecord): boolean =>
+      (at >= question.createdAt + DECIDES_MS && !isBeingAnswered(read, question)) || (question.askedRole === null && !isLeadAble(read, question.projectId));
+    if (timed(store.read).some(question => isDue(store.read, question))) {
+      store.tx(w => {
+        for (const question of timed(w)) if (isDue(w, question)) giveUp(w, question, at);
+      });
+    }
+    return Math.min(Infinity, ...timed(store.read).filter(question => !isBeingAnswered(store.read, question)).map(({ createdAt }) => createdAt + DECIDES_MS - at));
+  };
+
   return {
+    watch: () => watchDue({ store, log }, { relevant: RELEVANT, look, failure: 'Questions of workers could not be looked through' }),
     ask: (w, { taskIds, askedRole = null, ...asking }, at) => {
       const id = newId();
       w.createQuestion({ id, ...asking, askedRole, createdAt: at });
@@ -110,10 +157,8 @@ export const createQuestions = ({ store, clock, newId }: Core): Questions => {
         }
         const taskId = taskIdOf(askedBy);
         if (taskId === null || !isOwnersTask(w, need(w.task(taskId), 'task'))) continue;
-        w.passQuestionToOwner(id);
         w.withdrawMessage(askedKey(id));
-        for (const { releasedAt: _, ...hold } of w.activeHolds({ questionId: id }, at)) w.emit({ type: 'hold.created', payload: { hold }, projectId, at });
-        w.emit({ type: 'question.created', payload: { question: view(w, id) }, projectId, sessionId: question.sessionId, at });
+        passToOwner(w, question, at);
       }
     },
     close: (w, taskId, why, at) => {
@@ -129,6 +174,24 @@ export const createQuestions = ({ store, clock, newId }: Core): Questions => {
           const text = question.answeredAt === null ? answerText(question, body) : '';
           answer(w, id, 'owner', text, clock());
           return view(w, id);
+        });
+      },
+      answerQuestions: ({ params: { id: projectId }, body: { answers } }) => {
+        needMainProject(store.read, projectId);
+        if (new Set(answers.map(({ questionId }) => questionId)).size < answers.length) throw new OrcError('invalid', 'A question can be answered only once');
+        return store.tx(w => {
+          const at = clock();
+          const answered: Id[] = [];
+          // In one transaction, so that the asker finds all of them when it wakes, and starts one turn instead of one for each.
+          for (const { questionId, given } of answers) {
+            const question = need(w.question(questionId), 'question');
+            if (question.projectId !== projectId) throw new OrcError('not_found', 'This project has no such question');
+            if (question.answeredAt !== null) continue;
+            answer(w, questionId, 'owner', answerText(question, given), at);
+            answered.push(questionId);
+          }
+          if (answered.length === 0) throw new OrcError('conflict', 'These questions already have an answer');
+          return { answered };
         });
       },
     },

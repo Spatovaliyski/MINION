@@ -33,6 +33,13 @@ const SIGN_INS = [
   '.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.claude', '.codex', '.minion', '.password-store', '.config/gh', '.config/gcloud', '.config/git', '.config/op',
   'library/keychains', 'library/application support', 'library/launchagents', 'library/preferences', 'appdata/roaming/microsoft', 'appdata/local/microsoft', 'appdata/roaming/gcloud', 'appdata/roaming/github cli',
 ];
+/** What signs somebody in. Less than SIGN_INS, because reading the settings of a program is usual work. */
+const SECRETS = [
+  '.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.password-store', '.config/gh', '.config/gcloud', '.config/op', 'library/keychains', 'appdata/roaming/gcloud', 'appdata/roaming/github cli',
+  '.npmrc', '.netrc', '_netrc', '.pypirc', '.git-credentials', '.config/git/credentials', '.cargo/credentials', '.cargo/credentials.toml', '.claude.json', '.pgpass',
+];
+/** Directly in the owner's folder: each shell or Git obeys them, so a new one changes as much as an old one. */
+const STARTUP = /^\.(?:zshrc|zshenv|zprofile|zlogin|zlogout|profile|bashrc|bash_profile|bash_login|bash_logout|gitconfig)$/;
 const SINKS = ['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty', '/dev/fd', '/dev/zero'];
 const REGISTRY = /^(?:(?:microsoft\.powershell\.core[\\/])?registry::|hk(?:lm|cu|cr|u|cc):|hkey_)/i;
 
@@ -56,6 +63,7 @@ export class Places {
   readonly #temps: string[];
   readonly #userTemps: string[];
   readonly #private: string[];
+  readonly #readable: string[];
   readonly #home: string;
   readonly #tempDir: string;
   readonly #known = new Map<string, string>();
@@ -67,6 +75,8 @@ export class Places {
     this.#roots = both(root);
     this.#temps = both(tempDir);
     this.#private = [accountDir, ...world.privateDirs].flatMap(both);
+    // Claude Code keeps long outputs in the first, and its file tools may read the work of others in the second.
+    this.#readable = [`${accountDir}/projects`, ...world.privateDirs.map(folder => `${folder}/worktrees`)].flatMap(both);
     this.#home = this.#key(this.#clean(world.home));
     const userTemps = world.isWindows && world.userTempDir ? both(world.userTempDir) : [];
     // The environment can name anything. A drive, a folder of the system or one with the owner's or MINION's files in it frees nothing.
@@ -223,6 +233,20 @@ export class Places {
     // A file of the system in the root of the drive.
     if (this.#world.isWindows && rest.length === 0 && /\.sys$|^bootmgr/.test(first)) return at('system');
     return at('outside');
+  }
+
+  /** Sign-ins and the data of MINION, which not even reading is free of. Takes a path of `spot`. */
+  isSecret(path: string): boolean {
+    const key = this.#key(path);
+    if ([...this.#roots, ...this.#temps, ...this.#readable].some(folder => isWithin(key, folder))) return false;
+    if (this.#private.some(folder => isWithin(key, folder))) return true;
+    // The public half of a key is made to be handed out.
+    return isWithin(key, this.#home) && SECRETS.some(secret => isWithin(key.slice(this.#home.length + 1), secret)) && !key.endsWith('.pub');
+  }
+
+  isStartup(path: string): boolean {
+    const key = this.#key(path);
+    return key.startsWith(`${this.#home}/`) && STARTUP.test(key.slice(this.#home.length + 1));
   }
 
   isRegistry(path: string): boolean {

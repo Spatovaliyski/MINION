@@ -5,14 +5,16 @@
   display: flex;
   flex-direction: column;
   border: $border-width solid $color-border;
-  border-radius: $radius-lg;
+  border-radius: $radius-xl;
   background: $color-surface-card;
   transition:
     border-color $duration-fast $ease-out,
+    background-color $duration-fast $ease-out,
     scale $duration-fast $ease-out;
 
   &:hover {
     border-color: $color-border-control;
+    background: color-mix(in srgb, $color-hover, $color-surface-card 50%);
   }
 
   // Pressed only when its own link is, which covers the whole card.
@@ -30,39 +32,44 @@
   border-color: $color-warn-bar;
 }
 
-.head,
-.state {
+.main {
   display: flex;
   flex-direction: column;
-  padding: $card-inset $space-md;
+  gap: $space-xs;
+  min-width: 0;
+  padding: $space-md;
 }
 
 .head {
-  gap: $space-2xs;
-}
-
-.state {
-  gap: $space-2xs;
-  border-top: $border-width solid $color-border;
+  display: flex;
+  align-items: flex-start;
+  gap: $space-sm;
 }
 
 .heading {
+  flex: 1;
+  min-width: 0;
   font-size: $font-md;
-  font-weight: $weight-medium;
-  line-height: $line-sm;
+  font-weight: $weight-semibold;
+  line-height: $line-md;
 }
 
+// A long title is read in the task. Here its start is enough to know it again.
 .title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   color: $color-ink;
   text-decoration: none;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 
   // The card is the target, for a finger as well as for a mouse.
   &::after {
     content: '';
     position: absolute;
     inset: 0;
-    border-radius: $radius-lg;
+    border-radius: $radius-xl;
   }
 
   &:focus-visible {
@@ -74,24 +81,40 @@
   }
 }
 
-.who,
-.status {
-  display: flex;
-  align-items: center;
-  gap: $space-xs;
-  min-width: 0;
+// Above the link that covers the card. Shown while somebody is at the card, and always where there is no mouse.
+.menu {
+  position: absolute;
+  top: $space-xs;
+  right: $space-xs;
+  border-radius: $radius-md;
+  // Over the end of a long title.
+  background: $color-surface-card;
+  opacity: 0;
+  transition: opacity $duration-fast $ease-out;
+
+  .card:hover &,
+  &:focus-within,
+  &:has([aria-expanded='true']) {
+    opacity: 1;
+  }
+
+  @include touch {
+    position: relative;
+    inset: auto;
+    flex: none;
+    margin: (-$space-sm) (-$space-sm) (-$space-sm) 0;
+    opacity: 1;
+  }
 }
 
 .who {
+  display: flex;
   flex-wrap: wrap;
-  column-gap: $space-sm;
+  align-items: center;
+  gap: $space-2xs $space-sm;
+  min-width: 0;
   color: $color-ink-muted;
   font-size: $font-sm;
-}
-
-// The time goes below the state where a narrow lane has no room for both.
-.status {
-  flex-wrap: wrap;
 }
 
 .names {
@@ -114,7 +137,7 @@
   color: $color-ink-muted;
   font-size: $font-sm;
   line-height: $line-sm;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 // Its end says what happens next, so it is never cut off.
@@ -122,17 +145,90 @@
   color: $color-ink-muted;
   font-size: $font-sm;
   line-height: $line-sm;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 // It says what the owner has to do, often with the names of files.
 .attention .line {
   -webkit-line-clamp: 8;
+  color: $color-ink-body;
+}
+
+// What there is of it, in one quiet line: the branch gives way first.
+.work {
+  display: flex;
+  align-items: center;
+  gap: $space-2xs $space-sm;
+  color: $color-ink-subtle;
+  font-size: $font-sm;
+}
+
+.branch {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: $space-2xs;
+  min-width: 0;
+
+  > svg {
+    flex: none;
+  }
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.size {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  gap: $space-xs;
+  font-variant-numeric: tabular-nums;
+}
+
+.checks {
+  flex: none;
+}
+
+.added {
+  color: $color-ok-ink;
+}
+
+.removed {
+  color: $color-danger-ink;
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+// How it stands, and what to do about it. The button goes below the words where a lane is narrow.
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-xs $space-sm;
+  min-height: $card-foot-height;
+  padding: $space-2xs $space-md;
+  border-top: $border-width solid $color-border;
+}
+
+// A line in place of the state's word can be longer than the card is wide.
+.status {
+  flex: 1 1 auto;
+  white-space: normal;
+}
+
+.since {
+  flex: none;
 }
 
 // Above the link that covers the card, or a press would only reach that.
 .action {
   position: relative;
-  align-self: flex-start;
-  margin-top: $space-2xs;
+  flex: none;
+  margin-block: $space-2xs;
 }

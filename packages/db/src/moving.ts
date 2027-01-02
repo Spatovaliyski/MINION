@@ -95,6 +95,8 @@ export const readDeparting = (sql: Sql, { project, roles, account }: Leaving, { 
       dependsOn: t.dependsOn,
       planAfter: t.planAfter,
       leadReviews: t.leadReviews,
+      ...(t.backlog && { backlog: true as const }),
+      ...(t.clearedAt !== null && { clearedAt: t.clearedAt }),
       correctivePasses: t.correctivePasses,
       errorCount: t.errorCount,
       nudges: t.nudges,
@@ -173,8 +175,8 @@ export const readDeparting = (sql: Sql, { project, roles, account }: Leaving, { 
   );
   for (const { role, pausedReason } of project.roleChats) each({ row: 'role_chat', role, pausedReason });
   // A proposal that the owner hasn't seen can't say so there, and must not look like one that they have.
-  visit(notesTable, `${inProject} AND x.approved = 1`, ({ id, text, author, pinned, createdAt, updatedAt }) =>
-    each({ row: 'note', id, text, author: author.by === 'owner' ? null : { role: author.role, taskId: author.taskId }, pinned, createdAt, updatedAt }),
+  visit(notesTable, `${inProject} AND x.approved = 1`, ({ projectId: _, author, approved: _a, ...note }) =>
+    each({ row: 'note', ...note, author: author.by === 'owner' ? null : { role: author.role, taskId: author.taskId } }),
   );
   visit(picturesTable, inProject, ({ id, messageId, taskId, type, bytes }) => hasPicture(id) && each({ row: 'picture', id, messageId, taskId, seenIn: null, type, bytes, createdAt: null }));
   visit(seenPicturesTable, inProject, ({ id, sessionId, type, bytes, createdAt }) => hasPicture(id) && each({ row: 'picture', id, messageId: null, taskId: null, seenIn: sessionId, type, bytes, createdAt }));
@@ -269,7 +271,8 @@ export const storeArrived = (sql: Sql, rows: Iterable<HandoverRow>, arrival: Arr
     }
     if (type === 'message.created') {
       const { pictures = [], ...message } = event.payload.message;
-      const kept = pictures.flatMap(picture => {
+      // The files of videos stay behind, so their sheets arrive as plain pictures.
+      const kept = pictures.flatMap(({ video: _video, ...picture }) => {
         const id = pictureOf(picture.id);
         return id === null ? [] : [{ ...picture, id }];
       });
@@ -316,7 +319,7 @@ export const storeArrived = (sql: Sql, rows: Iterable<HandoverRow>, arrival: Arr
       }
       case 'message': {
         const { row: _, source, ...message } = row;
-        messagesTable.insert(sql, { ...message, projectId, sourceTurn: source?.turnId ?? null, sourceBlock: source?.block ?? null });
+        messagesTable.insert(sql, { ...message, passed: null, projectId, sourceTurn: source?.turnId ?? null, sourceBlock: source?.block ?? null });
         break;
       }
       case 'question': {

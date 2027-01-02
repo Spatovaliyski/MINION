@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { AGENT_NOTE_MAX_CHARS, mcpTools, MAX_AGENT_NOTES, NOTE_RETIRED_MS, NOTE_UNUSED_MS } from '@orc/contracts';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Core } from '../core.ts';
 import { startBench, waitFor, type Bench } from '../testing/bench.ts';
+import { outdatedNotes } from './life.ts';
 import { createNotes, type AgentAuthor } from './notes.ts';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 90_000 });
@@ -48,12 +50,16 @@ it('protects what belongs to the owner, and keeps no note twice', async () => {
   expect(store.read.note(own.id)).toBeNull();
   await bench.browser.call('updateNote', { params: { id: better.id }, body: { pinned: true } });
   expect(() => save({ text: 'x', replaces: better.id })).toThrow('pinned');
+  // What the owner has rewritten is theirs, pinned or not.
+  await bench.browser.call('updateNote', { params: { id: better.id }, body: { text: 'Tests need Node 26', pinned: false } });
+  expect(store.read.note(better.id)?.author).toEqual({ by: 'owner' });
+  expect(() => save({ text: 'x', replaces: better.id })).toThrow('only the owner');
 });
 
 it('shows a proposal for all projects to nobody before the owner approves', async () => {
   const { save, notes, store } = await setUp();
   const proposal = save({ text: 'Zebras are striped', everywhere: true });
-  const context = () => notes.contextFor(store.read, bench.projectId, 'zebras', { model: null, hits: [] }, Date.now());
+  const context = () => store.tx(w => notes.contextFor(w, bench.projectId, 'zebras', { model: null, hits: [] }, Date.now()));
   expect(proposal).toMatchObject({ approved: false, projectId: null });
   expect(context()).toBeNull();
   await bench.browser.call('updateNote', { params: { id: proposal.id }, body: { approved: true } });
@@ -64,4 +70,50 @@ it('shows a proposal for all projects to nobody before the owner approves', asyn
   await bench.say('And now?');
   await waitFor('the second turn', () => bench.events('turn.ended').length === 2);
   expect(bench.fakes.claude.turns[1]?.request.prompt).not.toContain('Zebras are striped');
+});
+
+it('retires what no session uses, and never what the owner wrote or pinned', async () => {
+  const { store, notes, save, create } = await setUp();
+  const old = Date.now() - NOTE_UNUSED_MS - 1000;
+  const [unused, pinned, used] = [save({ text: 'Ports start at 4000' }), save({ text: 'Pinned by the owner' }), save({ text: 'Zebras are striped' })];
+  const owners = await create('Never deploy on Fridays');
+  await bench.browser.call('updateNote', { params: { id: pinned.id }, body: { pinned: true } });
+  store.tx(w => w.markNotes([unused.id, pinned.id, used.id, owners.id], { usedAt: old }));
+  const context = (about: string) => store.tx(w => notes.contextFor(w, bench.projectId, about, { model: null, hits: [] }, Date.now()));
+  expect(context('zebras')).toContain('Zebras are striped');
+  notes.tidy();
+  const retired = () => store.read.notes(bench.projectId).filter(note => note.retiredAt !== null).map(({ id }) => id);
+  expect(retired()).toEqual([unused.id]);
+  expect(context('ports') ?? '').not.toContain('Ports start');
+  expect(notes.search(bench.projectId, 'ports').total).toBe(0);
+
+  await bench.browser.call('updateNote', { params: { id: unused.id }, body: { retired: false } });
+  notes.tidy();
+  expect(retired()).toEqual([]);
+  // Written down again, it comes back as well.
+  store.tx(w => w.markNotes([unused.id], { retiredAt: Date.now() }));
+  expect(save({ text: 'Ports start at 4000' })).toMatchObject({ id: unused.id, retiredAt: null });
+
+  store.tx(w => w.markNotes([unused.id], { retiredAt: Date.now() - NOTE_RETIRED_MS - 1000 }));
+  notes.tidy();
+  expect(store.read.note(unused.id)).toBeNull();
+  expect(store.read.note(owners.id)).not.toBeNull();
+});
+
+it('keeps a fixed number of short notes by agents, and lets those go first whose files have changed', async () => {
+  const { store, save } = await setUp();
+  const first = save({ text: 'The first one' });
+  const wrong = save({ text: 'Prices are added up in src/prices.ts' });
+  expect(wrong.files).toEqual(['src/prices.ts']);
+  const before = Date.now() - 1000;
+  const outdated = (changed: string[]) => outdatedNotes(store.read, bench.projectId, { all: ['src/prices.ts', 'src/other.ts'], changed }, before);
+  expect(outdated(['src/other.ts'])).toEqual([]);
+  expect(outdated(['src/prices.ts'])).toEqual([wrong.id]);
+  store.tx(w => w.markNotes([wrong.id], { isOutdated: true }));
+  for (let i = 0; i < MAX_AGENT_NOTES - 1; i++) save({ text: `Fact number ${i}` });
+  const active = store.read.notes(bench.projectId).filter(note => note.retiredAt === null);
+  expect(active).toHaveLength(MAX_AGENT_NOTES);
+  expect(active.map(({ id }) => id)).toContain(first.id);
+  expect(store.read.note(wrong.id)?.retiredAt).not.toBeNull();
+  expect(mcpTools.save_note.input.safeParse({ text: 'x'.repeat(AGENT_NOTE_MAX_CHARS + 1) }).success).toBe(false);
 });

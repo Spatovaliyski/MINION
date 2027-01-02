@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { agentAddressSchema, idSchema, SHRUNK_PICTURE_SIDE, taskIdOf, type AgentAddress, type Id, type PreviewMark } from '@orc/contracts';
+import { agentAddressSchema, idSchema, SHRUNK_PICTURE_SIDE, taskIdOf, type AgentAddress, type Id, type PreviewMark, type PreviewPlace } from '@orc/contracts';
 import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent, NativeImage, WebContents, WebContentsView } from 'electron';
 import type { PreviewAddresses } from './previewAddresses.ts';
 import { isMinionAddress, mayNavigate, mayRequest, parsePreviewAddress, shownAddress } from './previewRules.ts';
@@ -11,7 +11,7 @@ export type { Minion };
 /** Without "persist:", so what the previewed app stores ends with this app and never meets MINION's cookies. */
 const PARTITION = 'preview';
 /** The height of MINION's bar above the page. Keep in sync with `header` in preview/preview.css. */
-const BAR_HEIGHT = 84;
+const BAR_HEIGHT = 76;
 /** How long the page of MINION has to say that it took a mark. */
 const TAKE_TIMEOUT_MS = 10_000;
 /** A screenshot of a large window as PNG stays far below this. */
@@ -40,10 +40,20 @@ export interface Preview {
   close(): void;
 }
 
+/** Where the preview is: in a window of its own, or over a part of MINION's page. */
+interface Frame {
+  bar: WebContents;
+  /** Of the page alone. */
+  setVisible(isVisible: boolean): void;
+  bringUp(): void;
+  close(): void;
+  /** Only over MINION's page. Null takes it off. */
+  place?(place: PreviewPlace | null): void;
+}
+
 interface Opened {
-  window: BrowserWindow;
-  view: WebContentsView;
-  /** The view's page, kept here: Electron takes it off the view once it is destroyed. */
+  frame: Frame;
+  /** The previewed page, kept here: Electron takes it off its view once it is destroyed. */
   page: WebContents;
   projectId: Id;
   to: AgentAddress;
@@ -63,6 +73,7 @@ interface Opened {
 interface PreviewState {
   address: string;
   canMark: boolean;
+  canGoBack: boolean;
   problem: string | null;
   /** What is going on and what to do next, while there is no problem. */
   hint: string;
@@ -75,6 +86,7 @@ interface Added {
   y?: unknown;
 }
 
+const isLength = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const isShare = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= 1;
 
 const hintOf = ({ opening, isRemote }: Opened, isThere: boolean): string => {
@@ -84,7 +96,7 @@ const hintOf = ({ opening, isRemote }: Opened, isThere: boolean): string => {
 };
 
 /**
- * The preview window: the owner's app, which is not trusted, under a bar of MINION's own. The owner
+ * The preview: the owner's app, which is not trusted, under a bar of MINION's own. The owner
  * marks a picture of the page, never the page itself, so the page can neither place a mark nor
  * read the note. What is marked goes into the message box, and only the owner sends it from there.
  */
@@ -115,13 +127,14 @@ export const createPreview = ({ electron, minion, bringUp, frame, addresses, ico
     return {
       address: current.problem ? current.asked : url || current.asked,
       canMark: isThere,
+      canGoBack: current.page.navigationHistory.canGoBack(),
       problem: current.problem,
       hint: hintOf(current, isThere),
     };
   };
 
   const push = (current: Opened) => {
-    if (!current.window.isDestroyed() && !current.page.isDestroyed()) current.window.webContents.send('preview:changed', state(current));
+    if (!current.frame.bar.isDestroyed() && !current.page.isDestroyed()) current.frame.bar.send('preview:changed', state(current));
   };
 
   const load = (current: Opened, address: string) => {
@@ -135,7 +148,7 @@ export const createPreview = ({ electron, minion, bringUp, frame, addresses, ico
   /** Shows the live page again and forgets the picture of it. */
   const showPage = (current: Opened) => {
     current.shot = null;
-    current.view.setVisible(true);
+    current.frame.setVisible(true);
   };
 
   const reload = (current: Opened) => {
@@ -204,13 +217,37 @@ export const createPreview = ({ electron, minion, bringUp, frame, addresses, ico
     contents.on('did-stop-loading', arrived);
     contents.on('did-navigate-in-page', () => push(current));
     contents.on('did-finish-load', () => push(current));
-    // The page closed itself.
-    contents.on('destroyed', () => {
-      if (!current.window.isDestroyed()) current.window.close();
-    });
   };
 
-  const create = (projectId: Id, to: AgentAddress, { origin, isRemote }: Minion): void => {
+  const start = (frame: Frame, page: WebContents, projectId: Id, to: AgentAddress, { origin, isRemote }: Minion): Opened => {
+    const current: Opened = { frame, page, projectId, to, origin, isRemote, asked: '', opening: null, problem: null, shot: null };
+    opened = current;
+    frame.bar.setWindowOpenHandler(() => ({ action: 'deny' }));
+    frame.bar.on('will-navigate', event => event.preventDefault());
+    // Also after a reload of the bar, which forgets that the page was hidden for marking.
+    frame.bar.on('did-finish-load', () => {
+      showPage(current);
+      push(current);
+    });
+    guardPage(current);
+    takeKeys(current, frame.bar, true);
+    takeKeys(current, page, false);
+    return current;
+  };
+
+  const loadSaved = (current: Opened) => {
+    const saved = addresses.get(keyOf(current));
+    if (saved && !isMinionAddress(saved, current.origin)) load(current, saved);
+  };
+
+  const barPreferences = { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: frame.preload };
+  const pageView = () =>
+    new electron.WebContentsView({
+      // No preload: the page gets nothing from this app.
+      webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, navigateOnDragDrop: false, safeDialogs: true },
+    });
+
+  const openWindow = (projectId: Id, to: AgentAddress, found: Minion): void => {
     guardSession();
     const window = new electron.BrowserWindow({
       width: 1200,
@@ -219,26 +256,17 @@ export const createPreview = ({ electron, minion, bringUp, frame, addresses, ico
       minHeight: 420,
       title: texts.previewTitle,
       icon: icon(),
-      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: frame.preload },
+      webPreferences: barPreferences,
     });
-    const view = new electron.WebContentsView({
-      // No preload: the page gets nothing from this app.
-      webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, navigateOnDragDrop: false, safeDialogs: true },
-    });
-    const current: Opened = { window, view, page: view.webContents, projectId, to, origin, isRemote, asked: '', opening: null, problem: null, shot: null };
-    opened = current;
-
     window.removeMenu();
-    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    window.webContents.on('will-navigate', event => event.preventDefault());
-    // Also after a reload of the bar, which forgets that the page was hidden for marking.
-    window.webContents.on('did-finish-load', () => {
-      showPage(current);
-      push(current);
-    });
-    guardPage(current);
-    takeKeys(current, window.webContents, true);
-    takeKeys(current, view.webContents, false);
+    const view = pageView();
+    const page = view.webContents;
+    const close = () => {
+      if (!window.isDestroyed()) window.close();
+    };
+    const current = start({ bar: window.webContents, setVisible: isVisible => view.setVisible(isVisible), bringUp: () => bringUp(window), close }, page, projectId, to, found);
+    // The page closed itself.
+    page.on('destroyed', close);
 
     window.contentView.addChildView(view);
     const layout = () => {
@@ -250,22 +278,85 @@ export const createPreview = ({ electron, minion, bringUp, frame, addresses, ico
     window.on('closed', () => {
       if (opened === current) opened = null;
       // Electron keeps a view's page alive after its window.
-      if (!current.page.isDestroyed()) current.page.close();
+      if (!page.isDestroyed()) page.close();
     });
     void window.loadFile(frame.file);
-    const saved = addresses.get(keyOf(current));
-    if (saved && !isMinionAddress(saved, origin)) load(current, saved);
+    loadSaved(current);
+  };
+
+  /** Over MINION's page, in the same two parts as in the window. They are drawn by this app, so MINION's page can't look into them. */
+  const openOver = (first: PreviewPlace, found: Minion): Opened => {
+    guardSession();
+    const { window } = found;
+    const bar = new electron.WebContentsView({ webPreferences: barPreferences });
+    const view = pageView();
+    const page = view.webContents;
+    const barPage = bar.webContents;
+    let isPlaced = false;
+    let last = first;
+    let isVisible = true;
+    const show = () => {
+      bar.setVisible(isPlaced);
+      view.setVisible(isPlaced && isVisible);
+    };
+    const place = (next: PreviewPlace | null) => {
+      isPlaced = next !== null && next.width > 0 && next.height > 0;
+      if (next && isPlaced) {
+        last = next;
+        // The page counts in its own pixels, which a zoom makes larger.
+        const zoom = window.webContents.getZoomFactor();
+        const [x, y, width, height] = [next.x, next.y, next.width, next.height].map(length => Math.round(length * zoom)) as [number, number, number, number];
+        bar.setBounds({ x, y, width, height });
+        view.setBounds({ x, y: y + BAR_HEIGHT, width, height: Math.max(0, height - BAR_HEIGHT) });
+      }
+      show();
+    };
+    const hide = (event: { isMainFrame: boolean; isSameDocument: boolean }) => {
+      // The new page says again where it wants it.
+      if (event.isMainFrame && !event.isSameDocument) place(null);
+    };
+    let isClosed = false;
+    const close = () => {
+      if (isClosed) return;
+      isClosed = true;
+      if (opened === current) opened = null;
+      window.removeListener('closed', close);
+      if (!window.isDestroyed()) {
+        window.webContents.removeListener('did-start-navigation', hide);
+        window.contentView.removeChildView(bar);
+        window.contentView.removeChildView(view);
+      }
+      for (const contents of [barPage, page]) if (!contents.isDestroyed()) contents.close();
+    };
+    const setVisible = (next: boolean) => {
+      isVisible = next;
+      show();
+    };
+    const current = start({ bar: barPage, setVisible, bringUp: () => bringUp(window), close, place }, page, first.projectId, first.to, found);
+    // The page closed itself. An empty one takes its place, as loading it again could go on for ever.
+    page.on('destroyed', () => {
+      if (isClosed) return;
+      close();
+      if (!window.isDestroyed()) openOver({ ...last, to: current.to }, found).frame.place?.(isPlaced ? { ...last, to: current.to } : null);
+    });
+    window.on('closed', close);
+    window.webContents.on('did-start-navigation', hide);
+    window.contentView.addChildView(bar);
+    window.contentView.addChildView(view);
+    place(first);
+    void barPage.loadFile(frame.file);
+    return current;
   };
 
   const close = () => {
     const current = opened;
     opened = null;
-    if (current && !current.window.isDestroyed()) current.window.close();
+    current?.frame.close();
   };
 
   /** The open preview, if the sender is its bar. */
   const askingBar = (event: IpcMainInvokeEvent): Opened | null => {
-    if (!opened || !isTopOf(event, opened.window.webContents)) return null;
+    if (!opened || !isTopOf(event, opened.frame.bar)) return null;
     return event.senderFrame!.url === frameUrl ? opened : null;
   };
 
@@ -302,6 +393,8 @@ export const createPreview = ({ electron, minion, bringUp, frame, addresses, ico
     if (opened !== current) return null;
     showPage(current);
     bringUp(found.window);
+    // Over the page, the bar would keep the keyboard.
+    found.window.webContents.focus();
     return null;
   };
 
@@ -311,12 +404,29 @@ export const createPreview = ({ electron, minion, bringUp, frame, addresses, ico
     const recipient = agentAddressSchema.safeParse(to);
     // A worker's chat ends with its task, so marks go to the Manager or a role.
     if (!found || !project.success || !recipient.success || taskIdOf(recipient.data) !== null) return;
-    if (opened && opened.origin === found.origin && opened.projectId === project.data) {
+    if (opened && !opened.frame.place && opened.origin === found.origin && opened.projectId === project.data) {
       opened.to = recipient.data;
-      return bringUp(opened.window);
+      return opened.frame.bringUp();
     }
     close();
-    create(project.data, recipient.data, found);
+    openWindow(project.data, recipient.data, found);
+  });
+
+  electron.ipcMain.handle('page:place-preview', (event, wanted: unknown) => {
+    const found = askingPage(event, minion());
+    if (!found) return;
+    if (wanted === null) return opened?.frame.place?.(null);
+    const { projectId, to, x, y, width, height } = (wanted ?? {}) as Partial<Record<keyof PreviewPlace, unknown>>;
+    const project = idSchema.safeParse(projectId);
+    const recipient = agentAddressSchema.safeParse(to);
+    if (!project.success || !recipient.success || taskIdOf(recipient.data) !== null || !isLength(x) || !isLength(y) || !isLength(width) || !isLength(height)) return;
+    const place = { projectId: project.data, to: recipient.data, x, y, width, height };
+    if (opened?.frame.place && opened.origin === found.origin && opened.projectId === place.projectId) {
+      opened.to = place.to;
+      return opened.frame.place(place);
+    }
+    close();
+    loadSaved(openOver(place, found));
   });
 
   electron.ipcMain.on('page:mark-taken', (event, id: unknown, taken: unknown) => {
@@ -341,6 +451,13 @@ export const createPreview = ({ electron, minion, bringUp, frame, addresses, ico
     return null;
   });
 
+  electron.ipcMain.handle('preview:back', event => {
+    const current = askingBar(event);
+    if (!current?.page.navigationHistory.canGoBack()) return;
+    showPage(current);
+    current.page.navigationHistory.goBack();
+  });
+
   electron.ipcMain.handle('preview:reload', event => {
     const current = askingBar(event);
     if (current) reload(current);
@@ -355,7 +472,7 @@ export const createPreview = ({ electron, minion, bringUp, frame, addresses, ico
     const { width, height } = image.getSize();
     if (Math.max(width, height) > SHRUNK_PICTURE_SIDE) image = image.resize(width > height ? { width: SHRUNK_PICTURE_SIDE } : { height: SHRUNK_PICTURE_SIDE });
     current.shot = { address };
-    current.view.setVisible(false);
+    current.frame.setVisible(false);
     return image.toDataURL();
   });
 

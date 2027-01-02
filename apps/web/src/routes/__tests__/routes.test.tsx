@@ -111,6 +111,7 @@ describe('needs you', () => {
     await openApp('/', { 'GET /api/system': system({ diskFree: 5.9 * 1024 ** 3, resourceBlock: block }) });
 
     expect(screen.getByText('needs.strip')).toBeTruthy();
+    fireEvent.click(screen.getByTitle('workspace.open_workstation'));
     expect(screen.getByText('rail.resources_paused')).toBeTruthy();
   });
 });

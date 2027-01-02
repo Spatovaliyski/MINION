@@ -7,10 +7,11 @@ import { MachineMark } from 'components/MachineMark';
 import { OpenMenu } from 'components/OpenMenu';
 import { QuestionCard } from 'components/QuestionCard';
 import { ReviewSwitch } from 'components/ReviewSwitch';
+import { SidePanel } from 'components/SidePanel';
 import { TaskState } from 'components/TaskState';
+import { TodoList } from 'components/TodoList';
 import { Badge } from 'components/ui/Badge';
 import { Button } from 'components/ui/Button';
-import { Dialog } from 'components/ui/Dialog';
 import { SegmentedControl } from 'components/ui/SegmentedControl';
 import { Skeleton } from 'components/ui/Skeleton';
 import { useDecisions } from 'hooks/useDecisions';
@@ -21,13 +22,13 @@ import { useNow } from 'hooks/useNow';
 import { usePush } from 'hooks/usePush';
 import { useReviewChoice } from 'hooks/useReviewChoice';
 import { useLiveSystem } from 'hooks/useSystem';
-import { useTaskAddress } from 'hooks/useTaskAddress';
 import { useTaskDetail } from 'hooks/useTaskDetail';
 import { CircleX, MessageSquareText, TriangleAlert } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { checkLines, checksOf } from 'utils/checkResults';
+import { movementOf, movingSince } from 'utils/going';
 import type { ProjectData } from 'utils/liveViews';
 import { effortName } from 'utils/effort';
 import { decidesHere, isLeftBehind, placeOfTask, reviewLine, silenceOf } from 'utils/machines';
@@ -35,17 +36,21 @@ import { modelName } from 'utils/models';
 import { ownerNeed } from 'utils/ownerNeed';
 import { paths, wantsChanges } from 'utils/paths';
 import { placeLine } from 'utils/push';
-import { lineText, taskLine, waitOf, workingSince } from 'utils/taskLine';
+import { lineText, taskLine, waitOf } from 'utils/taskLine';
+import { stateLabel } from 'utils/fixing';
+import { takenBackBy } from 'utils/takenBack';
+import { taskTodo } from 'utils/todoProgress';
 import { isOver, isUnchanged, taskStatus, type TaskStatus } from 'utils/taskStatus';
 import { formatUntil } from 'utils/waitText';
 import { ActionBar } from './components/ActionBar';
 import { actionsFor } from './components/ActionBar/actions';
-import { Changes } from './components/Changes';
+import { Changes, WorkChanges } from './components/Changes';
 import { Checks } from './components/Checks';
 import { History } from './components/History';
 import { LeftBehind } from './components/LeftBehind';
 import { Overview } from './components/Overview';
 import { PushSwitch } from './components/PushSwitch';
+import { Workspace } from './components/Workspace';
 import { decidedBy, merge, taskHistory } from './history';
 import cssClasses from './TaskPanel.scss';
 
@@ -163,12 +168,15 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
   // Otherwise this is a copy to read, and the daemon refuses every change.
   const canDecide = decidesHere(data.project);
   // A link from an approval card asks for the changes right away.
-  const { state } = useLocation();
+  const { state, pathname } = useLocation();
   const [chosenView, setView] = React.useState<View>(wantsChanges(state) ? 'changes' : 'task');
   const task = data.tasks.find(row => row.id === detail.task.id) ?? detail.task;
   const unchanged = isUnchanged(task);
   const isReport = task.kind === 'report';
   const views = unchanged || isReport ? UNCHANGED_VIEWS : VIEWS;
+  // Its folder can only be read on this computer, and after the end of a turn everything in it is committed.
+  const hasWork = !isReport && task.state === 'running' && task.worktree !== null && (task.machineId ?? null) === null;
+  const [wantsHandedIn, setWantsHandedIn] = React.useState(false);
   const view = views.includes(chosenView) ? chosenView : 'task';
   useFollow(data, task, refetch);
   const { connection } = useConnection();
@@ -207,7 +215,8 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
   const unanswered = decided('nobody');
   const need = ownerNeed(task, data);
   const status: TaskStatus = need ? 'needs_you' : taskStatus(task);
-  const since = task.state === 'running' ? workingSince(task, data.sessions) : null;
+  const isAway = connection === 'offline';
+  const movement = isAway ? null : movementOf(task, data);
   const hasGates = data.project.config.gates.length > 0;
   const sessionId = task.sessionId ?? sessions.reduce((a, b) => (a && a.createdAt > b.createdAt ? a : b), sessions[0])?.id;
   const account = accounts.find(row => row.id === task.accountId);
@@ -215,6 +224,8 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
   const reviewer = task.reportsToOwner ? '_yours' : task.leadReviews ? '' : '_chosen';
   const reviewHint = isReport ? `review_hint_report${reviewer}` : !hasGates ? 'review_hint_unchecked' : `review_hint${reviewer}`;
   const over = isOver(task);
+  const todo = isAway ? null : taskTodo(task, data.sessions);
+  const chat = sessionId && paths.session(task.projectId, sessionId);
   // A question is on its card below, so the line would only repeat it.
   const place = placeLine(task, current);
   const machineId = placeOfTask(task, gateRuns);
@@ -225,7 +236,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
   const makers = over ? [] : (task.makers ?? []);
   // The card or the box says it already.
   const lines = need?.kind === 'question' || need?.kind === 'approval' || need?.kind === 'merge' || isLeft ? [] : silence ? [silence] : task.state === 'review' ? waitOf(task, data, system, now) : taskLine(task, need, data, system, now);
-  const actions = canDecide ? actionsFor(task, need, data.holds.some(hold => hold.kind === 'base_blocked' && hold.taskId === task.id)) : [];
+  const actions = canDecide ? actionsFor(task, need, data.holds.some(hold => hold.kind === 'base_blocked' && hold.taskId === task.id), takenBackBy(data.tasks, task.id) !== undefined) : [];
   // Where work goes online by itself, there is nothing to allow or to add to a merge.
   const asksToPush = !isReport && push !== null && push.remote !== null && data.project.pushPolicy === 'ask';
   // A permission that is there can always be taken back.
@@ -233,10 +244,9 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
   const dependents = data.tasks.filter(row => row.dependsOn.includes(task.id) && !isOver(row)).map(row => row.title);
 
   return (
-    <Dialog
+    <SidePanel
       open={open}
       title={task.title}
-      placement="right-wide"
       onClose={onClose}
       onExited={onExited}
       actions={
@@ -263,7 +273,7 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
     >
       <div className={cssClasses.body}>
         <div className={cssClasses.facts}>
-          <TaskState status={status} />
+          <TaskState status={status} label={stateLabel(task, status, t)} isMoving={movement !== null} isStill={isAway} />
           {isReport && <Badge>{t('task.report')}</Badge>}
           <span>{role?.title ?? task.role}</span>
           {(machineId !== undefined || isNamedHere) && <MachineMark machineId={machineId ?? null} />}
@@ -271,17 +281,18 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
           {/* About its next turn, so nothing is claimed about a finished task. Its conversation says what the last one ran with. */}
           {!over && <Model task={task} role={role} accounts={accounts} />}
           {!over && <Effort task={task} role={role} accounts={accounts} />}
-          {since !== null && <Elapsed since={since} label={t('taskPanel.working_for')} />}
+          {movement && <Elapsed since={movingSince(task, gateRuns)} label={t(movement === 'working' ? 'taskPanel.working_for' : 'board.for')} />}
           <span className={cssClasses.ways}>
             {task.worktree !== null && <OpenMenu project={data.project} taskId={task.id} className={cssClasses.open} />}
-            {sessionId && (
-              <Link className={cssClasses.conversation} to={paths.session(task.projectId, sessionId)}>
+            {chat && chat !== pathname && (
+              <Link className={cssClasses.conversation} to={chat}>
                 <MessageSquareText size={14} strokeWidth={1.75} aria-hidden />
                 {t('taskPanel.conversation')}
               </Link>
             )}
           </span>
         </div>
+        <Workspace task={task} base={data.project.baseBranch} session={sessions.find(({ id }) => id === sessionId)} models={account?.models ?? []} />
         {lines.map(line => {
           const text = lineText(line, t);
           return (
@@ -362,8 +373,27 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
           onChange={setView}
           className={cssClasses.views}
         />
+        {view === 'task' && todo && (
+          <section className={cssClasses.todo}>
+            <h3>{t('taskPanel.todo', { done: todo.done, total: todo.total })}</h3>
+            <TodoList progress={todo} isLive />
+          </section>
+        )}
         {view === 'task' && <Overview task={task} detail={detail} report={report} tasks={data.tasks} answered={answered} />}
-        {view === 'changes' && (
+        {view === 'changes' && hasWork && shownSha !== null && (
+          <SegmentedControl
+            label={t('taskPanel.changes.which')}
+            options={[
+              { value: 'now', label: t('taskPanel.changes.now') },
+              { value: 'handed_in', label: t('taskPanel.changes.handed_in') },
+            ]}
+            value={wantsHandedIn ? 'handed_in' : 'now'}
+            onChange={which => setWantsHandedIn(which === 'handed_in')}
+            className={cssClasses.which}
+          />
+        )}
+        {view === 'changes' && hasWork && !wantsHandedIn && <WorkChanges taskId={task.id} />}
+        {view === 'changes' && (!hasWork || wantsHandedIn) && (
           <Changes
             taskId={task.id}
             sha={shownSha}
@@ -377,12 +407,12 @@ function Loaded({ detail, refetch, data, open, onClose, onExited }: LoadedProps)
         {view === 'checks' && <Checks runs={gateRuns} currentShas={[task.headSha, task.mergeSha, task.stackSha]} hasGates={hasGates} />}
         {view === 'history' && <History entries={taskHistory(task, detail, sessions, gateRuns)} projectId={task.projectId} accounts={accounts} roles={data.roles} />}
       </div>
-    </Dialog>
+    </SidePanel>
   );
 }
 
-/** What the address says about the panel, handed down to its dialog. */
-type Shown = Pick<Dialog.Props, 'open' | 'onClose' | 'onExited'>;
+/** What the layout says about the panel, handed down to its frame. */
+type Shown = Pick<SidePanel.Props, 'open' | 'onClose' | 'onExited'>;
 
 interface LoadedProps extends Shown {
   detail: TaskDetail;
@@ -401,7 +431,7 @@ function WithProject({ projectId, ...rest }: Omit<LoadedProps, 'data'> & { proje
 function Waiting({ title, error, isGone, onRetry, ...shown }: WaitingProps) {
   const { t } = useTranslation();
   return (
-    <Dialog {...shown} title={title ?? t('taskPanel.title')} placement="right-wide">
+    <SidePanel {...shown} title={title ?? t('taskPanel.title')}>
       {error ? (
         <EmptyPlaceholder
           icon={CircleX}
@@ -416,7 +446,7 @@ function Waiting({ title, error, isGone, onRetry, ...shown }: WaitingProps) {
           <Skeleton shape="block" />
         </div>
       )}
-    </Dialog>
+    </SidePanel>
   );
 }
 
@@ -435,24 +465,21 @@ function Panel({ taskId, ...shown }: Shown & { taskId: Id }) {
 }
 
 /**
- * Everything about the task named in the address, over whatever page is on screen: a sheet at
- * the side, or the whole screen of a phone. Mounted once in the frame of every page.
+ * Everything about a task, in the side panel of the layout: beside the page, or over it as a sheet where
+ * there is no room for both.
  */
-export function TaskPanel() {
-  const { taskId, closed } = useTaskAddress();
-  const navigate = useNavigate();
-  // Kept after the address has let go of it, so that the panel can leave the screen.
-  const [shownId, setShownId] = React.useState(taskId);
-  if (taskId !== null && taskId !== shownId) setShownId(taskId);
+export function TaskPanel({ taskId, isOpen, onClose }: TaskPanel.Props) {
+  // Kept after the layout has let go of it, so that a sheet can leave the screen.
+  const [shownId, setShownId] = React.useState(isOpen ? taskId : null);
+  if (isOpen && taskId !== null && taskId !== shownId) setShownId(taskId);
   if (shownId === null) return null;
-  return (
-    <Panel
-      key={shownId}
-      taskId={shownId}
-      open={taskId !== null}
-      // Replaced, so that "back" doesn't open the panel again.
-      onClose={() => void navigate(closed, { replace: true })}
-      onExited={() => setShownId(null)}
-    />
-  );
+  return <Panel key={shownId} taskId={shownId} open={isOpen && taskId !== null} onClose={onClose} onExited={() => setShownId(null)} />;
+}
+
+export namespace TaskPanel {
+  export interface Props {
+    taskId: Id | null;
+    isOpen: boolean;
+    onClose: () => void;
+  }
 }

@@ -11,7 +11,7 @@ const createCalls = (mcp: TurnLaunch['request']['mcp'] = { url: '', token: '' })
   const asked: ApprovalRequest[] = [];
   const abort = new AbortController();
   const launch: TurnLaunch = {
-    exe: '', env: {}, child: {} as TurnLaunch['child'], abort, commandSandbox: false, dataDir: '/data', tempDir: '/data/temp', checkCommand: () => null,
+    exe: '', env: {}, child: {} as TurnLaunch['child'], abort, commandSandbox: false, dataDir: '/data', tempDir: '/data/temp', checkCommand: () => null, isHarmless: () => false,
     approve: async request => (asked.push(request), 'deny'),
     request: {
       turnId: 'turn', cwd: '/work', prompt: '', instructions: '', access: 'write', env: {}, signal: abort.signal,

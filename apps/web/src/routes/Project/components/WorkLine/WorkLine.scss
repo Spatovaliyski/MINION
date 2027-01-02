@@ -1,0 +1,39 @@
+@use 'styles/variables' as *;
+
+.line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $space-sm;
+  min-height: $control-height-sm;
+  padding: 0 $space-sm;
+  border: 0;
+  border-radius: $radius-md;
+  background: transparent;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: $color-hover;
+    color: $color-ink;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}

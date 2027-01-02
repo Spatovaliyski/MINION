@@ -1,7 +1,7 @@
-import { agentRoleOf, type AgentRole, type Id, type Role, type SessionView, type TaskView } from '@orc/contracts';
+import { agentRoleOf, REVIEWER_ROLE, type AgentRole, type Id, type Role, type SessionView, type TaskView } from '@orc/contracts';
 import { useArchivedSessions } from 'hooks/useArchivedSessions';
 import { useNow } from 'hooks/useNow';
-import { Bot, ListChecks, MessageSquare, Workflow, type LucideIcon } from 'lucide-react';
+import { Bot, ListChecks, MessageSquare, ScanSearch, Workflow, type LucideIcon } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatAge, formatDateTime } from 'utils/dateFormat';
@@ -15,7 +15,7 @@ const FIRST = 5;
 const STEP = 20;
 const TICK_MS = 60_000;
 
-const ICONS: Record<AgentRole, LucideIcon> = { lead: Workflow, direct: Bot, adviser: MessageSquare, worker: ListChecks };
+const ICONS: Record<AgentRole, LucideIcon> = { lead: Workflow, direct: Bot, adviser: MessageSquare, worker: ListChecks, reviewer: ScanSearch };
 
 const endOf = ({ endedAt, archivedAt, createdAt }: SessionView) => endedAt ?? archivedAt ?? createdAt;
 
@@ -49,7 +49,7 @@ export function PastList({ sessions, roles, tasks, onArchived }: ListProps) {
   });
 }
 
-/** The past sessions of an unfolded project, below its active work. The first ones are never archived ones. */
+/** The past sessions of an unfolded project, below its active work. The first ones are never archived ones, and no reviews: there is one for each change. */
 export function PastSessions({ projectId, sessions, roles, tasks }: PastSessions.Props) {
   const { t } = useTranslation();
   const [limit, setLimit] = React.useState(FIRST);
@@ -61,7 +61,7 @@ export function PastSessions({ projectId, sessions, roles, tasks }: PastSessions
   if (total === 0) return null;
 
   const isShort = limit === FIRST;
-  const newest = (isShort ? ended : [...ended, ...archived]).sort((a, b) => endOf(b) - endOf(a)).slice(0, limit);
+  const newest = (isShort ? ended.filter(({ role }) => role !== REVIEWER_ROLE) : [...ended, ...archived]).sort((a, b) => endOf(b) - endOf(a)).slice(0, limit);
   const left = total - newest.length;
 
   return (

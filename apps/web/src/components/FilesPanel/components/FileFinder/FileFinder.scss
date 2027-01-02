@@ -1,0 +1,89 @@
+@use 'styles/variables' as *;
+
+.field {
+  flex: none;
+  height: $control-height-sm;
+  margin: 0 $space-sm $space-xs;
+  padding: 0 $control-inset;
+  border: $border-width solid $color-border-control;
+  border-radius: $radius-md;
+  background: $color-surface-field;
+  color: $color-ink;
+  font-size: $font-sm;
+
+  &::placeholder {
+    color: $color-ink-placeholder;
+  }
+
+  @include touch {
+    height: $touch-target;
+    font-size: $font-touch-input;
+  }
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 $space-2xs $space-md;
+  list-style: none;
+  overflow: auto;
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+  min-height: $control-height-sm;
+  padding: 0 $space-xs;
+  border-radius: $radius-sm;
+  color: $color-ink;
+  font-size: $font-sm;
+  cursor: pointer;
+
+  > svg {
+    flex: none;
+    color: $color-ink-subtle;
+  }
+
+  &:hover {
+    background: $color-hover;
+  }
+
+  &.at {
+    background: $color-selected;
+  }
+
+  @include touch {
+    min-height: $touch-target;
+  }
+}
+
+.name {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder {
+  flex: 1;
+  min-width: 0;
+  color: $color-ink-muted;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.none {
+  flex: 1;
+  padding: 0 $space-md;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  line-height: $line-sm;
+}
+
+.unseen {
+  @include visually-hidden;
+}
