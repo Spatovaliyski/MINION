@@ -196,10 +196,13 @@ describe('saving', () => {
     const refused = await bench.browser.ask('saveFile', { params: { id }, body: { path: 'b.ts', text: 'mine\n', hash: hash! } });
     expect(refused.json.error).toMatchObject({ code: 'stale', details: { hash: hashOf('of an agent\n') } });
     expect(readFileSync(path.join(repo, 'b.ts'), 'utf8')).toBe('of an agent\n');
-    // Two at once: only the first one has seen what is there.
-    const both = await Promise.all(['first\n', 'second\n'].map(text => codeOf(save('b.ts', text, hashOf('of an agent\n')))));
-    expect(both).toEqual(['no error', 'stale']);
-    await save('b.ts', FILES['b.ts']!, hashOf('first\n'));
+    // Two at once: only the one that arrives first has seen what is there, and that can be either. Its text stays.
+    const texts = ['first\n', 'second\n'];
+    const both = await Promise.all(texts.map(text => codeOf(save('b.ts', text, hashOf('of an agent\n')))));
+    expect(both.toSorted()).toEqual(['no error', 'stale']);
+    const winner = texts[both.indexOf('no error')]!;
+    expect(readFileSync(path.join(repo, 'b.ts'), 'utf8')).toBe(winner);
+    await save('b.ts', FILES['b.ts']!, hashOf(winner));
   });
 
   it('refuses what is hidden, what is no text, and what is not there', async () => {
