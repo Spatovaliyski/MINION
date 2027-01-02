@@ -9,7 +9,7 @@ afterEach(stopComputers);
 const steps = (first: TodoStep['state'], second: TodoStep['state']): TodoStep[] => [{ text: 'Read', state: first }, { text: 'Build', state: second }];
 
 it.each([true, false])('gives a worker the rule and the tool for a to-do list on both computers, with the setting %s', async isOn => {
-  const { pc, mac, project } = await startWorkers({ slots: 1, lending: { slots: 1 } });
+  const { pc, mac, project } = await startWorkers({ slots: 1, linkSlots: 1 });
   await pc.browser.call('updateProject', { params: { id: project.id }, body: { agentTodos: isOn } });
   const { promise: goesOn, resolve: goOn } = Promise.withResolvers<void>();
   for (const computer of [pc, mac]) {

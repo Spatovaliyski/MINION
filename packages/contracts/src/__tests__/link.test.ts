@@ -220,7 +220,7 @@ describe('any number of computers', () => {
   });
 
   it('can be linked, lend here and lend to this one', () => {
-    const lending = { ...DEFAULT_LENDING, mode: 'checks' as const, slots: 2 };
+    const lending = { ...DEFAULT_LENDING, mode: 'checks' as const };
     const machines = [machine('a'), machine('b'), { ...machine('c'), lending }, { ...machine('d'), lending }];
     expect(linkStateSchema.parse({ link: { state: 'on', note: null }, machines, local: null }).machines).toHaveLength(4);
   });

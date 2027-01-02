@@ -69,7 +69,7 @@ describe('linked computers', () => {
   it('lends nothing at first, and keeps what was chosen for each alone', () => {
     const store = linked('m1', 'm2', 'm3', 'm4');
     expect(store.read.machines().map(machine => [machine.id, machine.lending, machine.offer])).toEqual(['m1', 'm2', 'm3', 'm4'].map(id => [id, DEFAULT_LENDING, null]));
-    const lending: Lending = { mode: 'custom', reports: true, roles: ['coder'], slots: 3, full: true, foreign: true, accounts: ['a1'] };
+    const lending: Lending = { mode: 'custom', reports: true, roles: ['coder'], full: true, foreign: true, accounts: ['a1'] };
     store.tx(w => {
       w.updateMachine('m2', { lending, offer: offer(), lastSeenAt: NOW + 1 });
       w.updateMachine('m2', { name: 'Mac' });

@@ -86,17 +86,27 @@ describe('a task on a helper', () => {
   });
 
   it('goes to the computers that have room, each only as many as it lends', async () => {
-    const { pc, mac, project, macId } = await startWorkers({ slots: 2, lending: { slots: 2 } });
+    const { pc, mac, project, macId } = await startWorkers({ slots: 2, linkSlots: 2 });
+    const boardNow = () => boardAnswer(pc.app.store.read, project.id, 'lead', Date.now(), { leadSlots: 1, workerSlots: 2, resourceBlock: null, helpers: pc.link().tasks.offers() });
+    const takes = ['changes of developer', 'reports', 'checks'];
+    expect((await pc.machine(mac)).offer).toMatchObject({ slots: 2, free: 2 });
+    expect(boardNow().computers).toEqual([{ name: 'Mac', slotsInUse: '0 of 2', takes }]);
+
     for (const computer of [pc, mac]) computer.scripts.push(workOn('Job', ...hang));
-    const ids = Array.from({ length: 5 }, (_, i) => addTask(pc, project.id, `Job ${i}`));
+    const ids = Array.from({ length: 3 }, (_, i) => addTask(pc, project.id, `Job ${i}`));
+    await eventually('one to run there', async () => ids.every(id => taskOf(pc, id).state === 'running') && (await pc.machine(mac)).offer?.free === 1);
+    expect((await pc.machine(mac)).offer?.slots).toBe(2);
+    expect(boardNow().computers).toEqual([{ name: 'Mac', slotsInUse: '1 of 2', takes }]);
+
+    ids.push(...[3, 4].map(nth => addTask(pc, project.id, `Job ${nth}`)));
     await eventually('four to run', async () => ids.filter(id => taskOf(pc, id).state === 'running').length === 4);
     await sleep(500);
     const places = ids.map(id => placeOf(pc, id));
     expect(places.toSorted()).toEqual(['Mac', 'Mac', 'PC', 'PC', null]);
     await eventually('both agents there', async () => turnsOn(mac).length === 2);
 
-    const board = boardAnswer(pc.app.store.read, project.id, 'lead', Date.now(), { leadSlots: 1, workerSlots: 2, resourceBlock: null, helpers: pc.link().tasks.offers() });
-    expect(board.computers).toEqual([{ name: 'Mac', slotsInUse: '2 of 2', takes: ['changes of developer', 'reports', 'checks'] }]);
+    const board = boardNow();
+    expect(board.computers).toEqual([{ name: 'Mac', slotsInUse: '2 of 2', takes }]);
     expect((board.tasks as { computer?: string }[]).filter(({ computer }) => computer === 'Mac')).toHaveLength(2);
     expect(JSON.stringify(boardAnswer(pc.app.store.read, project.id, 'adviser', Date.now(), { leadSlots: 1, workerSlots: 2, resourceBlock: null }))).not.toContain('Mac');
 
@@ -108,7 +118,7 @@ describe('a task on a helper', () => {
   });
 
   it('is only what its owner has chosen: roles, reports, and no more of an account than it allows on all computers', async () => {
-    const { pc, mac, project, macId } = await startWorkers({ lending: { roles: [], slots: 4 } });
+    const { pc, mac, project, macId } = await startWorkers({ linkSlots: 4, lending: { roles: [] } });
     mac.scripts.push(workOn('Report', ...hang), workOn('Change', ...hang));
     const change = addTask(pc, project.id, 'Change A');
     const report = addTask(pc, project.id, 'Report A', { kind: 'report', role: 'adviser' });
@@ -120,7 +130,7 @@ describe('a task on a helper', () => {
 
     // Two turns of this account run by now: one here, one there.
     pc.app.store.tx(w => w.updateAccount(accountOn(pc), { maxParallel: 2 }));
-    await lendWork(mac, pc, { slots: 4 });
+    await lendWork(mac, pc, {}, 4);
     await sleep(500);
     expect(taskOf(pc, change).state).toBe('ready');
     expect(JSON.stringify(taskOf(pc, change).wait)).toContain('account_busy');

@@ -49,14 +49,14 @@ export const placeOf = (main: Computer, id: Id): string | null => {
 export const turnsOn = (computer: Computer) => computer.fakes.claude.turns;
 export const jobsHere = (helper: Computer) => helper.app.store.read.openRemoteJobs({ direction: 'in' });
 
-export const lendWork = async (helper: Computer, main: Computer, lending: Partial<Lending> = {}, linkSlots = 4): Promise<void> => {
+export const lendWork = async (helper: Computer, main: Computer, lending: Partial<Lending> = {}, linkSlots = 2): Promise<void> => {
   const [mainId, helperId] = [await main.id(), await helper.id()];
-  const wanted = { ...DEFAULT_LENDING, mode: 'custom' as const, reports: true, roles: ['developer'], slots: 2, accounts: [accountOn(helper)], ...lending };
+  const wanted = { ...DEFAULT_LENDING, mode: 'custom' as const, reports: true, roles: ['developer'], accounts: [accountOn(helper)], ...lending };
   await lend(helper, mainId, wanted, linkSlots);
   await eventually('the offer', async () => {
     const offer = main.app.store.read.machine(helperId)?.offer;
     if (wanted.mode === 'off') return offer?.mode === 'off';
-    return offer?.mode === wanted.mode && offer.slots === wanted.slots && offer.roles.join() === wanted.roles.join() && main.app.store.read.machineAccounts(helperId).length === wanted.accounts.length && offer.foreign === wanted.foreign && offer.full === wanted.full;
+    return offer?.mode === wanted.mode && offer.slots === linkSlots && offer.roles.join() === wanted.roles.join() && main.app.store.read.machineAccounts(helperId).length === wanted.accounts.length && offer.foreign === wanted.foreign && offer.full === wanted.full;
   });
 };
 
@@ -64,11 +64,12 @@ export interface WorkersOptions {
   helpers?: string[];
   slots?: number;
   lending?: Partial<Lending>;
+  linkSlots?: number;
   files?: Record<string, string>;
   options?: LinkOptions;
 }
-/** A PC with a project, and helpers that lend themselves for everything a worker does. `slots`: how many agents may work on the PC itself. */
-export const startWorkers = async ({ helpers: names = ['Mac'], slots = 0, lending = {}, files = {}, options = {} }: WorkersOptions = {}) => {
+/** A PC with a project, and helpers that lend themselves for everything a worker does. `slots`: how many agents may work on the PC itself, `linkSlots`: how much each helper runs. */
+export const startWorkers = async ({ helpers: names = ['Mac'], slots = 0, lending = {}, linkSlots, files = {}, options = {} }: WorkersOptions = {}) => {
   const [pc, ...helpers] = (await Promise.all(['PC', ...names].map(name => startSharer(name, options)))) as [Sharer, ...Sharer[]];
   for (const computer of [pc, ...helpers]) signIn(computer);
   for (const helper of helpers) await pair(pc, helper);
@@ -87,7 +88,7 @@ export const startWorkers = async ({ helpers: names = ['Mac'], slots = 0, lendin
   for (const helper of helpers) {
     const pcId = await pc.id();
     await eventually('the helper to know the project', async () => helper.app.store.read.projectCopies(pcId).some(({ projectId }) => projectId === project.id));
-    await lendWork(helper, pc, lending);
+    await lendWork(helper, pc, lending, linkSlots);
   }
   const machineIds = await Promise.all(helpers.map(helper => helper.id()));
   return { pc, helpers, mac: helpers[0]!, mini: helpers[1]!, project, pcId: await pc.id(), macId: machineIds[0]!, machineIds };

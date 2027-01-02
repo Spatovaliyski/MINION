@@ -63,7 +63,7 @@ const computersOf = (read: Reader, projectId: Id, machines: SchedulerInput['mach
   const names = machineNames(read);
   return read.projectHelpers(projectId).map(({ machineId }) => {
     const offer = machines?.get(machineId)?.offer;
-    const running = read.openRemoteJobs({ machineId, direction: 'out' }).filter(({ kind }) => kind !== 'check').length;
+    const running = read.openRemoteJobs({ machineId, direction: 'out' }).length;
     return compact({
       name: names.get(machineId),
       state: offer === undefined ? 'not connected' : offer.mode === 'custom' ? null : offer.mode === 'checks' ? 'takes only checks' : 'takes no work now',

@@ -188,7 +188,7 @@ It is off until you turn it on. Both computers need the same version of MINION, 
 
 1. On both, open **Settings → Linked computers** and turn it on. They have to be in the same home network, or in the same private network such as Tailscale.
 2. On one, choose **Show a code here**. On the other, choose **Enter a code here** and type it. The first one then shows a number: type that on the other one, and confirm on the first.
-3. On the computer that should help, choose what it does for the other one: nothing, only checks, or your own choice. Nothing is the default.
+3. On the computer that should help, choose what it does for the other one: nothing, only checks, or your own choice. Nothing is the default. On the same page you also choose how many agents and checks may run there at the same time, for all linked computers together.
 4. On the main computer, open the settings of a project and turn on the helper under **Linked computers**. It then gets a copy of the repository with its whole history.
 
 > [!WARNING]

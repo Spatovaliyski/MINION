@@ -10,7 +10,7 @@ import { connected, dialRaw, eventually, helloOf, introduce, newKey, pair, start
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 afterEach(stopComputers);
 
-const CHECKS: Lending = { ...DEFAULT_LENDING, mode: 'checks', slots: 2 };
+const CHECKS: Lending = { ...DEFAULT_LENDING, mode: 'checks' };
 const two = () => Promise.all([startComputer('PC'), startComputer('Mac')]);
 const lend = async (from: Computer, to: Computer, lending: Lending, more: { severalMains?: true } = {}) => from.browser.ask('setLending', { params: { id: await to.id() }, body: { lending, ...more } });
 const unlink = async (here: Computer, other: Computer) => here.browser.call('unlinkMachine', { params: { id: await other.id() } });

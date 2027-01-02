@@ -192,7 +192,7 @@ function Machine({ machine, load, isLocal, onLend, onUnlink }: { machine: Machin
             label={t('linked.list.lends', { name })}
             hint={
               <>
-                {t(`linked.list.lends_hint.${lending.mode}`, { name, count: lending.slots })}
+                {t(`linked.list.lends_hint.${lending.mode}`, { name })}
                 {running.here > 0 && ` ${t('linked.list.running_here', { count: running.here })}`}
               </>
             }
@@ -207,7 +207,7 @@ function Machine({ machine, load, isLocal, onLend, onUnlink }: { machine: Machin
             label={t('linked.list.offers', { name })}
             hint={
               <>
-                {t(`linked.list.offers_hint.${offer ? offered : 'unknown'}`, { name, count: offer?.slots })}
+                {t(`linked.list.offers_hint.${offer ? offered : 'unknown'}`, { name })}
                 {offered !== 'off' && ` ${t('linked.list.offers_projects', { name })}`}
                 {running.there > 0 && ` ${t('linked.list.running_there', { count: running.there })}`}
               </>
@@ -220,7 +220,7 @@ function Machine({ machine, load, isLocal, onLend, onUnlink }: { machine: Machin
 }
 
 /** Every linked computer, with what each does for the other. What this one does is chosen only here, on the PC itself. */
-export function Machines({ machines, isLocal, linkSlots }: Machines.Props) {
+export function Machines({ machines, isLocal }: Machines.Props) {
   const { t } = useTranslation();
   const [lendingTo, setLendingTo] = React.useState<Id | null>(null);
   const [leaving, setLeaving] = React.useState<Id | null>(null);
@@ -243,7 +243,6 @@ export function Machines({ machines, isLocal, linkSlots }: Machines.Props) {
           key={borrower.id}
           machine={borrower}
           others={linkedMachines(machines).filter(({ id, lending }) => id !== borrower.id && lending.mode !== 'off')}
-          linkSlots={linkSlots}
           onClose={() => setLendingTo(null)}
         />
       )}
@@ -257,7 +256,5 @@ export namespace Machines {
     /** Without unlinked ones. */
     machines: readonly MachineView[];
     isLocal: boolean;
-    /** What all of them together get here. Null while it isn't known. */
-    linkSlots: number | null;
   }
 }

@@ -24,9 +24,10 @@ beat();
 `;
 const gate = (name: string, more: object = {}) => ({ name, run: `node gate.cjs ${name}`, timeoutSec: 120, ...more });
 
-export const lend = async (helper: Computer, to: Id, lending: Partial<Lending> = {}, linkSlots = 4): Promise<void> => {
+/** `linkSlots`: for all that this helper works for. */
+export const lend = async (helper: Computer, to: Id, lending: Partial<Lending> = {}, linkSlots = 2): Promise<void> => {
   helper.app.store.tx(w => w.saveSettings({ machine: { linkSlots } }));
-  await helper.browser.call('setLending', { params: { id: to }, body: { lending: { ...DEFAULT_LENDING, mode: 'checks', slots: 2, ...lending }, severalMains: true } });
+  await helper.browser.call('setLending', { params: { id: to }, body: { lending: { ...DEFAULT_LENDING, mode: 'checks', ...lending }, severalMains: true } });
 };
 
 export const createNotes = (near: Computer) => {

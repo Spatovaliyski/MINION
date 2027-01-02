@@ -237,9 +237,9 @@ const startHelper = async (options: LinkOptions = {}) => {
   const data = gitBytes(root, ['pack-objects', '--revs', '--stdout', '-q'], `${base}\n`);
   const configHash = createGates({ platform: testPlatform(mac.dataDir) }).parseConfig(null).hash;
 
-  const main = async (name: string, lending: Partial<Lending> = {}, linkSlots = 4) => {
+  const main = async (name: string, lending: Partial<Lending> = {}, linkSlots?: number) => {
     const raw = await pairRaw(mac, name);
-    await lend(mac, raw.id, { mode: 'custom', reports: true, roles: ['developer'], slots: 2, accounts: [accountOn(mac)], ...lending }, linkSlots);
+    await lend(mac, raw.id, { mode: 'custom', reports: true, roles: ['developer'], accounts: [accountOn(mac)], ...lending }, linkSlots);
     raw.say({ t: 'projects', projects: [{ projectId: PROJECT, name: 'Theirs', mainEpoch: 1, roles: [] }] });
     await eventually('the copy', async () => mac.app.store.read.projectCopies(raw.id).length === 1);
     return raw;
@@ -277,7 +277,7 @@ describe('a hostile main', () => {
   it('gets an agent only as it was lent, in its own folder and without more rights', async () => {
     const { mac, main, offer, give } = await startHelper();
     mac.scripts.push({ name: 'any', steps: hang });
-    const raw = await main('Main', { slots: 4 });
+    const raw = await main('Main', {}, 4);
     const refusal = async (jobId: Id, more: Parameters<typeof offer>[2]) => (await offer(raw, jobId, more).heard('job.refused')).why;
     expect(await refusal('full', { full: true })).toBe('full');
     expect(await refusal('foreign', { foreign: true })).toBe('foreign');
@@ -308,7 +308,7 @@ describe('a hostile main', () => {
     report.start({ access: 'read', sessionId: 's1' });
     await eventually('the refusal', async () => errorsOf(raw).length === 5 && errorsOf(raw).at(-1) === 'forbidden');
 
-    await mac.browser.call('setLending', { params: { id: raw.id }, body: { lending: { mode: 'off', reports: false, roles: [], slots: 1, full: false, foreign: false, accounts: [] } } });
+    await mac.browser.call('setLending', { params: { id: raw.id }, body: { lending: { mode: 'off', reports: false, roles: [], full: false, foreign: false, accounts: [] } } });
     expect(await ended(mac, 0)).toMatchObject({ outcome: 'interrupted' });
     expect(jobsHere(mac)).toEqual([]);
   });
@@ -404,7 +404,7 @@ describe('a hostile main', () => {
     expect(await offer(y, 'y0', { work: { taskId: 't0' } }).heard('job.refused')).toMatchObject({ why: 'busy' });
     mac.app.store.tx(w => w.updateAccount(accountOn(mac), { maxParallel: 10 }));
 
-    // Three in all are lent, so the one that asks last gets none although two are its own.
+    // Three in all are lent, so the one that asks last gets none although it has fewer.
     offer(x, 'x2', { work: { taskId: 't2' } });
     await heardBy(x, 'x2')('job.accepted');
     expect(await offer(y, 'y2', { work: { taskId: 't2' } }).heard('job.refused')).toMatchObject({ why: 'slots' });

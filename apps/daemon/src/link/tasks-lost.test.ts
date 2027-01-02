@@ -94,7 +94,7 @@ describe('a task whose helper is gone', () => {
 
 describe('three computers', () => {
   it('share the work, and losing one leaves the others alone and hands on only what may go on elsewhere', async () => {
-    const { pc, mac, mini, project, machineIds } = await startWorkers({ helpers: ['Mac', 'Mini'], slots: 1, lending: { slots: 1, foreign: true }, options: { transfer: { graceMs: 500 } } });
+    const { pc, mac, mini, project, machineIds } = await startWorkers({ helpers: ['Mac', 'Mini'], slots: 1, linkSlots: 1, lending: { foreign: true }, options: { transfer: { graceMs: 500 } } });
     for (const computer of [pc, mac, mini]) computer.scripts.push(workOn('Spread', made, ...hang));
     // The account is the same everywhere, and two turns in all is its limit.
     pc.app.store.tx(w => w.updateAccount(accountOn(pc), { maxParallel: 2 }));
@@ -117,14 +117,14 @@ describe('three computers', () => {
     // Nothing that the one left behind hears names the other.
     expect(JSON.stringify(turnsOn(mini).map(({ request }) => request))).not.toContain(machineIds[0]!);
 
-    await lendWork(mini, pc, { slots: 2, foreign: true });
+    await lendWork(mini, pc, { foreign: true });
     await eventually('the other helper to take it', async () => placeOf(pc, onMac) === 'Mini');
   });
 });
 
 describe('lending that is taken back', () => {
   let third: Id;
-  const lending = { full: true, foreign: true, slots: 1 };
+  const lending = { full: true, foreign: true };
   const cases: [string, (main: Sharer, id: string, project: string) => void, object][] = [
     ['the role', () => {}, { roles: [] }],
     ['the account', () => {}, { accounts: [] }],
@@ -152,9 +152,14 @@ describe('lending that is taken back', () => {
     }
 
     // The total is the owner's as well, and whoever is connected hears of it without asking.
-    await lendWork(mac, pc, { slots: 4 }, 4);
-    await mac.browser.call('updateMachineSettings', { body: { linkSlots: 1 } });
-    await eventually('the new offer', async () => pc.app.store.read.machine(macId)?.offer?.free === 1);
+    await lendWork(mac, pc);
+    for (const linkSlots of [4, 1]) {
+      await mac.browser.call('updateMachineSettings', { body: { linkSlots } });
+      await eventually('the new offer', async () => {
+        const { offer } = await pc.machine(mac);
+        return offer?.slots === linkSlots && offer.free === linkSlots;
+      });
+    }
 
     await lendWork(mac, pc, lending);
     const last = addTask(pc, project.id, 'Taken by unlinking');

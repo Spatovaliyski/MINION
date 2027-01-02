@@ -1101,6 +1101,11 @@ ALTER TABLE tasks ADD COLUMN backlog INTEGER NOT NULL DEFAULT 0 CHECK (backlog I
 ALTER TABLE tasks ADD COLUMN cleared_at INTEGER;
 `;
 
+/** How much runs here for linked computers is one number for all of them, `linkSlots` of the settings. */
+const ONE_LINK_LIMIT = `
+ALTER TABLE machines DROP COLUMN lend_slots;
+`;
+
 export const migrations: readonly Migration[] = [
   { version: 1, name: 'foundation', sql: FOUNDATION },
   { version: 2, name: 'model per account', sql: MODEL_PER_ACCOUNT },
@@ -1138,6 +1143,7 @@ export const migrations: readonly Migration[] = [
   { version: 34, name: 'during a turn', sql: DURING_A_TURN },
   { version: 35, name: 'videos', sql: VIDEOS },
   { version: 36, name: 'backlog and cleared tasks', sql: BOARD },
+  { version: 37, name: 'one limit for linked computers', sql: ONE_LINK_LIMIT },
 ];
 
 const checkOrder = (steps: readonly Migration[]): void => {

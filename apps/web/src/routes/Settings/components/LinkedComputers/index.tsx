@@ -129,7 +129,7 @@ export function LinkedComputers() {
         {!isLocal && <p className={shared.text}>{t('linked.only_pc', { app: APP_NAME })}</p>}
       </Group>
       <Moves />
-      <Machines machines={machines} isLocal={isLocal} linkSlots={linkSlots} />
+      <Machines machines={machines} isLocal={isLocal} />
       {isLocal && (state === 'on' || state === 'no_network') && <Linking machines={machines} />}
       {isLocal && link?.local && <Copies copies={link.local.copies} machines={link.machines} onDeleted={() => void reload()} />}
       <Dialog

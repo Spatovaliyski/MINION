@@ -185,7 +185,6 @@ type MachineRow = Omit<MachineRecord, 'lending'> & {
   lendMode: MachineRecord['lending']['mode'];
   lendReports: boolean;
   lendRoles: string[];
-  lendSlots: number;
   lendFull: boolean;
   lendForeign: boolean;
   lendAccounts: Id[];
@@ -193,7 +192,7 @@ type MachineRow = Omit<MachineRecord, 'lending'> & {
 export const machinesTable = defineTable<MachineRow>(
   'machines',
   [
-    'id', 'name', 'pin', 'publicKey', 'addresses', 'system', 'version', 'lendMode', 'lendReports', 'lendRoles', 'lendSlots', 'lendFull', 'lendForeign',
+    'id', 'name', 'pin', 'publicKey', 'addresses', 'system', 'version', 'lendMode', 'lendReports', 'lendRoles', 'lendFull', 'lendForeign',
     'lendAccounts', 'offer', 'pairedAt', 'lastSeenAt', 'revokedAt', 'revokedWhy',
   ],
   { json: ['addresses', 'lendRoles', 'lendAccounts', 'offer'], bool: ['lendReports', 'lendFull', 'lendForeign'] },
@@ -204,16 +203,15 @@ export const machineRowOf = <M extends Partial<MachineRecord>>({ lending, ...mac
     lendMode: lending.mode,
     lendReports: lending.reports,
     lendRoles: lending.roles,
-    lendSlots: lending.slots,
     lendFull: lending.full,
     lendForeign: lending.foreign,
     lendAccounts: lending.accounts,
   }),
 });
 export const decodeMachine = (row: unknown): MachineRecord => {
-  const { lendMode: mode, lendReports: reports, lendRoles: roles, lendSlots: slots, lendFull: full, lendForeign: foreign, lendAccounts: accounts, ...machine } =
+  const { lendMode: mode, lendReports: reports, lendRoles: roles, lendFull: full, lendForeign: foreign, lendAccounts: accounts, ...machine } =
     machinesTable.decode(row);
-  return { ...machine, lending: { mode, reports, roles, slots, full, foreign, accounts } };
+  return { ...machine, lending: { mode, reports, roles, full, foreign, accounts } };
 };
 
 export const machineAccountsTable = defineTable<MachineAccountRecord>(

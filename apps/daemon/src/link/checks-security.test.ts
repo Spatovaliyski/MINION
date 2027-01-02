@@ -64,25 +64,33 @@ const startHelper = async (options: LinkOptions = {}) => {
 };
 
 describe('a helper', () => {
-  it('accepts no more than it lends, whatever its main believes', async () => {
+  it('accepts no more than its limit for all of them together, whatever its mains believe', async () => {
     const { mac, main, offer, refusal, heard, jobsHere } = await startHelper();
     const { store } = mac.app;
-    const [a, b] = [await main('A', { slots: 2 }, 3), await main('B', { slots: 2 }, 3)];
+    const [a, b] = [await main('A', {}, 3), await main('B', {}, 3)];
     expect(await refusal(a, 'agent', { work: { kind: 'change', taskId: 't', role: 'backend', accountKey: 'a'.repeat(64) } })).toBe('lending');
     expect(await refusal(a, 'foreign', { foreign: true })).toBe('foreign');
     expect(await refusal(a, 'full', { full: true })).toBe('full');
     expect(await refusal(a, 'old', { mainEpoch: 2 })).toBe('project');
     expect(await refusal(a, 'other', { projectId: 'p2' })).toBe('project');
-    for (const id of ['a1', 'a2']) {
-      offer(a, id);
-      await heard(a, 'job.accepted', id);
-    }
-    expect(await refusal(a, 'a3')).toBe('slots');
+    const told = (raw: Raw) => raw.heard.flatMap(message => (message.t === 'offer' ? [`${message.free} of ${message.slots}`] : [])).at(-1);
+    await eventually('both to hear that nothing runs', async () => told(a) === '3 of 3' && told(b) === '3 of 3');
+    offer(a, 'a1');
+    await heard(a, 'job.accepted', 'a1');
+    // That of the other one is in use for it as well.
+    await eventually('both to hear of the job', async () => told(a) === '2 of 3' && told(b) === '2 of 3');
     offer(b, 'b1');
     await heard(b, 'job.accepted', 'b1');
-    // Its own are not used up, but those for all are.
-    expect(await refusal(b, 'b2')).toBe('slots');
-    expect(jobsHere().toSorted()).toEqual(['a1', 'a2', 'b1']);
+    // Both want the last one at once.
+    offer(a, 'a2');
+    offer(b, 'b2');
+    const answers = [[a, 'a2'], [b, 'b2']] as const;
+    const said = await Promise.all(answers.map(([raw, id]) => eventually(id, async () => raw.heard.find(message => (message.t === 'job.accepted' || message.t === 'job.refused') && message.jobId === id))));
+    expect(said.map(({ t }) => t).toSorted()).toEqual(['job.accepted', 'job.refused']);
+    expect(said.find(({ t }) => t === 'job.refused')).toMatchObject({ why: 'slots' });
+    expect(jobsHere()).toHaveLength(3);
+    // Neither has room, whoever has the most.
+    expect([await refusal(a, 'a3'), await refusal(b, 'b3')]).toEqual(['slots', 'slots']);
     // A number counts once, also after its end.
     speaker(b, 'b1', 1).say('job.offer', { projectId: PROJECT, mainEpoch: 1, work: { kind: 'check' }, foreign: false, full: false });
     await heard(b, 'job.gone', 'b1');
@@ -92,12 +100,12 @@ describe('a helper', () => {
     store.tx(w => {
       for (let i = 0; i < LINK_MAX_OPEN_JOBS; i++) w.createRemoteJob({ machineId: b.id, id: `many-${i}`, direction: 'in', projectId: PROJECT, taskId: null, kind: 'check', epoch: 1, createdAt: 1 });
     });
-    expect(await refusal(b, 'b3')).toBe('busy');
+    expect(await refusal(b, 'b4')).toBe('busy');
   });
 
   it('ends at once what a changed choice no longer covers, and nothing else', async () => {
     const { mac, notes, main, give, heard, jobsHere, run } = await startHelper();
-    const raw = await main('A', { slots: 3, foreign: true, full: true });
+    const raw = await main('A', { foreign: true, full: true });
     notes.hold('typecheck');
     notes.hold('boundaries');
     (await give(raw, 'foreign', { foreign: true })).say('check.run', { ...run, gates: ['typecheck'] });
@@ -105,12 +113,12 @@ describe('a helper', () => {
     await eventually('both to run', async () => notes.beats('typecheck') > 0 && notes.beats('boundaries') > 0);
     expect(mac.app.store.read.remoteJob(raw.id, 'foreign')).toMatchObject({ isForeign: true, isFull: false });
 
-    await lend(mac, raw.id, { slots: 3, foreign: false, full: true });
+    await lend(mac, raw.id, { foreign: false, full: true });
     await heard(raw, 'job.gone', 'foreign');
     expect([await isBeating(notes, 'typecheck'), await isBeating(notes, 'boundaries')]).toEqual([false, true]);
     expect(jobsHere()).toEqual(['full']);
 
-    await lend(mac, raw.id, { slots: 3 });
+    await lend(mac, raw.id);
     await heard(raw, 'job.gone', 'full');
     expect([await isBeating(notes, 'boundaries'), jobsHere()]).toEqual([false, []]);
     expect(raw.heard.some(({ t }) => t === 'check.done')).toBe(false);
@@ -161,7 +169,7 @@ describe('a helper', () => {
 
   it('runs nothing but the named gates of the very config and commit it was sent, and stops on a word', async () => {
     const { notes, main, give, offer, heard, run, mac } = await startHelper();
-    const raw = await main('A', { slots: 4 });
+    const raw = await main('A', {}, 4);
     const problemOf = async (jobId: Id) => (await heard(raw, 'check.done', jobId)).failure?.problem;
     (await give(raw, 'gate')).say('check.run', { ...run, gates: ['typecheck', 'rm -rf'.replaceAll(' ', '')] });
     expect(await problemOf('gate')).toBe('config');
