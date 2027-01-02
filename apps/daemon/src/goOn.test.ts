@@ -48,6 +48,28 @@ const twoChats = async (role: string): Promise<{ door: Id; window: Id }> => {
   return { door, window: open(role)!.id };
 };
 
+describe('clearing the past sessions', () => {
+  it('archives all that have ended and no open one, deletes nothing, and each can be restored', async () => {
+    await start([chatty(say('Noted'))]);
+    const { door, window } = await twoChats(LEAD_ROLE);
+    const { door: old, window: asked } = await twoChats('backend');
+    const list = async (archived: boolean) => (await bench.browser.call('listSessions', { ...project(), query: { archived } })).sessions.map(({ id }) => id).toSorted();
+
+    await bench.browser.call('archiveEndedSessions', project());
+
+    expect(await list(true)).toEqual([door, old].toSorted());
+    expect(await list(false)).toEqual([window, asked].toSorted());
+    expect(session(window).endedAt).toBeNull();
+    expect(await bodies(door)).toEqual(['Remember the door']);
+    const told = bench.events('session.updated').length;
+    await bench.browser.call('archiveEndedSessions', project());
+    expect(bench.events('session.updated')).toHaveLength(told);
+
+    await bench.browser.call('updateSession', { params: { id: door }, body: { archived: false } });
+    expect(await list(true)).toEqual([old]);
+  });
+});
+
 describe('going on with an ended chat', () => {
   it.each([LEAD_ROLE, 'backend', DIRECT_ROLE])('resumes the conversation of %s itself, and the other one can be resumed after it', async role => {
     await start([chatty(say('Noted'))]);

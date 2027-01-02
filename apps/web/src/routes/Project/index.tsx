@@ -3,6 +3,7 @@ import { AutonomyMenu } from 'components/AutonomyMenu';
 import { EmptyPlaceholder } from 'components/EmptyPlaceholder';
 import type { Facts } from 'components/Facts';
 import type { QuestionCard } from 'components/QuestionCard';
+import { NewChat, newChatName } from 'components/NewChat';
 import { Button } from 'components/ui/Button';
 import { Dialog } from 'components/ui/Dialog';
 import { Menu } from 'components/ui/Menu';
@@ -71,19 +72,11 @@ const stateOf = (data: ProjectData, session: SessionView | undefined, task: Task
   return reason ? { key: 'session.state.waiting', reason } : { key: 'session.state.idle' };
 };
 
-/** What starting over is called and does, by whose conversation it is. Without a team a new one is blank. */
-const NEW_CHAT: Partial<Record<string, string>> = { [LEAD_ROLE]: 'session.new_chat', [DIRECT_ROLE]: 'session.new_direct_chat' };
-
 /** `chatRole`: whose conversation can start over, null when it has none or this is a worker's. */
 function Actions({ data, chatRole }: { data: ProjectData; chatRole: string | null }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const { busy, startTesting, startNewChat } = useDecisions();
+  const { busy, startTesting } = useDecisions();
   const [isAsking, setIsAsking] = React.useState(false);
-  const roleName = roleNameOf(data.roles, chatRole ?? LEAD_ROLE, t);
-  const newChatKey = NEW_CHAT[chatRole ?? LEAD_ROLE] ?? 'session.new_role_chat';
-  const naming = { role: roleName, ...leadNaming(data.roles, t) };
-  const newChat = t(newChatKey, naming);
   const { id } = data.project;
 
   return (
@@ -99,34 +92,11 @@ function Actions({ data, chatRole }: { data: ProjectData; chatRole: string | nul
             onSelect: () => void startTesting(id),
           },
           ...(chatRole !== null
-            ? [{ id: 'new-chat', label: newChat, icon: <MessageSquarePlus {...ICON} />, disabled: busy, onSelect: () => setIsAsking(true) }]
+            ? [{ id: 'new-chat', label: newChatName(data.roles, chatRole, t), icon: <MessageSquarePlus {...ICON} />, onSelect: () => setIsAsking(true) }]
             : []),
         ]}
       />
-      <Dialog
-        open={isAsking}
-        title={newChat}
-        onClose={() => setIsAsking(false)}
-        actions={
-          <>
-            <Button onClick={() => setIsAsking(false)}>{t('session.cancel')}</Button>
-            <Button
-              kind="primary"
-              loading={busy}
-              onClick={async () => {
-                if (chatRole === null || !(await startNewChat(id, chatRole))) return;
-                setIsAsking(false);
-                // To the new chat, ready to be written to. The address can be that of the old one.
-                void navigate(paths.role(id, chatRole), { replace: true, state: FOCUS_COMPOSER });
-              }}
-            >
-              {newChat}
-            </Button>
-          </>
-        }
-      >
-        <p>{t(`${newChatKey}_hint`, naming)}</p>
-      </Dialog>
+      {chatRole !== null && <NewChat projectId={id} roles={data.roles} role={chatRole} open={isAsking} onClose={() => setIsAsking(false)} />}
     </>
   );
 }

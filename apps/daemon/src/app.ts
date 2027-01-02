@@ -28,6 +28,7 @@ import { scratchFolder } from './machine/agentTemp.ts';
 import { createAwake } from './machine/awake.ts';
 import { withDemoPrograms } from './machine/demoPrograms.ts';
 import { createInstalls } from './machine/installs.ts';
+import { measureLoad } from './machine/load.ts';
 import { createMachine } from './machine/machine.ts';
 import { createResources } from './machine/resources.ts';
 import { needProgram } from './machine/setup.ts';
@@ -309,6 +310,7 @@ export const startApp = async (config: Config, overrides: Overrides = {}): Promi
           toolsOf: team.tools,
           kick: lookAgain,
           limits: resources.limits,
+          load: () => measureLoad(core, resources),
           readConfig,
           busy: { merging: merging.isBusy, pushing: pushing.isBusy },
           handoffs: lead.handoffs,

@@ -3,7 +3,7 @@ import { MARKER_VARIABLE } from './processTree.ts';
 /**
  * Runs inside Windows PowerShell 5.1, which is part of every Windows 10 and 11. It gives us what Node
  * can't: creation times and parents of all processes in a few milliseconds, a kill that can't hit a
- * process that reused the pid, and the keep-awake flag. C# 5 and ASCII only: that is what the
+ * process that reused the pid, the keep-awake flag and the number of cores. C# 5 and ASCII only: that is what the
  * built-in compiler takes.
  *
  * It reads the environment of other processes for one variable only, MARKER_VARIABLE, and never returns
@@ -43,6 +43,7 @@ public static class OrcHelper {
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr process, uint code);
   [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
   [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint state);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetLogicalProcessorInformationEx(int kind, IntPtr buffer, ref uint length);
 
   const uint LIMITED = 0x1000, READ = 0x0410, TERMINATE = 0x0001, SYNCHRONIZE = 0x00100000;
 
@@ -130,6 +131,19 @@ public static class OrcHelper {
     return "";
   }
 
+  // One entry for each core, whatever number of threads it has. Each begins with its kind and its size, 4 bytes each.
+  static string Cores() {
+    uint length = 0;
+    GetLogicalProcessorInformationEx(0, IntPtr.Zero, ref length);
+    IntPtr buffer = Marshal.AllocHGlobal((int)length);
+    try {
+      if (!GetLogicalProcessorInformationEx(0, buffer, ref length)) throw new Exception("no list of cores, error " + Marshal.GetLastWin32Error());
+      int count = 0;
+      for (int at = 0; at < length; at += Marshal.ReadInt32(buffer, at + 4)) count++;
+      return count.ToString();
+    } finally { Marshal.FreeHGlobal(buffer); }
+  }
+
   public static void Run() {
     string line;
     while ((line = Console.In.ReadLine()) != null) {
@@ -139,6 +153,7 @@ public static class OrcHelper {
         if (parts[1] == "snapshot") answer = "ok " + Snapshot();
         else if (parts[1] == "kill") answer = "ok " + Kill(parts[2]);
         else if (parts[1] == "awake") answer = "ok " + Awake(parts[2] == "on");
+        else if (parts[1] == "cores") answer = "ok " + Cores();
         else answer = "error unknown request";
       } catch (Exception e) { answer = "error " + e.Message.Replace('\\r', ' ').Replace('\\n', ' '); }
       Console.Out.Write(parts[0] + " " + answer + "\\n");

@@ -35,7 +35,7 @@ describe('an archived session', () => {
   });
 });
 
-it('should show how full the Manager chat is, and start a new one from the menu alone', async () => {
+it('should show how full the Manager chat is, and start a new one from the menu, with no button for it in the chat itself', async () => {
   const sessions = [session({ context: { used: 50_000, window: 200_000 } })];
   const { daemon } = await openApp('/projects/p1', {
     'GET /api/overview': overview({ sessions }),
@@ -44,7 +44,7 @@ it('should show how full the Manager chat is, and start a new one from the menu 
   });
   expect(screen.getByRole('button', { name: 'session.context.meter' })).toBeTruthy();
 
-  expect(screen.queryByRole('button', { name: /new_chat/ })).toBeNull();
+  expect(within(screen.getByRole('main')).queryByRole('button', { name: /new_chat/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'session.menu' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'session.new_chat' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'session.new_chat' }));

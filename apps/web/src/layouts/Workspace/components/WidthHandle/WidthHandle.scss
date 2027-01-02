@@ -1,0 +1,46 @@
+@use 'styles/variables' as *;
+
+// It lies on the line between the page and the panel, mostly on the panel's side, where no scroll bar is.
+.handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -$space-2xs;
+  z-index: 1;
+  width: $space-sm;
+  cursor: col-resize;
+  touch-action: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: $space-2xs - $border-width;
+    width: $focus-width;
+    background: transparent;
+    transition: background-color $duration-fast $ease-out;
+  }
+
+  &:hover::after {
+    background: $color-border-control;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  &:focus-visible::after,
+  &.dragging::after {
+    background: $color-accent;
+  }
+}
+
+// Over everything while it is dragged: the pointer stays the same, and nothing below it, such as the desktop app's browser,
+// takes the movement for itself.
+.dragging::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: $z-tooltip;
+}

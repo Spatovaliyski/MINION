@@ -627,6 +627,18 @@ export const createLead = ({ core, runner, tasks, notes, pictures, brain, readRu
         needProject(store.read, id);
         return { sessions: store.read.sessionViews({ projectId: id, archived, ...(q !== undefined && { query: q }) }) };
       },
+      archiveEndedSessions: ({ params: { id } }) => {
+        needMainProject(store.read, id);
+        store.tx(w => {
+          const at = clock();
+          for (const session of w.sessionViews({ projectId: id, archived: false })) {
+            if (session.endedAt === null) continue;
+            w.updateSession(session.id, { archivedAt: at });
+            emitSession(w, session.id, at);
+          }
+        });
+        return { ok: true };
+      },
       continuation: ({ params: { id, sessionId } }) => {
         const session = needSession(sessionId);
         if (session.projectId !== id) throw new OrcError('not_found', 'This project has no such session');

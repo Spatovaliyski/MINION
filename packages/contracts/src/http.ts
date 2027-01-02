@@ -928,6 +928,14 @@ export const routes = {
     query: z.object({ archived: queryFlag.default(false), q: z.string().max(200).optional() }),
     response: z.object({ sessions: z.array(sessionViewSchema) }),
   }),
+  /** Archives all sessions of the project that have ended, and leaves open ones alone. Each can be restored with `updateSession`. */
+  archiveEndedSessions: route({
+    method: 'POST',
+    path: '/api/projects/:id/sessions/archive-ended',
+    access: 'device',
+    params: byId,
+    response: ok,
+  }),
   timeline: route({
     method: 'GET',
     path: '/api/sessions/:id/timeline',

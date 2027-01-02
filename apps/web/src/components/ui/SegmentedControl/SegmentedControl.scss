@@ -56,6 +56,12 @@
       @include visually-hidden;
     }
   }
+
+  @container (max-width: #{$tabs-tight-width}) {
+    .text {
+      padding: 0 $space-xs;
+    }
+  }
 }
 
 .input:enabled:not(:checked) + .text:hover {

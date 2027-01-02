@@ -34,6 +34,7 @@ import {
   type AgentEvent,
   type LinkAgentEvent,
   type LinkSide,
+  type MachineLoad,
   type MachineView,
 } from '../index.ts';
 
@@ -47,7 +48,7 @@ const codeOf = (value: unknown, side: LinkSide, isSameVersion = true) => {
   return result.ok ? 'ok' : result.code;
 };
 const sentBy = (side: LinkSide): string[] => linkMessageNames.filter(name => maySend(side, name)).sort();
-const LINKED = ['error', 'hello', 'mains', 'ping', 'pong', 'unlink'];
+const LINKED = ['error', 'hello', 'load', 'mains', 'ping', 'pong', 'unlink'];
 
 describe('who may send what', () => {
   it.each<[LinkSide, string[]]>([
@@ -180,6 +181,30 @@ describe('what a helper says', () => {
     expectTypeOf<Exclude<LinkAgentEvent, { type: 'session' | 'tool' }>>().toExtend<AgentEvent>();
     expectTypeOf<Exclude<AgentEvent, { type: 'session' | 'tool' | 'output' | 'activity' }>>().toExtend<LinkAgentEvent>();
   });
+});
+
+describe('how busy a computer is', () => {
+  const load: MachineLoad = { processor: 'Apple M2', cores: 8, cpuPct: 12.5, ramTotal: 16e9, ramFree: 4e9, diskTotal: 500e9, diskFree: 100e9, workers: { inUse: 1, total: 3 } };
+  const codeOfLoad = (change: object) => codeOf({ ...load, ...change, t: 'load', v: LINK_PROTOCOL }, 'helper');
+
+  it('comes from either side, also without what its system does not say', () => {
+    for (const side of ['main', 'helper'] as const) expect(read(linkMessage('load', load), side)).toEqual({ ok: true, message: linkMessage('load', load) });
+    expect(codeOfLoad({ processor: null, cores: null, workers: { inUse: 3, total: 1 } })).toBe('ok');
+  });
+
+  it.each([
+    ['an impossible share', { cpuPct: 101 }],
+    ['a number that is none', { cpuPct: '12' }],
+    ['a negative size', { ramFree: -1 }],
+    ['more free than there is', { diskFree: 501e9 }],
+    ['a size past all counting', { diskTotal: 1e300 }],
+    ['no cores', { cores: 0 }],
+    ['a very long name', { processor: 'x'.repeat(101) }],
+    ['a name with hidden characters', { processor: 'Apple\u202eM2' }],
+    ['anything beyond the numbers', { user: 'martin' }],
+    ['the same in the workers', { workers: { inUse: 1, total: 3, names: ['x'] } }],
+    ['a part that is missing', { ramTotal: undefined }],
+  ])('is refused with %s', (_, change) => expect(codeOfLoad(change)).toBe('invalid'));
 });
 
 describe('files for a helper', () => {

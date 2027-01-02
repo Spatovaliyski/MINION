@@ -362,10 +362,18 @@ describe('resources', () => {
     expect(before.cpuPct).toBeGreaterThanOrEqual(0);
     expect(before.cpuPct).toBeLessThanOrEqual(100);
     expect(before.diskFree).toBeGreaterThan(0);
+    expect(before.diskFree).toBeLessThan(before.diskTotal);
     expect(before.ramFree).toBeLessThan(before.ramTotal);
     // Three Node processes need well over 20 MB each.
     expect(during.ramOurs - before.ramOurs).toBeGreaterThan(pids.length * 20 * 1024 * 1024);
     expect(after.ramOurs).toBeLessThan(during.ramOurs);
+  });
+
+  it('knows the processor, with its cores and not its threads', async () => {
+    const { name, cores } = await platform.processor();
+    expect(name).toBe(os.cpus()[0]!.model.trim());
+    expect(cores).toBeGreaterThan(0);
+    expect(cores).toBeLessThanOrEqual(os.cpus().length);
   });
 });
 

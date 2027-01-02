@@ -6,6 +6,7 @@ import {
   canBeLent,
   HELPER_GRACE_MS,
   LINK_ANSWER_MS,
+  LINK_LOAD_MS,
   linkMessage,
   machineNameOf,
   OrcError,
@@ -42,6 +43,7 @@ import { createIdentities, machineIdOf } from './identity.ts';
 import { createJobs, type Jobs } from './jobs.ts';
 import { needLinkGit } from './gitVersion.ts';
 import { lendsToOthers, machineViews, offerTo } from './lending.ts';
+import { createLoads, type LoadsParts } from './loads.ts';
 import { createMains } from './mains.ts';
 import { createTurns, TRANSFER_TIMING, type TransferTiming } from './packs.ts';
 import { createPairing } from './pairing.ts';
@@ -83,6 +85,7 @@ export interface LinkOptions {
   networkName?: string | null;
   version?: string;
   timing?: Partial<LinkTiming>;
+  loadMs?: number;
   transfer?: { timing?: Partial<TransferTiming>; keepFree?: number; freeDisk?(): number; graceMs?: number };
   /** The home folder of the owner. */
   home?: string;
@@ -113,6 +116,8 @@ export interface LinkParts {
   appFolder?: string;
   /** What this computer has room for now. */
   limits(): MachineLimits;
+  /** How busy this computer is. Null when it can't be measured. */
+  load: LoadsParts['measure'];
   /** How many jobs of others run here. */
   onWork(count: number): void;
   /** The same each time, because other computers keep it. 0 takes any free one. */
@@ -157,7 +162,7 @@ export const linkPortFor = (mainPort: number): number => {
  * Links this MINION with those on other computers of the owner. A linked computer is no device: it reaches no route, and all it can say is
  * the closed list `linkMessages`. Off until the owner turns it on, and then only somebody with a known key gets further than the handshake.
  */
-export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, toolsOf, kick, readConfig, busy, handoffs, review, interrupt, appFolder, limits: machineLimits, onWork, port: usualPort, defaultPort, version: realVersion, tailnet, options = {} }: LinkParts): Link => {
+export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, toolsOf, kick, readConfig, busy, handoffs, review, interrupt, appFolder, limits: machineLimits, load, onWork, port: usualPort, defaultPort, version: realVersion, tailnet, options = {} }: LinkParts): Link => {
   const { store, clock, log, dataDir, platform } = core;
   const { port = usualPort, bind = '0.0.0.0', version = realVersion } = options;
   const name = machineNameOf(options.name ?? platform.computerName());
@@ -210,7 +215,10 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     store.tx(w => w.emit({ type: 'link.updated', payload: { link }, projectId: null, at: clock() }));
   };
   const state = async (isLocal: boolean): Promise<LinkState> => {
-    const machines = views(store.read);
+    const machines = views(store.read).map(machine => {
+      const busy = machine.state === 'connected' ? loads.of(machine.id) : null;
+      return busy ? { ...machine, load: busy } : machine;
+    });
     const identity = isLocal ? identities.known() : null;
     return {
       link: status(),
@@ -337,6 +345,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
       mains.greet(id);
       handover.ready(id);
       offer(id);
+      loads.greet(id);
       sharing.greet(id);
       checksHere.ready(id);
       checks.ready(id);
@@ -350,6 +359,13 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     isPairing: () => pairing.isWaiting(),
   });
 
+  const loads = createLoads({
+    measure: load,
+    connected: () => store.read.machines().flatMap(({ id, revokedAt }) => (revokedAt === null && sessions.state(id) === 'connected' ? [id] : [])),
+    send: (id, body) => sessions.send(id, linkMessage('load', body)),
+    log,
+    everyMs: options.loadMs ?? LINK_LOAD_MS,
+  });
   const jobs = createJobs(core, sessions);
   const cutJobs = (id: Id): void => {
     jobs.cut(id);
@@ -496,6 +512,8 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     });
   });
 
+  sessions.receive('load', (from, { t: _, v: __, ...said }) => loads.heard(from, said));
+
   // On and off --------------------------------------------------------------
 
   const open = async (): Promise<void> => {
@@ -507,6 +525,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
       await door.open();
       log('info', `Linked computers can reach this one on port ${door.port()}`);
       sessions.start();
+      loads.start();
       timer = setInterval(() => void reach.refresh().then(announce), LOOK_EVERY_MS);
     } catch (error) {
       const { code, syscall } = error as NodeJS.ErrnoException;
@@ -527,6 +546,7 @@ export const createLink = ({ core, git, gates, providers, mcpUrl, callTool, tool
     finder.stop();
     for (const id of [...offerTimers.keys()]) forgetOffer(id);
     offers.clear();
+    loads.stop();
     await sessions.stop();
     await door.close();
   };

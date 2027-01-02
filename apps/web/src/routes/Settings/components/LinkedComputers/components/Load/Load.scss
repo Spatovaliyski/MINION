@@ -1,0 +1,21 @@
+@use 'styles/variables' as *;
+
+// Two beside each other where the page has room for them, and never three, which would leave one alone.
+.load {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(#{$load-width}, 40%)), 1fr));
+  gap: $space-md $space-xl;
+  padding: $space-md $space-lg;
+}
+
+.processor {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+}
+
+.about {
+  color: $color-ink-muted;
+  font-size: $font-sm;
+  overflow-wrap: anywhere;
+}

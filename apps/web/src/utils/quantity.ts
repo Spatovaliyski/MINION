@@ -8,6 +8,9 @@ export const formatGigabytes = (bytes: number): string => {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} GB`;
 };
 
+/** How much is taken of what there is, in percent. */
+export const usedShare = (free: number, total: number): number => (total > 0 ? ((total - free) / total) * 100 : 0);
+
 const MB = 1024 ** 2;
 
 /** Like formatGigabytes, but small things stay readable: "5 MB", "under 1 MB", "0 MB". */

@@ -1,6 +1,7 @@
 import { agentRoleOf, type AccountView, type Ms, type SystemView } from '@orc/contracts';
 import classnames from 'classnames';
 import { AccountUsage } from 'components/AccountUsage';
+import { Meter } from 'components/Meter';
 import { ProviderTile } from 'components/ProviderTile';
 import { StatusMark } from 'components/StatusMark';
 import { Badge } from 'components/ui/Badge';
@@ -16,26 +17,12 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { accountStatus } from 'utils/accounts';
 import { paths } from 'utils/paths';
-import { formatGigabytes } from 'utils/quantity';
+import { formatGigabytes, usedShare } from 'utils/quantity';
 import { formatReset } from 'utils/resetTime';
 import { Helpers } from './components/Helpers';
 import cssClasses from './WorkstationRail.scss';
 
 const AGE_TICK_MS = 30_000;
-
-function Meter({ label, pct }: { label: string; pct: number }) {
-  const { t } = useTranslation();
-  const value = Math.round(Math.min(100, Math.max(0, pct)));
-  return (
-    <div className={cssClasses.meter}>
-      <div className={cssClasses.line}>
-        <span>{label}</span>
-        <span className={cssClasses.value}>{t('rail.percent', { pct: value })}</span>
-      </div>
-      <progress className={cssClasses.bar} aria-label={label} max={100} value={value} />
-    </div>
-  );
-}
 
 function Machine({ system }: { system: SystemView | null }) {
   const { t } = useTranslation();
@@ -58,7 +45,7 @@ function Machine({ system }: { system: SystemView | null }) {
       </div>
       <div className={cssClasses.meters}>
         <Meter label={t('rail.cpu')} pct={cpuPct} />
-        <Meter label={t('rail.memory')} pct={ramTotal > 0 ? ((ramTotal - ramFree) / ramTotal) * 100 : 0} />
+        <Meter label={t('rail.memory')} pct={usedShare(ramFree, ramTotal)} />
       </div>
       <div className={classnames(cssClasses.note, resourceBlock && cssClasses.alarm)}>
         {t('rail.free', { disk: formatGigabytes(diskFree), memory: formatGigabytes(ramFree) })}

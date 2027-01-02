@@ -18,6 +18,13 @@ export default {
   start_lead: 'Start the Manager',
   start_lead_named: 'Start {{name}}',
   earlier: 'Past sessions',
+  clear: {
+    action: 'Clear',
+    name: 'Clear the past sessions',
+    title: 'Clear the past sessions of {{project}}?',
+    text: 'You can still find them with the search.',
+    cancel: 'Cancel',
+  },
   more: 'Show {{number}} more',
   fewer: 'Show fewer',
   archived: 'Archived',

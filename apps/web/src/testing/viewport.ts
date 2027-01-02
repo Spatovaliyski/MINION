@@ -12,12 +12,15 @@ const matches = (query: string) => {
 /** Makes `matchMedia` answer as a window of this width, and tells subscribers. */
 export const setViewport = (next: number) => {
   width = next;
+  window.innerWidth = next;
   listeners.forEach(listener => listener());
+  window.dispatchEvent(new Event('resize'));
 };
 
 export const resetViewport = () => {
   listeners.clear();
   width = DESKTOP_WIDTH;
+  window.innerWidth = DESKTOP_WIDTH;
   window.matchMedia = (query: string) =>
     ({
       get matches() {

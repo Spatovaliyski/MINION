@@ -37,6 +37,8 @@ export interface WindowsHelper {
   /** Ends each process that still has the given creation time and waits up to 2 s for it to go. */
   kill(processes: ProcessInfo[]): Promise<void>;
   setAwake(on: boolean): Promise<void>;
+  /** Of all processors, without the second threads that they may have. */
+  cores(): Promise<number>;
 }
 
 const parseSnapshot = (text: string): ProcessInfo[] =>
@@ -154,5 +156,6 @@ export const createWindowsHelper = (systemRoot: string): WindowsHelper => {
       awake = on;
       if (on || child) await ask(`awake ${on ? 'on' : 'off'}`);
     },
+    cores: async () => Number(await ask('cores')),
   };
 };

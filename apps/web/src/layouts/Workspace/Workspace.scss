@@ -356,22 +356,17 @@
   max-width: none;
 }
 
-// Beside the page. Its own parts scroll.
+// Beside the page. Its own parts scroll. WidthHandle sets how wide it is.
 .column {
+  position: relative;
   display: flex;
   flex: none;
-  width: $side-width;
   min-height: 0;
   border-left: $border-width solid $color-border;
-  transition: width $duration-slow $ease-out;
 
   &:focus {
     outline: none;
   }
-}
-
-.big {
-  width: $side-width-big;
 }
 
 .status-title {

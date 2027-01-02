@@ -9,7 +9,7 @@ import { Choice } from 'components/WaitingCopy/components/Choice';
 import { DeleteCopies } from 'components/WaitingCopy/components/DeleteCopies';
 import { TakeOver } from 'components/WaitingCopy/components/TakeOver';
 import { useAction } from 'hooks/useAction';
-import { useMachines } from 'hooks/useMachines';
+import { useLiveMachines, useMachines } from 'hooks/useMachines';
 import { useSystem } from 'hooks/useSystem';
 import { useToast } from 'hooks/useToast';
 import * as React from 'react';
@@ -20,6 +20,7 @@ import { isCopyRefusal, isGivenUp, isWaitingHere, waitReason } from 'utils/mainN
 import { linkedMachines, offeredBy, partsOf } from 'utils/machines';
 import shared from '../../../shared.scss';
 import { Lending } from '../Lending';
+import { Load } from '../Load';
 import cssClasses from './Machines.scss';
 
 /**
@@ -142,7 +143,7 @@ function Unlink({ machine, onClose }: { machine: MachineView | null; onClose: ()
   );
 }
 
-function Machine({ machine, isLocal, onLend, onUnlink }: { machine: MachineView; isLocal: boolean; onLend: () => void; onUnlink: () => void }) {
+function Machine({ machine, load, isLocal, onLend, onUnlink }: { machine: MachineView; load: MachineView['load']; isLocal: boolean; onLend: () => void; onUnlink: () => void }) {
   const { t } = useTranslation();
   const system = useSystem();
   const { name, state, lending, offer, running, version, lastSeenAt } = machine;
@@ -179,6 +180,7 @@ function Machine({ machine, isLocal, onLend, onUnlink }: { machine: MachineView;
           </Button>
         )}
       </Row>
+      {isOnline && load && <Load name={name} load={load} />}
       {state === 'version_mismatch' && (
         <p className={shared.warning}>{system ? t('linked.list.mismatch', { there: version, here: system.version }) : t('linked.list.mismatch_plain')}</p>
       )}
@@ -225,13 +227,15 @@ export function Machines({ machines, isLocal, linkSlots }: Machines.Props) {
   // By id, so that a dialog follows what changes and closes when the computer is gone.
   const byId = (id: Id | null) => linkedMachines(machines).find(machine => machine.id === id) ?? null;
   const borrower = byId(lendingTo);
+  // Renewed all the time, unlike what the page knows of the links themselves.
+  const live = useLiveMachines().machines;
 
   if (machines.length === 0) return null;
   return (
     <Group title={t('linked.list.title')}>
       <ul className={cssClasses.list}>
         {machines.map(machine => (
-          <Machine key={machine.id} machine={machine} isLocal={isLocal} onLend={() => setLendingTo(machine.id)} onUnlink={() => setLeaving(machine.id)} />
+          <Machine key={machine.id} machine={machine} load={live.find(({ id }) => id === machine.id)?.load} isLocal={isLocal} onLend={() => setLendingTo(machine.id)} onUnlink={() => setLeaving(machine.id)} />
         ))}
       </ul>
       {borrower && (

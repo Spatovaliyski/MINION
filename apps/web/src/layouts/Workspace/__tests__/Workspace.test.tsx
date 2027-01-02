@@ -222,18 +222,30 @@ describe('Workspace', () => {
     expect(within(screen.getByRole('dialog')).getByText('accounts')).toBeTruthy();
   });
 
-  it('should show what was chosen last, also after a reload, and take most of the width on request', () => {
+  it('should show what was chosen last, also after a reload', () => {
     setup(1440, { isStream: true });
     fireEvent.click(screen.getByRole('radio', { name: 'Agents' }));
     expect(screen.getByText('who works')).toBeTruthy();
     expect(screen.queryByText('accounts')).toBeNull();
 
-    fireEvent.click(button('sidePanel.bigger'));
-    expect(screen.getByRole('complementary', { name: 'workspace.panel' }).className).toContain('big');
     cleanup();
     setup(1440, { isStream: true });
     expect(screen.getByText('who works')).toBeTruthy();
-    expect(button('sidePanel.smaller')).toBeTruthy();
+  });
+
+  it('should make the panel as wide as was chosen, whatever it shows, and only where it is a column', () => {
+    setup(1440, { isStream: true });
+    const column = () => screen.getByRole('complementary', { name: 'workspace.panel' });
+    expect(column().style.width).toBe('320px');
+
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'sidePanel.width' }), { key: 'ArrowLeft' });
+    fireEvent.click(screen.getByRole('radio', { name: 'Agents' }));
+    expect(column().style.width).toBe('340px');
+
+    act(() => setViewport(1000));
+    fireEvent.click(button('workspace.toggle_panel'));
+    expect(screen.getByText('who works')).toBeTruthy();
+    expect(screen.queryByRole('separator')).toBeNull();
   });
 
   it('should keep a place that is gone from being chosen', () => {

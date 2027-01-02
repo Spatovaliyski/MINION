@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { turnApprovalDetailSchema } from './approval.ts';
 import { authKindSchema, contextUseSchema, errorKindSchema, gateStatusSchema, idSchema, msSchema, providerIdSchema, roleNameSchema, sandboxStateSchema, shaSchema, tokenUseSchema } from './common.ts';
 import { gateDefSchema } from './gates.ts';
-import { accountKeySchema, handoverProblemSchema, linkAddressSchema, linkVersionSchema, machineNameSchema, machineSystemSchema, offerSchema, pairingProblemSchema, plainNameSchema } from './link.ts';
+import { accountKeySchema, handoverProblemSchema, linkAddressSchema, linkVersionSchema, machineLoadSchema, machineNameSchema, machineSystemSchema, offerSchema, pairingProblemSchema, plainNameSchema } from './link.ts';
 import { LINK_MAX_ASK_BYTES, LINK_MAX_BINARY_BYTES, LINK_MAX_FRAME_BYTES, LINK_MAX_RETURNED_COMMITS, MAX_PICTURE_BYTES, MAX_TURN_PICTURES } from './limits.ts';
 import { mayCall, toolNames, type ToolName } from './mcp.ts';
 import { effortSchema, modelInfoSchema, turnSetupSchema } from './models.ts';
@@ -233,6 +233,8 @@ export const linkMessages = {
     from: ['helper'],
     body: z.strictObject({ ...offerSchema.shape, accounts: z.array(offeredAccountSchema).max(50) }),
   }),
+  /** Every LINK_LOAD_MS, whichever of the two lends something. Kept in memory only. */
+  load: message({ from: LINKED, body: machineLoadSchema }),
   /** The projects that are shared with this very helper, all of them. Names no other helper. */
   projects: message({
     from: ['main'],

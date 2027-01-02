@@ -39,7 +39,7 @@ beforeAll(async () => {
         awake++;
         return () => void awake--;
       },
-      resources: async () => ({ cpuPct: 5, ramTotal: 32 * GB, ramFree, ramOurs: 0, diskFree: 500 * GB }),
+      resources: async () => ({ cpuPct: 5, ramTotal: 32 * GB, ramFree, ramOurs: 0, diskFree: 500 * GB, diskTotal: 1000 * GB }),
     },
   });
 });

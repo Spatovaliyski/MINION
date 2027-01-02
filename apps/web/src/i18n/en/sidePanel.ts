@@ -7,7 +7,7 @@ export default {
   browser: 'Browser',
   terminal: 'Terminal',
   workstation: 'Workstation',
-  bigger: 'Make the panel wider',
-  smaller: 'Make the panel narrower',
+  width: 'Width of the panel',
+  width_hint: 'Drag to change the width. Double-click for the usual width.',
   close: 'Close the panel',
 };

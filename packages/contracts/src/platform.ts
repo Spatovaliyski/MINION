@@ -98,6 +98,15 @@ export interface MachineStats {
   /** Used by processes this app started, descendants included. */
   ramOurs: number;
   diskFree: number;
+  /** Of the same disk. */
+  diskTotal: number;
+}
+
+export interface Processor {
+  /** As the maker calls it. Can be empty. */
+  name: string;
+  /** Real ones, not threads. Null when the system doesn't say. */
+  cores: number | null;
 }
 
 /** `detail` is for the log. */
@@ -155,6 +164,8 @@ export interface Platform {
   reap(refs: ProcRef[]): Promise<{ killed: number[]; notOurs: number[] }>;
 
   resources(diskPath: string): Promise<MachineStats>;
+  /** Asked for once, because it never changes. Never rejects. */
+  processor(): Promise<Processor>;
   /** Retries while Windows still holds files open. Throws unless `path` lies inside `parent`. */
   removeDir(path: string, parent: string): Promise<void>;
   /** Creates it, readable only for this user where the system supports that. */

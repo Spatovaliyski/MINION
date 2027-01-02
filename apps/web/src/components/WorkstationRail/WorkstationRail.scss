@@ -87,12 +87,6 @@
   gap: $space-lg;
 }
 
-.meter {
-  display: flex;
-  flex-direction: column;
-  gap: $space-xs;
-}
-
 .line {
   display: flex;
   align-items: center;
@@ -112,37 +106,6 @@ h2.heading {
 // Its text, not its empty padding, ends where everything else in the column does.
 .line > button {
   margin-right: -$control-inset;
-}
-
-.value {
-  color: $color-ink;
-  font-weight: $weight-medium;
-}
-
-// How busy the computer is says nothing about whose move it is, so it is grey.
-.bar {
-  appearance: none;
-  display: block;
-  width: 100%;
-  height: $bar-height;
-  overflow: hidden;
-  border: 0;
-  border-radius: $radius-pill;
-  background: $color-track;
-
-  &::-webkit-progress-bar {
-    background: $color-track;
-  }
-
-  &::-webkit-progress-value {
-    background: $color-switch-off;
-    border-radius: $radius-pill;
-  }
-
-  &::-moz-progress-bar {
-    background: $color-switch-off;
-    border-radius: $radius-pill;
-  }
 }
 
 .slots {

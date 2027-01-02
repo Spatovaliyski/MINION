@@ -3,7 +3,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../../../testing/app';
 import { failWith } from '../../../../../testing/daemon';
 import { installDialog } from '../../../../../testing/dialog';
-import { account, event, machine, overview, system } from '../../../../../testing/fixtures';
+import { account, event, load, machine, overview, system } from '../../../../../testing/fixtures';
 
 beforeAll(installDialog);
 afterEach(() => {
@@ -62,6 +62,16 @@ describe('LinkedComputers', () => {
 
     expect(screen.getByRole('button', { name: 'linked.add.show' })).toBeTruthy();
     expect(screen.queryByText('linked.list.title', { selector: 'h2' })).toBeNull();
+  });
+
+  it('should show what a connected computer has and how busy it is, whoever lends, and nothing old of one that is away', async () => {
+    await open(state([machine({ load: load() }), machine({ id: 'm2', name: 'Mini' }), machine({ id: 'm3', name: 'Old', state: 'offline', load: load() })]));
+
+    const [busy, ...others] = screen.getAllByRole('group', { name: 'linked.load.title' });
+    expect(others).toEqual([]);
+    expect(within(busy!).getByText('Apple M2, linked.load.cores')).toBeTruthy();
+    const valueOf = (name: string) => within(busy!).getByRole<HTMLProgressElement>('progressbar', { name }).value;
+    expect(['processor', 'memory', 'disk', 'workers'].map(name => valueOf(`linked.load.${name}`))).toEqual([12, 75, 80, 33]);
   });
 
   it('should only show how things stand on another device', async () => {

@@ -81,6 +81,7 @@ describe('a project that another computer decides about', () => {
       resumeRole: [{ params: { ...project, name: 'frontend' } }],
       newRoleSession: [{ params: { ...project, name: 'frontend' } }],
       updateSession: [{ params: { id: 'chat' }, body: { title: 'Changed' } }],
+      archiveEndedSessions: [{ params: project }],
       answerQuestion: [{ params: { id: 'question' }, body: { answer: 'This' } }],
       answerQuestions: [{ params: project, body: { answers: [{ questionId: 'question', given: { answer: 'This' } }] } }],
       createTask: [{ params: project, body: { title: 'T', brief: 'B', acceptance: 'A', role: 'backend' } }],

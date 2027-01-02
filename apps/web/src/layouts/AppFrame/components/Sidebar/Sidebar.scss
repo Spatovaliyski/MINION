@@ -194,6 +194,13 @@
   }
 }
 
+// A conversation that is always there. Its button stands beside it, in the column of the one for a new project.
+.chat {
+  display: flex;
+  align-items: center;
+  gap: $space-2xs;
+}
+
 // Over the end of its row, and there for the eye only where the row is pointed at or has the focus.
 .menu {
   position: absolute;
@@ -265,6 +272,20 @@ button.menu-button {
   padding: $space-xs $space-sm $space-2xs $space-xl;
   color: $color-ink-muted;
   font-size: $font-xs;
+}
+
+// The same, and what can be done with all below it.
+.past-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: $color-ink-muted;
+  font-size: $font-xs;
+
+  .more {
+    flex: none;
+    padding: 0 $space-sm;
+  }
 }
 
 // Quieter than the work above, and with a second line for who it was and when.

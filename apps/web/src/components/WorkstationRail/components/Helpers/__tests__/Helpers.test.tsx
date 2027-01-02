@@ -1,7 +1,7 @@
 import type { MachineView } from '@orc/contracts';
 import { screen, within } from '@testing-library/react';
 import { openApp } from '../../../../../testing/app';
-import { linked, machine, offer, overview, task } from '../../../../../testing/fixtures';
+import { linked, load, machine, offer, overview, task } from '../../../../../testing/fixtures';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -32,6 +32,11 @@ describe('Helpers', () => {
     expect(mac!.getByText('linked.rail.more')).toBeTruthy();
     // The fourth is a check.
     expect(mac!.getByText('linked.rail.checks')).toBeTruthy();
+  });
+
+  it('should say in short how busy one is, as soon as that is known', async () => {
+    await open([machine({ offer: offer(), load: load() }), machine({ id: 'm2', offer: offer() })]);
+    expect(rows().map(row => row.queryByText('linked.rail.load') !== null)).toEqual([true, false]);
   });
 
   it('should keep six of them apart, each with its own state', async () => {

@@ -20,7 +20,9 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import { desktopMenu } from 'utils/desktop';
+import { wantsComposer } from 'utils/paths';
 import { isMacLike } from 'utils/shortcuts';
+import { WidthHandle } from './components/WidthHandle';
 import cssClasses from './Workspace.scss';
 
 // Keep the first in sync with $breakpoint-compact in styles/variables.scss.
@@ -30,7 +32,6 @@ const CONTENT_ID = 'content';
 /** Named when the button still hid the whole side bar. Who had it hidden now gets the small one. */
 const SIDEBAR_KEY = 'minion.sidebar-hidden';
 const PLACE_KEY = 'minion.side-panel';
-const BIG_KEY = 'minion.side-panel-big';
 
 /** With the projects and the last entry, all that fits the bottom bar of a phone. */
 const BAR_ITEMS = 3;
@@ -75,14 +76,14 @@ export function Workspace({
   const { taskId: openedId, closed } = useTaskAddress();
   const taskId = openedId ?? ownTaskId;
   const [keptPlace, setKeptPlace] = useStoredText(PLACE_KEY);
-  const [isBig, setBig] = useStoredFlag(BIG_KEY, false);
   /** Null: the task, or without one what was chosen last. */
   const [chosen, setChosen] = React.useState<PlaceId | null>(null);
   const [seenTaskId, setSeenTaskId] = React.useState(taskId);
   const [isSidebarSmall, setSidebarSmall] = useStoredFlag(SIDEBAR_KEY, false);
   const [overlay, setOverlay] = React.useState<Overlay>(null);
-  const { pathname } = useLocation();
+  const { pathname, key, state } = useLocation();
   const [seenPath, setSeenPath] = React.useState(pathname);
+  const [seenKey, setSeenKey] = React.useState(key);
   const panelToggleRef = React.useRef<HTMLButtonElement>(null);
   const columnRef = React.useRef<HTMLElement>(null);
   const openerRef = React.useRef<Element | null>(null);
@@ -108,6 +109,11 @@ export function Workspace({
   if (seenPath !== pathname) {
     setSeenPath(pathname);
     setOverlay(null);
+  }
+  // A new chat can have the address of the one before, and its message box must not be behind the drawer.
+  if (seenKey !== key) {
+    setSeenKey(key);
+    if (wantsComposer(state)) setOverlay(null);
   }
   // Who opens a task wants to see it, whatever was beside the page before.
   if (seenTaskId !== taskId) {
@@ -136,8 +142,6 @@ export function Workspace({
       shown,
       hasTask: taskId !== null,
       isColumn: isWide,
-      isBig,
-      setBig,
       open: what => {
         setChosen(what === 'task' ? null : what);
         if (what !== 'task') setKeptPlace(what);
@@ -149,7 +153,7 @@ export function Workspace({
         else if (collapsed) toggle();
       },
     }),
-    [places, shown, taskId, isWide, isBig, setBig, setKeptPlace, isPanelOpen, collapsed, toggle],
+    [places, shown, taskId, isWide, setKeptPlace, isPanelOpen, collapsed, toggle],
   );
   const closeTask = () => void navigate(closed, { replace: true });
   const closePanel = () => {
@@ -303,7 +307,7 @@ export function Workspace({
               {isWide && isPanelOpen && (
                 <aside
                   ref={columnRef}
-                  className={classnames(cssClasses.column, isBig && cssClasses.big)}
+                  className={cssClasses.column}
                   aria-label={t('workspace.panel')}
                   tabIndex={-1}
                   onKeyDown={event => {
@@ -311,6 +315,7 @@ export function Workspace({
                     if (event.key === 'Escape' && !event.defaultPrevented && openedId !== null && !(event.target as Element).closest('dialog, [role="menu"]')) closeTask();
                   }}
                 >
+                  <WidthHandle isSidebarSmall={isSidebarSmall} />
                   {taskId === null ? <SidePanel open title={t('workspace.panel')} onClose={closePanel} /> : <TaskPanel taskId={taskId} isOpen onClose={closePanel} />}
                 </aside>
               )}

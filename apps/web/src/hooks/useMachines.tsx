@@ -1,4 +1,5 @@
-import { LINK_ENABLED, type HandoverView, type Id, type MachineView } from '@orc/contracts';
+import { LINK_ENABLED, LINK_LOAD_MS, type HandoverView, type Id, type MachineView } from '@orc/contracts';
+import { useInterval } from 'hooks/useInterval';
 import { useConnection, useLinkNews } from 'hooks/useLive';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +13,11 @@ export interface Linked {
   /** Reads both again, such as after a change made here. */
   reload: () => Promise<void>;
 }
+
+/** What one says is this much older on the page at most, and it says something new only every LINK_LOAD_MS. */
+const LOAD_POLL_MS = LINK_LOAD_MS / 2;
+
+const WatchContext = React.createContext<() => () => void>(() => () => {});
 
 const NONE: Linked = { machines: [], handovers: [], reload: async () => {} };
 
@@ -36,7 +42,9 @@ function Loaded({ children }: MachinesProvider.Props) {
   const [service] = React.useState(() => new LinkService());
   const [lists, setLists] = React.useState<Pick<Linked, 'machines' | 'handovers'>>(NONE);
   const news = useLinkNews();
-  const { catchUps } = useConnection();
+  const { catchUps, connection } = useConnection();
+  /** How many on screen show how busy the computers are. No event says that, because events are stored. */
+  const [watchers, setWatchers] = React.useState(0);
   /** Only the latest read counts, whatever arrives last. */
   const latest = React.useRef(0);
 
@@ -50,6 +58,19 @@ function Loaded({ children }: MachinesProvider.Props) {
     }));
   }, [service]);
 
+  const watch = React.useCallback(() => {
+    setWatchers(count => count + 1);
+    return () => setWatchers(count => count - 1);
+  }, []);
+  const lookAgain = React.useCallback(async () => {
+    if (document.visibilityState === 'hidden') return;
+    const own = latest.current;
+    const state = await service.state().catch(() => null);
+    if (state && own === latest.current) setLists(last => ({ ...last, machines: state.machines }));
+  }, [service]);
+  const isWatched = watchers > 0 && connection === 'online' && lists.machines.some(({ state }) => state === 'connected');
+  useInterval(lookAgain, isWatched ? LOAD_POLL_MS : null);
+
   React.useEffect(() => {
     void reload();
   }, [reload, news, catchUps]);
@@ -61,11 +82,22 @@ function Loaded({ children }: MachinesProvider.Props) {
   );
 
   const value = React.useMemo(() => ({ ...lists, reload }), [lists, reload]);
-  return <MachinesContext.Provider value={value}>{children}</MachinesContext.Provider>;
+  return (
+    <WatchContext.Provider value={watch}>
+      <MachinesContext.Provider value={value}>{children}</MachinesContext.Provider>
+    </WatchContext.Provider>
+  );
 }
 
 /** Nothing of it outside the provider and in a version without the feature. */
 export const useMachines = (): Linked => React.useContext(MachinesContext);
+
+/** The same, with how busy each computer is, renewed every few seconds while the caller is mounted. */
+export const useLiveMachines = (): Linked => {
+  const watch = React.useContext(WatchContext);
+  React.useEffect(watch, [watch]);
+  return useMachines();
+};
 
 /** What a computer is called here. One that isn't known, such as before the first answer, is "another computer". */
 export const useMachineName = (): ((id: Id | null | undefined) => string) => {

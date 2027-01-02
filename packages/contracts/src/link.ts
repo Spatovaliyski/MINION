@@ -148,6 +148,26 @@ export type MachineAccountView = z.infer<typeof machineAccountViewSchema>;
 export const machineStateSchema = z.enum(['connected', 'offline', 'version_mismatch', 'key_copied', 'unlinked']);
 export type MachineState = z.infer<typeof machineStateSchema>;
 
+export const MAX_PROCESSOR_NAME = 100;
+const bytesSchema = z.number().int().nonnegative();
+const slotCountSchema = z.number().int().nonnegative().max(1000);
+/** What a computer has and how busy it is, as it says itself. Nothing else about it: no names, paths or programs. */
+export const machineLoadSchema = z
+  .strictObject({
+    /** Null when its system doesn't say. */
+    processor: plainNameSchema(MAX_PROCESSOR_NAME).nullable(),
+    cores: z.number().int().positive().max(4096).nullable(),
+    cpuPct: z.number().min(0).max(100),
+    ramTotal: bytesSchema,
+    ramFree: bytesSchema,
+    diskTotal: bytesSchema,
+    diskFree: bytesSchema,
+    /** Slots for agents at work, on its own projects and for others. More can be in use than there are, after the owner chose fewer. */
+    workers: z.strictObject({ inUse: slotCountSchema, total: slotCountSchema }),
+  })
+  .refine(({ ramFree, ramTotal, diskFree, diskTotal }) => ramFree <= ramTotal && diskFree <= diskTotal, 'More is free than there is');
+export type MachineLoad = z.infer<typeof machineLoadSchema>;
+
 /** Without addresses and fingerprints: this goes to every paired device and into stored events. */
 export const machineViewSchema = z.object({
   id: idSchema,
@@ -168,6 +188,8 @@ export const machineViewSchema = z.object({
   roles: z.array(z.object({ name: roleNameSchema, title: z.string() })),
   /** Jobs that run: there for this computer, and here for that one. */
   running: z.object({ there: z.number().int().nonnegative(), here: z.number().int().nonnegative() }),
+  /** At most a minute old. Only in a `LinkState`, never in an event, because those are stored. Left out of one that isn't connected or hasn't said it yet. */
+  load: machineLoadSchema.optional(),
 });
 export type MachineView = z.infer<typeof machineViewSchema>;
 

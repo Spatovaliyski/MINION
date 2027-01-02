@@ -23,9 +23,6 @@ export interface SidePanelState {
   hasTask: boolean;
   /** A column beside the page. Otherwise it lies over the page. */
   isColumn: boolean;
-  /** The column takes most of the page's width, such as to read changes. */
-  isBig: boolean;
-  setBig: (isBig: boolean) => void;
   open: (what: PlaceId | 'task') => void;
 }
 

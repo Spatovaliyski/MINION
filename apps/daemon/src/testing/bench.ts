@@ -37,7 +37,8 @@ export const GB = 1024 ** 3;
 /** The real one, except for what depends on this machine or touches more than the temp folder. */
 export const testPlatform = (dataDir: string): Platform => ({
   ...createPlatform({ dataDir }),
-  resources: async () => ({ cpuPct: 5, ramTotal: 32 * GB, ramFree: 16 * GB, ramOurs: 0, diskFree: 500 * GB }),
+  resources: async () => ({ cpuPct: 5, ramTotal: 32 * GB, ramFree: 16 * GB, ramOurs: 0, diskFree: 500 * GB, diskTotal: 1000 * GB }),
+  processor: async () => ({ name: 'Test processor', cores: 8 }),
   privateDir: async folder => void mkdirSync(folder, { recursive: true }),
   keepAwake: () => () => {},
   openUrl: async () => {},

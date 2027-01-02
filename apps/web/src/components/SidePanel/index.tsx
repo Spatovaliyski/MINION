@@ -3,13 +3,12 @@ import { Dialog } from 'components/ui/Dialog';
 import { IconButton } from 'components/ui/IconButton';
 import { SegmentedControl } from 'components/ui/SegmentedControl';
 import { useSidePanel, type SidePanelState } from 'hooks/useSidePanel';
-import { ListChecks, Maximize2, Minimize2, X } from 'lucide-react';
+import { ListChecks, X } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import cssClasses from './SidePanel.scss';
 
 const ICON = { size: 14, strokeWidth: 1.75, 'aria-hidden': true } as const;
-const BUTTON = { size: 16, strokeWidth: 1.75 } as const;
 
 function Tabs({ panel: { places, shown, hasTask, open } }: { panel: SidePanelState }) {
   const { t } = useTranslation();
@@ -57,12 +56,7 @@ export function SidePanel({ open, title, onClose, onExited, actions, children }:
     <section className={cssClasses.panel} aria-labelledby={titleId}>
       <div className={cssClasses.head}>
         <Tabs panel={panel} />
-        <IconButton
-          label={t(panel.isBig ? 'sidePanel.smaller' : 'sidePanel.bigger')}
-          icon={panel.isBig ? <Minimize2 {...BUTTON} /> : <Maximize2 {...BUTTON} />}
-          onClick={() => panel.setBig(!panel.isBig)}
-        />
-        <IconButton label={t('sidePanel.close')} icon={<X {...BUTTON} />} onClick={onClose} />
+        <IconButton label={t('sidePanel.close')} icon={<X size={16} strokeWidth={1.75} />} onClick={onClose} />
       </div>
       <div className={classnames(cssClasses.body, place?.isFull && cssClasses.full)}>
         {/* A place is named by its tab already. */}

@@ -48,13 +48,20 @@ export const freeMemory = (system: Os): Promise<number> =>
       });
 
 /** Works for a folder that doesn't exist yet: it will be on the disk of its nearest existing parent. */
-export const freeDisk = async (folder: string): Promise<number> => {
+export const diskSpace = async (folder: string): Promise<{ free: number; total: number }> => {
   for (let current = path.resolve(folder); ; current = path.dirname(current)) {
     try {
-      const { bavail, bsize } = await statfs(current);
-      return bavail * bsize;
+      const { bavail, blocks, bsize } = await statfs(current);
+      return { free: bavail * bsize, total: blocks * bsize };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || path.dirname(current) === current) throw error;
     }
   }
 };
+export const freeDisk = async (folder: string): Promise<number> => (await diskSpace(folder)).free;
+
+/** Node only counts threads, and a processor can have two for each core. */
+export const macosCores = (): Promise<number> =>
+  new Promise((resolve, reject) => {
+    execFile('/usr/sbin/sysctl', ['-n', 'hw.physicalcpu'], { timeout: 5_000 }, (error, stdout) => (error ? reject(error) : resolve(Number(stdout))));
+  });

@@ -1,3 +1,4 @@
+import { DIRECT_ROLE } from '@orc/contracts';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { openApp, settle } from '../../../../../testing/app';
 import { type Answers } from '../../../../../testing/daemon';
@@ -180,12 +181,13 @@ describe('Sidebar', () => {
     expect(daemon.calls.filter(({ call }) => call === 'GET /api/projects/p1/sessions')).toHaveLength(2);
   });
 
-  it('should show an archived session on request and restore it', async () => {
+  it('should show an archived session only when it is looked for, and restore it', async () => {
     const { daemon } = await setup({ 'PATCH /api/sessions/s9': old });
     expect(nav().queryByText('Old tests')).toBeNull();
+    expect(nav().queryByText('sidebar.earlier')).toBeNull();
 
-    fireEvent.click(nav().getByRole('button', { name: 'sidebar.more' }));
-    await settle();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Old' } });
+    await settle(400);
     const row = nav().getByText('Old tests').closest('li')!;
     expect(row.textContent).toContain('sidebar.archived');
     fireEvent.click(within(row).getByRole('button', { name: 'sidebar.session_actions' }));
@@ -193,6 +195,72 @@ describe('Sidebar', () => {
     await settle();
 
     expect(daemon.changes()).toEqual([{ call: 'PATCH /api/sessions/s9', body: { archived: false } }]);
+  });
+
+  describe('starting a chat over', () => {
+    const startOver = (name = 'session.new_chat') => nav().getByRole('button', { name });
+    const sure = async (name = 'session.new_chat') => {
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
+      await settle();
+    };
+
+    it('should ask, then start a new one and put the cursor in its message box, from any page', async () => {
+      const { daemon, router } = await setup({ 'POST /api/projects/p1/lead/new-session': { ok: true } });
+      await act(() => router.navigate('/projects/p1/board'));
+      await settle();
+
+      fireEvent.click(startOver());
+      expect(screen.getByText('session.new_chat_hint')).toBeTruthy();
+      expect(daemon.changes()).toEqual([]);
+      await sure();
+
+      expect(daemon.changes().map(({ call }) => call)).toEqual(['POST /api/projects/p1/lead/new-session']);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(router.state.location.pathname).toBe('/projects/p1');
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'composer.label' }));
+      // The page it was started from is still one step back.
+      await act(() => router.navigate(-1));
+      expect(router.state.location.pathname).toBe('/projects/p1/board');
+    });
+
+    it('should do it for a project that is not on screen', async () => {
+      const sessions = [session(), session({ id: 's5', projectId: 'p2' })];
+      const { daemon, router } = await setup({ 'GET /api/overview': { ...data, sessions }, 'GET /api/projects/p2/snapshot': snapshot({ project: project({ id: 'p2', name: 'second' }), sessions: sessions.slice(1) }), 'POST /api/projects/p2/lead/new-session': { ok: true } });
+      fireEvent.click(nav().getByRole('button', { name: /^second/ }));
+      await settle();
+
+      fireEvent.click(nav().getAllByRole('button', { name: 'session.new_chat' })[1]!);
+      await sure();
+
+      expect(daemon.changes().map(({ call }) => call)).toEqual(['POST /api/projects/p2/lead/new-session']);
+      expect(router.state.location.pathname).toBe('/projects/p2');
+    });
+
+    it('should be there for the chat of an agent without a team', async () => {
+      const sessions = [session({ role: DIRECT_ROLE })];
+      await setup({ 'GET /api/overview': { ...data, projects: [project({ mode: 'direct' })], sessions } });
+      expect(startOver('session.new_direct_chat')).toBeTruthy();
+      expect(nav().queryByRole('button', { name: 'session.new_chat' })).toBeNull();
+    });
+
+    it.each([
+      ['there is no chat yet', { sessions: [] }],
+      ['another computer decides', { projects: [project({ main: { state: 'elsewhere', machineId: 'm1', epoch: 2 } })] }],
+    ])('should not be there while %s', async (_, change) => {
+      await setup({ 'GET /api/overview': { ...data, ...change } });
+      expect(nav().queryByRole('button', { name: 'session.new_chat' })).toBeNull();
+    });
+
+    it('should leave the message box in sight on a phone, also where the address stays the same', async () => {
+      setViewport(375);
+      await setup({ 'POST /api/projects/p1/lead/new-session': { ok: true } });
+      fireEvent.click(screen.getByRole('button', { name: 'workspace.projects' }));
+      fireEvent.click(startOver());
+      const question = screen.getAllByRole('dialog').at(-1)!;
+      fireEvent.click(within(question).getByRole('button', { name: 'session.new_chat' }));
+      await settle();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   it('should sum up the computer while the side panel does not show the workstation', async () => {

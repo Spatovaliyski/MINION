@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { APP_NAME, DATA_FOLDER, OrcError, type CommandResult, type Managed, type Platform, type ProcessChange, type ProcOwner, type ProcRef, type SpawnOptions } from '@orc/contracts';
+import { APP_NAME, DATA_FOLDER, OrcError, type CommandResult, type Managed, type Platform, type ProcessChange, type Processor, type ProcOwner, type ProcRef, type SpawnOptions } from '@orc/contracts';
 import { createAgentInstaller } from './agentInstaller.ts';
 import { AGENT_PACKAGES } from './agentPackages.ts';
 import { launch, macosTerminalCommand, openUrlCommand, terminalScript, windowsTerminalCommand } from './desktop.ts';
@@ -14,7 +14,7 @@ import { isRootOnly, type TreeRoot } from './processTree.ts';
 import { createOpener, ownerEnv } from './opening.ts';
 import { findShell, shellEnv, startPty } from './pty.ts';
 import { createProgramFinder, ownGitFolder, ownVersions } from './programs.ts';
-import { createCpuMeter, freeDisk, freeMemory } from './resources.ts';
+import { createCpuMeter, diskSpace, freeMemory, macosCores } from './resources.ts';
 import { createWindowsHelper, HelperError } from './windowsHelper.ts';
 
 export interface PlatformOptions {
@@ -159,6 +159,12 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
     return result({ ...exit, timedOut, ...(error === undefined ? {} : { error }) });
   };
 
+  let processor: Promise<Processor> | undefined;
+  const readProcessor = async (): Promise<Processor> => {
+    const cores = await (helper ? helper.cores() : macosCores()).catch(() => 0);
+    return { name: os.cpus()[0]?.model.trim() ?? '', cores: Number.isInteger(cores) && cores > 0 ? cores : null };
+  };
+
   const ramOurs = async (): Promise<number> => {
     if (owned.size === 0) return 0;
     try {
@@ -244,9 +250,10 @@ export const createPlatform = (options: PlatformOptions = {}): Platform => {
       return { killed, notOurs: strangers.map(({ pid }) => pid) };
     },
     resources: async diskPath => {
-      const [cpu, ramFree, ours, diskFree] = await Promise.all([cpuPct(), freeMemory(system), ramOurs(), freeDisk(diskPath)]);
-      return { cpuPct: cpu, ramTotal: os.totalmem(), ramFree, ramOurs: ours, diskFree };
+      const [cpu, ramFree, ours, disk] = await Promise.all([cpuPct(), freeMemory(system), ramOurs(), diskSpace(diskPath)]);
+      return { cpuPct: cpu, ramTotal: os.totalmem(), ramFree, ramOurs: ours, diskFree: disk.free, diskTotal: disk.total };
     },
+    processor: () => (processor ??= readProcessor()),
     removeDir,
     privateDir: folder => privateDir(folder, system, systemRoot),
     openUrl: async url => launch(openUrlCommand(url, system, systemRoot), { env: ownerEnv(process.env) }),

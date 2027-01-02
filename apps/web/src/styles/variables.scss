@@ -261,16 +261,17 @@ $shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.3);
 $shadow-overlay: var(--shadow-overlay);
 $shadow-pill: var(--shadow-pill);
 
+// Keep this and the small one in sync with utils/panelWidth.ts, like `$panel-gap`.
 $sidebar-width: 248px;
 // The side bar as a strip of icons, each as large as this.
 $sidebar-width-small: 60px;
 $sidebar-icon: 36px;
-// The side panel, and how wide it gets to read changes in. Below `$tabs-width` only its chosen tab has a name.
-$side-width: clamp(340px, 30vw, 600px);
-$side-width-big: 60vw;
 // The browser in a side panel that lies over the page.
 $browser-min-height: 60vh;
+// Below this only the chosen tab of the side panel has a name.
 $tabs-width: 620px;
+// And below this they stand closer, so that six of them fit the narrowest panel.
+$tabs-tight-width: 280px;
 $fact-name-width: 72px;
 // The title row. Keep in sync with TITLE_HEIGHT in apps/desktop/src/titleBar.ts.
 $header-height: 48px;
@@ -473,6 +474,8 @@ $history-time-width: 104px;
 // The narrowest that a card of a role gets on the team map, and the widest its column beside the Manager.
 $map-card-width: 230px;
 $map-aside-width: 280px;
+// The least for one bar of a linked computer with its words.
+$load-width: 220px;
 // Between the edge of a card with parts and their text.
 $card-pad: 14px;
 // An attached picture, the button that takes it off, and the widest view of one.

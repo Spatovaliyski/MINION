@@ -1,0 +1,48 @@
+@use 'styles/variables' as *;
+
+.meter {
+  display: flex;
+  flex-direction: column;
+  gap: $space-xs;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 $space-sm;
+  color: $color-ink-muted;
+  font-size: $font-sm;
+}
+
+.value {
+  color: $color-ink;
+  font-weight: $weight-medium;
+  font-variant-numeric: tabular-nums;
+}
+
+// How busy a computer is says nothing about whose move it is, so it is grey.
+.bar {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: $bar-height;
+  overflow: hidden;
+  border: 0;
+  border-radius: $radius-pill;
+  background: $color-track;
+
+  &::-webkit-progress-bar {
+    background: $color-track;
+  }
+
+  &::-webkit-progress-value {
+    background: $color-switch-off;
+    border-radius: $radius-pill;
+  }
+
+  &::-moz-progress-bar {
+    background: $color-switch-off;
+    border-radius: $radius-pill;
+  }
+}

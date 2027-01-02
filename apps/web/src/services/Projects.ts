@@ -49,9 +49,9 @@ export class ProjectsService extends HttpClient {
       .sort((a, b) => b.createdAt - a.createdAt);
   }
 
-  /** Only those the owner has archived. The others come with the project's snapshot. */
-  async archivedSessions(projectId: Id): Promise<SessionView[]> {
-    return (await this.call('listSessions', { params: { id: projectId }, query: { archived: true } })).sessions;
+  /** Archives all that have ended. Searching still finds them. */
+  async archiveEndedSessions(projectId: Id): Promise<void> {
+    await this.call('archiveEndedSessions', { params: { id: projectId } });
   }
 
   /** All files of the project, or of the work of a task. */

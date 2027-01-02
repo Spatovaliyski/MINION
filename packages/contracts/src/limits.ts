@@ -251,6 +251,8 @@ export const TASK_BRIEF_MAX_CHARS = 20_000;
 export const HELPER_GRACE_MS = 5 * MINUTE;
 /** A helper that answers no offer of work in this time doesn't get it. */
 export const LINK_ANSWER_MS = 15 * SECOND;
+/** How often linked computers tell each other how busy they are. */
+export const LINK_LOAD_MS = 15 * SECOND;
 /** One JSON message. Nothing longer is read, and no memory is set aside for an announced length. */
 export const LINK_MAX_FRAME_BYTES = 1024 ** 2;
 /** One piece of a pack, a picture, a log or a file. */

@@ -1,6 +1,7 @@
-import { agentRoleOf, DIRECT_ROLE, LEAD_ROLE, type Id, type ProjectView, type SessionView, type TaskView } from '@orc/contracts';
+import { agentRoleOf, DIRECT_ROLE, LEAD_ROLE, type Id, type ProjectView, type Role, type SessionView, type TaskView } from '@orc/contracts';
 import classnames from 'classnames';
 import { useOpenItems } from 'components/OpenMenu/useOpenItems';
+import { NewChat, newChatName } from 'components/NewChat';
 import { RemoveProject } from 'components/RemoveProject';
 import { TaskState } from 'components/TaskState';
 import { IconButton } from 'components/ui/IconButton';
@@ -92,6 +93,18 @@ function RoleRow({ chat, projectId, onArchived }: { chat: RoleChat; projectId: I
   );
 }
 
+/** A conversation can start over from its row, on any page. The name is that of the same thing in the menu of the chat. */
+function StartOver({ projectId, roles, role }: { projectId: Id; roles: readonly Role[]; role: string }) {
+  const { t } = useTranslation();
+  const [isAsking, setAsking] = React.useState(false);
+  return (
+    <>
+      <IconButton className={cssClasses['menu-button']} label={newChatName(roles, role, t)} icon={<Plus {...ICON_ALONE} />} onClick={() => setAsking(true)} />
+      <NewChat projectId={projectId} roles={roles} role={role} open={isAsking} onClose={() => setAsking(false)} />
+    </>
+  );
+}
+
 /** Offline, nobody knows whether anything still goes on. */
 const useIsAway = () => useConnection().connection === 'offline';
 
@@ -145,20 +158,22 @@ function Sessions({ project, overview, search, earlier, onArchived }: ProjectGro
   const needs = needsCount(overview, project.id);
   // While the project's own chat is the agent's, a Manager with nothing to say only takes up space.
   const isLeadShown = !isDirect || lead !== undefined || manager.kind !== 'none';
+  const canDecide = decidesHere(project);
 
   return (
     <ul className={cssClasses.sessions}>
       {isDirect && (search === '' || contains(t('sidebar.direct'), search) || contains(direct?.session?.title ?? '', search)) && (
-        <li className={cssClasses.row}>
+        <li className={cssClasses.chat}>
           <NavLink to={paths.lead(project.id)} end state={direct?.session ? undefined : FOCUS_COMPOSER} className={linkClass}>
             <Bot {...ICON} />
             <span className={cssClasses.title}>{t(direct?.session ? 'sidebar.direct' : 'sidebar.start_direct')}</span>
             {direct && <ChatMark chat={direct} />}
           </NavLink>
+          {direct?.session && canDecide && <StartOver projectId={project.id} roles={roles} role={DIRECT_ROLE} />}
         </li>
       )}
       {isLeadShown && (search === '' || contains(leadName, search) || contains(t('session.lead'), search)) && (
-        <li className={cssClasses.row}>
+        <li className={cssClasses.chat}>
           <NavLink to={isDirect ? paths.role(project.id, LEAD_ROLE) : paths.lead(project.id)} end state={lead ? undefined : FOCUS_COMPOSER} className={linkClass}>
             <Workflow {...ICON} />
             <span className={cssClasses.title} title={leadName}>
@@ -166,6 +181,7 @@ function Sessions({ project, overview, search, earlier, onArchived }: ProjectGro
             </span>
             <ManagerMark state={manager} needs={needs} />
           </NavLink>
+          {lead && canDecide && <StartOver projectId={project.id} roles={roles} role={LEAD_ROLE} />}
         </li>
       )}
       {workers.map(({ session, task, title, status, isMoving }) => (
@@ -186,7 +202,7 @@ function Sessions({ project, overview, search, earlier, onArchived }: ProjectGro
           <PastList sessions={earlier} roles={roles} tasks={data?.tasks ?? []} onArchived={onArchived} />
         </>
       )}
-      {search === '' && data && <PastSessions projectId={project.id} sessions={data.sessions} roles={roles} tasks={data.tasks} />}
+      {search === '' && data && <PastSessions project={project} sessions={data.sessions} roles={roles} tasks={data.tasks} />}
     </ul>
   );
 }

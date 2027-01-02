@@ -11,6 +11,7 @@ import {
   type HandoverView,
   type HoldView,
   type LinkState,
+  type MachineLoad,
   type MachineView,
   type MessageView,
   type ModelInfo,
@@ -79,6 +80,18 @@ export const machine = (o: Partial<MachineView> = {}): MachineView => ({
   accounts: [],
   roles: [],
   running: { there: 0, here: 0 },
+  ...o,
+});
+
+export const load = (o: Partial<MachineLoad> = {}): MachineLoad => ({
+  processor: 'Apple M2',
+  cores: 8,
+  cpuPct: 12.4,
+  ramTotal: 16 * 1024 ** 3,
+  ramFree: 4 * 1024 ** 3,
+  diskTotal: 500 * 1024 ** 3,
+  diskFree: 100 * 1024 ** 3,
+  workers: { inUse: 1, total: 3 },
   ...o,
 });
 
