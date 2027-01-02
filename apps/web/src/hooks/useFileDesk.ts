@@ -1,16 +1,16 @@
-import { OrcError, savedFileSchema, type ErrorCode, type Id, type ShownFile } from '@orc/contracts';
+import { OrcError, savedFileSchema, type ChangedTree, type ErrorCode, type Id, type ShownFile } from '@orc/contracts';
 import { useAction } from 'hooks/useAction';
 import { useErrorToast } from 'hooks/useErrorToast';
 import { useToast } from 'hooks/useToast';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ProjectsService } from 'services/Projects';
-import { deskOf, type DeskState, type FileDesk } from 'utils/fileDesk';
+import { deskOf, plain, type DeskState, type FileDesk } from 'utils/fileDesk';
+import { isAt } from 'utils/fileTree';
 
 const SAVE_MESSAGES = { not_found: 'files.save_failed.gone', rule_broken: 'files.save_failed.refused', unavailable: 'files.save_failed.held' };
 
 const codeOf = (error: unknown): ErrorCode => (error instanceof OrcError ? error.code : 'internal');
-const plain = (file: ShownFile): ShownFile => ({ ...file, text: file.text.replace(/\r\n?/g, '\n') });
 
 /**
  * The files of a project, or of the work of a task: their tree, those that are open, and saving them. What is on screen stays
@@ -28,17 +28,19 @@ export const useFileDesk = (projectId: Id, taskId: Id | null, occasion: string):
   const [error, setError] = React.useState<ErrorCode | null>(null);
   /** Only the latest answer counts. */
   const latest = React.useRef(0);
+  const saving = React.useRef<Promise<unknown>>(Promise.resolve());
   const of = taskId ?? undefined;
 
   const readTree = React.useCallback(async () => {
     const request = ++latest.current;
+    const asked = desk.askTree();
     setLoading(true);
     const [tree, problem] = await service.files(projectId, of).then(
       found => [found, null] as const,
       (reason: unknown) => [null, codeOf(reason)] as const,
     );
+    if (tree) desk.takeTree(asked, tree);
     if (latest.current !== request) return;
-    if (tree) desk.change({ tree });
     setError(problem);
     setLoading(false);
   }, [service, desk, projectId, of]);
@@ -91,7 +93,7 @@ export const useFileDesk = (projectId: Id, taskId: Id | null, occasion: string):
     const hash = over ?? open?.file?.hash;
     if (!open || !hash || (!open.isDirty && over === undefined)) return false;
     const text = desk.text(path);
-    const done = await run(async () => {
+    const work = run(async () => {
       try {
         return await service.saveFile(projectId, { taskId: of, path, text, hash });
       } catch (reason) {
@@ -101,10 +103,24 @@ export const useFileDesk = (projectId: Id, taskId: Id | null, occasion: string):
         return null;
       }
     }, SAVE_MESSAGES);
+    saving.current = work;
+    const done = await work;
     if (!done?.value) return false;
     desk.saved(path, text, done.value.hash);
     void readTree();
     return true;
+  };
+
+  /** Resolves with what was in the way, or null. */
+  const place = async (ask: () => Promise<ChangedTree>, take: (changed: ChangedTree) => void): Promise<ErrorCode | null> => {
+    // One that arrives under the old name would be lost.
+    await saving.current;
+    try {
+      take(await ask());
+      return null;
+    } catch (reason) {
+      return codeOf(reason);
+    }
   };
 
   return {
@@ -128,6 +144,27 @@ export const useFileDesk = (projectId: Id, taskId: Id | null, occasion: string):
     },
     saveAndClose: async path => {
       if (await save(path)) desk.drop(path);
+    },
+    make: path =>
+      place(
+        () => service.makeFile(projectId, { taskId: of, path }),
+        made => {
+          desk.takeTree(desk.askTree(), made.tree);
+          desk.show(made.path, null, true);
+        },
+      ),
+    rename: async (path, name) => {
+      const next = `${path.slice(0, path.lastIndexOf('/') + 1)}${name}`;
+      // Open since there was another file of that name.
+      const old = desk.read().files.filter(file => !isAt(path)(file.path) && isAt(next)(file.path));
+      if (old.some(({ isDirty }) => isDirty)) return 'conflict';
+      return place(
+        () => service.renameFile(projectId, { taskId: of, path, name }),
+        changed => {
+          for (const file of old) desk.drop(file.path);
+          desk.renamed(path, changed.path, changed.tree);
+        },
+      );
     },
     define: async name => {
       try {
@@ -161,6 +198,10 @@ export namespace useFileDesk {
     /** Asks first when something isn't saved. */
     close: (path: string) => void;
     saveAndClose: (path: string) => Promise<void>;
+    /** An empty file, which is opened then. Resolves with what was in the way, or null. */
+    make: (path: string) => Promise<ErrorCode | null>;
+    /** A file or folder, where it is. What is open of it stays as it is. Resolves like `make`. */
+    rename: (path: string, name: string) => Promise<ErrorCode | null>;
     /** Goes to where the index knows this name from. */
     define: (name: string) => Promise<void>;
   }

@@ -1,4 +1,4 @@
-import { LEAD_ROLE, type ApprovalMode, type Autonomy, type Away, type CloneView, type FirstCommitPreview, type Id, type FileTree, type NewTeam, type OpenEntry, type OpeningView, type ProjectMode, type ProjectUsage, type ProjectView, type PushChoice, type PushView, type RouteInput, type SavedFile, type SessionView, type Sha, type ShownFile, type SymbolPlace } from '@orc/contracts';
+import { LEAD_ROLE, type ApprovalMode, type Autonomy, type Away, type ChangedTree, type CloneView, type FirstCommitPreview, type Id, type FileTree, type FoundInFiles, type NewTeam, type OpenEntry, type OpeningView, type ProjectMode, type ProjectUsage, type ProjectView, type PushChoice, type PushView, type RouteInput, type SavedFile, type SessionView, type Sha, type ShownFile, type SymbolPlace } from '@orc/contracts';
 import { HttpClient } from 'utils/http';
 
 /** Git reads every file of the folder for these, which takes longer than other requests may. */
@@ -66,6 +66,20 @@ export class ProjectsService extends HttpClient {
 
   saveFile(projectId: Id, body: RouteInput<'saveFile'>['body']): Promise<SavedFile> {
     return this.call('saveFile', { params: { id: projectId }, body });
+  }
+
+  /** An empty file, and all files with it. Git reads the whole folder again for that. */
+  makeFile(projectId: Id, body: RouteInput<'makeFile'>['body']): Promise<ChangedTree> {
+    return this.call('makeFile', { params: { id: projectId }, body }, { timeoutMs: LOOK_TIMEOUT_MS });
+  }
+
+  renameFile(projectId: Id, body: RouteInput<'renameFile'>['body']): Promise<ChangedTree> {
+    return this.call('renameFile', { params: { id: projectId }, body }, { timeoutMs: LOOK_TIMEOUT_MS });
+  }
+
+  /** The next one with the same `reader` ends it. */
+  searchFiles(projectId: Id, query: RouteInput<'searchFiles'>['query'], signal: AbortSignal): Promise<FoundInFiles> {
+    return this.call('searchFiles', { params: { id: projectId }, query }, { signal, timeoutMs: LOOK_TIMEOUT_MS });
   }
 
   /** Where the index has something of this name. */

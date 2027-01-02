@@ -2,13 +2,13 @@ import classnames from 'classnames';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { findFiles, folderOf, nameOf } from 'utils/fileTree';
-import { FileIcon } from '../FileIcon';
+import { FileIcon } from 'components/FileIcon';
 import cssClasses from './FileFinder.scss';
 
 const MAX_FOUND = 60;
 
 /** "Go to file": a field over all files, whose findings take the place of `children` while something is typed. */
-export function FileFinder({ paths, fieldRef, onOpen, children }: FileFinder.Props) {
+export function FileFinder({ paths, areaRef, onOpen, onRest, onPoint, children }: FileFinder.Props) {
   const { t } = useTranslation();
   const [typed, setTyped] = React.useState('');
   const [chosen, setChosen] = React.useState(0);
@@ -19,6 +19,12 @@ export function FileFinder({ paths, fieldRef, onOpen, children }: FileFinder.Pro
   const isOpen = typed.trim() !== '';
   const at = Math.min(chosen, found.paths.length - 1);
   const list = React.useRef<HTMLUListElement>(null);
+  const rested = isOpen ? (found.paths[at] ?? null) : null;
+  const rest = React.useEffectEvent((path: string | null) => onRest(path));
+  React.useEffect(() => {
+    rest(rested);
+    return () => rest(null);
+  }, [rested]);
 
   React.useEffect(() => {
     list.current?.children[at]?.scrollIntoView?.({ block: 'nearest' });
@@ -55,7 +61,6 @@ export function FileFinder({ paths, fieldRef, onOpen, children }: FileFinder.Pro
   return (
     <>
       <input
-        ref={fieldRef}
         className={cssClasses.field}
         type="text"
         role="combobox"
@@ -71,34 +76,38 @@ export function FileFinder({ paths, fieldRef, onOpen, children }: FileFinder.Pro
         onChange={event => type(event.target.value)}
         onKeyDown={onKeyDown}
       />
-      {isOpen ? (
-        <>
-          <ul ref={list} id={`${id}-list`} className={cssClasses.list} role="listbox" aria-label={t('files.found')}>
-            {found.paths.map((path, index) => (
-              <li
-                key={path}
-                id={`${id}-${index}`}
-                className={classnames(cssClasses.entry, index === at && cssClasses.at)}
-                role="option"
-                aria-selected={index === at}
-                title={path}
-                // The field keeps the focus.
-                onMouseDown={event => event.preventDefault()}
-                onClick={() => open(path, found.line)}
-              >
-                <FileIcon path={path} />
-                <span className={cssClasses.name}>{nameOf(path)}</span>
-                <span className={cssClasses.folder}>{folderOf(path)}</span>
-              </li>
-            ))}
-          </ul>
-          <p className={found.paths.length === 0 ? cssClasses.none : cssClasses.unseen} role="status">
-            {found.paths.length === 0 ? t('files.none_found') : t('files.number_found', { count: found.paths.length })}
-          </p>
-        </>
-      ) : (
-        children
-      )}
+      <div ref={areaRef} className={cssClasses.area}>
+        {isOpen ? (
+          <>
+            <ul ref={list} id={`${id}-list`} className={cssClasses.list} role="listbox" aria-label={t('files.found')}>
+              {found.paths.map((path, index) => (
+                <li
+                  key={path}
+                  id={`${id}-${index}`}
+                  className={classnames(cssClasses.entry, index === at && cssClasses.at)}
+                  role="option"
+                  aria-selected={index === at}
+                  title={path}
+                  // The field keeps the focus.
+                  onMouseDown={event => event.preventDefault()}
+                  onClick={() => open(path, found.line)}
+                  onPointerEnter={event => event.pointerType === 'mouse' && onRest(path)}
+                  onContextMenu={() => onPoint(path)}
+                >
+                  <FileIcon path={path} />
+                  <span className={cssClasses.name}>{nameOf(path)}</span>
+                  <span className={cssClasses.folder}>{folderOf(path)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className={found.paths.length === 0 ? cssClasses.none : cssClasses.unseen} role="status">
+              {found.paths.length === 0 ? t('files.none_found') : t('files.number_found', { count: found.paths.length })}
+            </p>
+          </>
+        ) : (
+          children
+        )}
+      </div>
     </>
   );
 }
@@ -106,8 +115,13 @@ export function FileFinder({ paths, fieldRef, onOpen, children }: FileFinder.Pro
 export namespace FileFinder {
   export interface Props {
     paths: readonly string[];
-    fieldRef: React.Ref<HTMLInputElement>;
+    /** Of what is below the field. */
+    areaRef: React.Ref<HTMLDivElement>;
     onOpen: (path: string, line: number | null) => void;
+    /** The pointer or the keys are at this file, or at none. */
+    onRest: (path: string | null) => void;
+    /** A right click on it. */
+    onPoint: (path: string) => void;
     /** What is there while nothing is typed. */
     children: React.ReactNode;
   }

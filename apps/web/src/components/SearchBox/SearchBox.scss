@@ -38,6 +38,11 @@
 .result {
   @include popup-row;
   justify-content: space-between;
+
+  > svg {
+    flex: none;
+    color: $color-ink-subtle;
+  }
 }
 
 .active {
@@ -46,6 +51,8 @@
 
 .label {
   min-width: 0;
+  // Beside an icon the name begins right after it.
+  margin-right: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

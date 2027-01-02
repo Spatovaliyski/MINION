@@ -4,7 +4,7 @@ import { ChevronRight, Folder, FolderOpen } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { folderOf, type TreeRow } from 'utils/fileTree';
-import { FileIcon } from '../FileIcon';
+import { FileIcon } from 'components/FileIcon';
 import cssClasses from './FileTree.scss';
 
 const ICON = { size: 14, strokeWidth: 1.75, 'aria-hidden': true } as const;
@@ -19,7 +19,7 @@ const TYPING_MS = 700;
  * Folders that unfold in place. Only what is in view is drawn. The focus stays on the tree itself and `cursor` says which row
  * the keys are at, so that scrolling it away loses nothing.
  */
-export function FileTree({ rows, label, cursor, shown, changed, changedFolders, onCursor, onToggle, onOpen }: FileTree.Props) {
+export function FileTree({ rows, label, cursor, shown, changed, changedFolders, onCursor, onToggle, onOpen, onRest, onRename }: FileTree.Props) {
   const { t } = useTranslation();
   const scroller = React.useRef<HTMLDivElement>(null);
   const typed = React.useRef({ text: '', at: 0 });
@@ -46,6 +46,14 @@ export function FileTree({ rows, label, cursor, shown, changed, changedFolders, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cursor, virtualizer]);
 
+  // Nobody has to have moved the keys there: the first row is where they begin.
+  const restedOn = cursor !== null && row?.kind === 'file' ? row.path : null;
+  const rest = React.useEffectEvent((path: string | null) => onRest(path));
+  React.useEffect(() => {
+    rest(restedOn);
+    return () => rest(null);
+  }, [restedOn]);
+
   const goTo = (index: number) => {
     const target = rows[Math.max(0, Math.min(rows.length - 1, index))];
     if (target) onCursor(target.path);
@@ -67,6 +75,7 @@ export function FileTree({ rows, label, cursor, shown, changed, changedFolders, 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (!row || event.ctrlKey || event.metaKey || event.altKey) return;
     const moves: Record<string, () => void> = {
+      ...(onRename && { F2: () => onRename(row.path) }),
       ArrowDown: () => goTo(at + 1),
       ArrowUp: () => goTo(at - 1),
       PageDown: () => goTo(at + PAGE_ROWS),
@@ -118,6 +127,10 @@ export function FileTree({ rows, label, cursor, shown, changed, changedFolders, 
               aria-selected={path === shown}
               aria-expanded={kind === 'folder' ? isOpen : undefined}
               title={path}
+              onPointerEnter={event => event.pointerType === 'mouse' && onRest(kind === 'file' ? path : null)}
+              onPointerLeave={() => onRest(null)}
+              // The menu of the tree is about the row that the keys are at.
+              onContextMenu={() => onCursor(path)}
               onClick={() => {
                 onCursor(path);
                 use(entry);
@@ -157,5 +170,9 @@ export namespace FileTree {
     onCursor: (path: string) => void;
     onToggle: (folder: string, isOpen: boolean) => void;
     onOpen: (path: string) => void;
+    /** The pointer or the keys are at this file, or at none. */
+    onRest: (path: string | null) => void;
+    /** Left out where nothing can be renamed. */
+    onRename?: ((path: string) => void) | undefined;
   }
 }

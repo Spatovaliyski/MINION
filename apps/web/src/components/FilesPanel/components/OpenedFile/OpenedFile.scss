@@ -47,11 +47,6 @@
   overflow-wrap: anywhere;
 }
 
-// The panel keeps no room at its edges.
-.loading {
-  padding: $space-sm $space-md;
-}
-
 .note {
   flex: none;
   padding: 0 $space-md $space-xs;

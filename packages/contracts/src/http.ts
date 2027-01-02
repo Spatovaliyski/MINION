@@ -20,7 +20,7 @@ import {
 } from './common.ts';
 import { awaySchema } from './away.ts';
 import { brainNodeDetailSchema, brainStatusSchema, projectGraphSchema, searchHitSchema } from './brain.ts';
-import { fileTreeSchema, MAX_SHOWN_FILE_CHARS, savedFileSchema, saveFileSchema, shownFileSchema, symbolPlaceSchema } from './folder.ts';
+import { changedTreeSchema, fileSearchSchema, fileTreeSchema, foundInFilesSchema, makeFileSchema, MAX_SHOWN_FILE_CHARS, renameFileSchema, savedFileSchema, saveFileSchema, shownFileSchema, symbolPlaceSchema } from './folder.ts';
 import { diffPageSchema } from './git.ts';
 import { installableSchema, installSchema } from './installing.ts';
 import { projectConfigSchema, reviewFlagSchema } from './gates.ts';
@@ -645,6 +645,33 @@ export const routes = {
     // JSON writes some characters with six.
     maxBytes: 6 * MAX_SHOWN_FILE_CHARS + 10_000,
     response: savedFileSchema,
+  }),
+  /** `conflict` when there is something of this name, `rule_broken` where none can be made, or when Git would leave it out. */
+  makeFile: route({
+    method: 'POST',
+    path: '/api/projects/:id/file',
+    access: 'local',
+    params: byId,
+    body: makeFileSchema.extend({ taskId: idSchema.optional() }),
+    response: changedTreeSchema,
+  }),
+  /** A file or a folder. Refused like `makeFile`, and `unavailable` when another program holds it. */
+  renameFile: route({
+    method: 'POST',
+    path: '/api/projects/:id/file/name',
+    access: 'local',
+    params: byId,
+    body: renameFileSchema.extend({ taskId: idSchema.optional() }),
+    response: changedTreeSchema,
+  }),
+  /** In the files that `projectFiles` lists. Not in those that are binary, very large or usually hold secrets. */
+  searchFiles: route({
+    method: 'GET',
+    path: '/api/projects/:id/files/search',
+    access: 'device',
+    params: byId,
+    query: fileSearchSchema.extend({ matchCase: queryFlag.default(false), taskId: idSchema.optional() }),
+    response: foundInFilesSchema,
   }),
   /** Where something of exactly this name is defined, as far as the index knows. Empty before the first index. */
   projectSymbol: route({
